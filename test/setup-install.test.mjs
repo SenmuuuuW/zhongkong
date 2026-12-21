@@ -60,22 +60,25 @@ test('安装命令全部写死：三家官方地址、Codex 非交互、Git、Ma
   const winEnv = { SYSTEMROOT: 'C:\\Windows' };
   const winClaude = I.installCommandSpec('claude', 'win32', winEnv);
   assert.equal(winClaude.file, 'powershell.exe');
-  assert.deepEqual(winClaude.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; irm https://claude.ai/install.ps1 | iex"]);
+  assert.deepEqual(winClaude.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; irm https://claude.ai/install.ps1 | iex"]);
   assert.equal(winClaude.timeoutMs, 15 * 60000);
 
   const winCodex = I.installCommandSpec('codex', 'win', winEnv);
-  assert.deepEqual(winCodex.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; irm https://chatgpt.com/codex/install.ps1 | iex"]);
+  assert.deepEqual(winCodex.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; irm https://chatgpt.com/codex/install.ps1 | iex"]);
   assert.equal(winCodex.env.CODEX_NON_INTERACTIVE, '1');
 
   const winGemini = I.installCommandSpec('gemini', 'win', winEnv);
-  assert.deepEqual(winGemini.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; irm https://antigravity.google/cli/install.ps1 | iex"]);
+  assert.deepEqual(winGemini.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; irm https://antigravity.google/cli/install.ps1 | iex"]);
 
   const winGit = I.installCommandSpec('git', 'win', winEnv);
-  assert.deepEqual(winGit.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements"]);
+  assert.deepEqual(winGit.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements"]);
   assert.equal(winGit.timeoutMs, 30 * 60000);
   assert.equal(winGit.manual.url, 'https://git-scm.com/download/win');
 
   // Linux 不支持一键装 Git；非法工具及原型链键名一律返回 null
+  // 从 PowerShell 7 里启动时带来的模块路径会让 5.1 找不到 Get-FileHash，不能传下去；Mac 上原样
+  const fromPwsh = I.installCommandSpec('claude', 'win', { ...winEnv, PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules' });
+  assert.ok(!Object.keys(fromPwsh.env).some((k) => /^psmodulepath$/i.test(k)));
   assert.equal(I.installCommandSpec('git', 'linux', {}), null);
   for (const bad of ['', null, undefined, 'bash', 'npm', '__proto__', 'constructor', 'toString', { tool: 'claude' }]) {
     assert.equal(I.installCommandSpec(bad, 'mac', {}), null);
