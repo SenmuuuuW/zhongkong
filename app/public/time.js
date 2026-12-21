@@ -108,7 +108,7 @@
     const jobs = S.jobs.filter((j) => j.project === p.name && new Date(j.ended || now).getTime() >= from && new Date(j.started).getTime() <= to);
     const main = mainRole();
     // 行：你、主控，再加这段时间里干过活的职位（按职位表顺序）
-    const rows = [{ key: 'user', label: '你', sub: '拍板、回复', av: avatar('user') }, { key: 'main', label: '主控', sub: main?.name || '', av: avatar(main) }];
+    const rows = [{ key: 'user', label: '你', sub: '拍板、回复', av: avatar('user') }, { key: 'main', label: pmName(), sub: '派活、验收', av: avatar(main) }];
     const helpers = helperSpans(events, now).filter((s) => s.to >= from);
     let labelWidth = 132;
     for (const r of S.roles) {

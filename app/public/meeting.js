@@ -389,7 +389,7 @@
       h(
         'details',
         { class: 'mt-brief', open: !m.fallback },
-        h('summary', {}, h('b', { text: '会前简报' }), h('span', { class: 'mt-brief-sub', text: '中控根据主控对话、交接记录和任务图整理，参会代表都看过' })),
+        h('summary', {}, h('b', { text: '会前简报' }), h('span', { class: 'mt-brief-sub', text: '中控根据你和项目经理的对话、交接记录和任务图整理，参会代表都看过' })),
         notes.map((text) => h('div', { class: 'mt-brief-note', text })),
         h('div', { class: 'mt-text' }, mdView(m.text)),
       ),
@@ -1375,10 +1375,10 @@
             ? h(
                 'div',
                 { class: 'mt-done' },
-                h('span', { text: `已把 ${added.length} 项任务加入任务图。主控下次收到你的消息时会一并收到会议纪要，项目经理会盯着落实并向你汇报。` }),
+                h('span', { text: `已把 ${added.length} 项任务加入任务图。你下次发消息时，会议纪要会一起交给项目经理，由它盯着落实、向你汇报。` }),
                 m.project ? h('button', { class: 'btn small primary', type: 'button', text: '去任务图看看', onclick: toTaskGraph }) : null,
               )
-            : h('div', { class: 'mt-done none', text: '未新增任务。会议纪要已保留，主控下次收到你的消息时会一并收到。' }),
+            : h('div', { class: 'mt-done none', text: '未新增任务。会议纪要已保留，你下次发消息时会一起交给项目经理。' }),
         );
       }
     }

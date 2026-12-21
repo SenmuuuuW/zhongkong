@@ -23,7 +23,7 @@
   const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
   const CODEX_EFFORTS = ['medium', 'high', 'xhigh', 'ultra'];
   const EFFORT_TEXT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '极高', ultra: '最高' };
-  const MODE_LABEL = { self: '由主控直接处理', consult: '后台顾问（只读，单独跑）', write: '写代码（在隔离副本中修改，采纳后合并）', review: '审查（只读）', read: '调研、核查（只读）', plan: '独立出方案（只读）', copy: '文案和交互（只读）', ask: '咨询（只读）' };
+  const MODE_LABEL = { self: '项目经理兼任（直接做，不外派）', consult: '后台顾问（只读，单独跑）', write: '写代码（在隔离副本中修改，采纳后合并）', review: '审查（只读）', read: '调研、核查（只读）', plan: '独立出方案（只读）', copy: '文案和交互（只读）', ask: '咨询（只读）' };
   // Claude Code 职位平时由主控切换身份来做，模型在 Claude 桌面软件里选；只有被单独请进紧急会议时才按职位上的模型跑。
   // 在会议里由固定席位代表（模型按会议设置）或不参会的职位，职位上的模型用不到（名单在 app.js）
   const MEETING_FIXED = { has: (id) => MEETING_COVERED.has(id) || MEETING_NO_JOIN.has(id) };
@@ -49,7 +49,7 @@
   }
   function dispatchNoteFor(engine, mode) {
     const who = `派给它时，中控在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
-    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它跑不了命令，测试由主控验收时跑。'}`;
+    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它跑不了命令，测试由项目经理验收时跑。'}`;
     if (engine === 'claude' && ['read', 'consult', 'plan', 'copy', 'ask'].includes(mode)) {
       return `${who}，只读：看文件、能上网搜索，白名单里的网站能打开读全文，不改文件。`;
     }
@@ -126,7 +126,8 @@
     const modelBad = hp?.level === 'bad';
     const healthTip = hp ? [hp.detail, hp.fix].filter(Boolean).join('\n') : '';
     const tags = [];
-    if (r.main) tags.push(h('span', { class: 'tag main', text: '主控' }));
+    // 名字就叫「项目经理」时不再挂一个一样的小标签，改过名字的才标出来
+    if (r.main && r.name !== '项目经理') tags.push(h('span', { class: 'tag main', text: '项目经理' }));
     if (r.readOnly) tags.push(h('span', { class: 'tag', text: '只读' }));
     if (isOff && !r.main) tags.push(h('span', { class: 'tag off', text: '已停用', title: `${ENGINE_NAME[r.engine]} 已停用，派给它的活会换别家做` }));
     if (hp) tags.push(h('span', { class: modelBad ? 'tag bad' : 'tag', text: modelBad ? '模型异常' : '核对模型中', title: healthTip }));
@@ -144,7 +145,7 @@
     const footTip = r.main
       ? hasMain
         ? `项目经理现在用 ${pmEngName}，点「换一家」可切换到别家`
-        : `${r.name}是主控对话本身，只能用 Claude Code`
+        : `${r.name}就是跟你对话的那位，只能用 Claude Code`
       : [baseTip, offTip, healthTip].filter(Boolean).join('\n');
     const footAttrs = r.main
       ? {
@@ -316,7 +317,7 @@
               { class: 'empty-card' },
               icon('folder', 'i sk-empty-icon'),
               h('h2', { text: '技能库还是空的' }),
-              h('p', { text: '可以把技能的链接或文件发给主控，让它帮你安装；也可以把包含技能说明文件（SKILL.md）的文件夹放进技能目录。' }),
+              h('p', { text: '可以把技能的链接或文件发给项目经理，让它帮你安装；也可以把包含技能说明文件（SKILL.md）的文件夹放进技能目录。' }),
               h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
             ),
           ),
@@ -536,7 +537,7 @@
     });
 
     const name = h('input', { value: r.name, maxlength: '12', placeholder: '比如：测试员', required: true });
-    const desc = h('textarea', { placeholder: '这个职位负责什么、完成后需要提交什么。主控给它外派任务时会一并告诉它。' });
+    const desc = h('textarea', { placeholder: '这个职位负责什么、完成后需要提交什么。项目经理给它外派任务时会一并告诉它。' });
     desc.value = r.desc || '';
     const docUrl = `/api/roles/${enc(r.id)}/doc`;
     const docInput = h('textarea', { id: 'roleDocText', rows: 14, disabled: !isNew, placeholder: `# 职位名
@@ -664,7 +665,7 @@
     const mainRow = h('label', { class: 'field', style: { flexDirection: 'row', alignItems: 'center', gap: '8px' } }, mainBox, h('span', { text: `设为项目经理（${inMainApp('里')}跟你对话、给大家分配任务的就是它）` }));
     const note = h('p', { class: 'dlg-text', style: { fontSize: '12px', color: 'var(--ink3)' } });
     // 用不到职位上模型的项目经理同类职位：模型那一项只显示在哪里切换，不能编辑
-    // 派出去跑的职位（工作方式不是「由主控直接处理」的）：说清用哪一家跑、改不改文件
+    // 派出去跑的职位（工作方式不是「项目经理兼任」的）：说清用哪一家跑、改不改文件
     const syncModel = () => {
       const bg = r.mode !== 'self';
       const pmEng = mainEngine();
@@ -740,7 +741,7 @@
       r.engine = engine.value;
       const pmEng = mainEngine();
       const rawModes = S.engines?.[r.engine]?.modes || ['self'];
-      // 只有当前项目经理用的那家能选「由主控直接处理」（self），其余两家过滤掉
+      // 只有当前项目经理用的那家能选「项目经理兼任」（self），其余两家过滤掉
       const filtered = r.engine === pmEng ? rawModes : rawModes.filter((m) => m !== 'self');
       const modes = r.mode === 'self' && r.engine === pmEng && !filtered.includes('self') ? ['self', ...filtered] : filtered.length ? filtered : rawModes;
       fill(mode, modes.map((m) => h('option', { value: m, text: MODE_LABEL[m] || m })));

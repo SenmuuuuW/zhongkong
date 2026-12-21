@@ -1230,6 +1230,7 @@
     renderOverviewTop,
     overviewSig,
     renderTalkBlock,
+    talkedBefore: hasTalkedBefore,
     offTitle,
     nowSig,
     engineStatus,

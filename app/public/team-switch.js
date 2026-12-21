@@ -3,7 +3,7 @@
 (() => {
   const ENGINES = ['claude', 'codex', 'gemini'];
   const SHORT_MODE_LABEL = {
-    self: '主控处理',
+    self: '项目经理兼任',
     consult: '后台顾问（只读）',
     write: '写代码',
     review: '审查',
@@ -894,7 +894,7 @@
       );
       modelSel.value = st.model;
 
-      // 思考强度：Codex 总是显示，Claude 仅在非「主控处理」时显示
+      // 思考强度：Codex 总是显示，Claude 仅在非「项目经理兼任」时显示
       const effortMode = effMode || (showMode ? 'write' : origMode);
       const showEffort = H.hasEffort(st.engine, effortMode);
       let effortRow = null;
@@ -965,7 +965,7 @@
 
       const impact =
         showMode && !st.mode
-          ? `原来由主控直接处理，换到 ${ENGINE_NAME[st.engine]} 需要先选一种工作方式。`
+          ? `原来由项目经理兼任，换到 ${ENGINE_NAME[st.engine]} 需要先选一种工作方式。`
           : H.roleImpactNote(st.engine, effMode || origMode, role.id, role.main);
 
       const cancelBtn = h('button', { class: 'btn small', type: 'button', text: '取消', disabled: st.submitting, onclick: close });

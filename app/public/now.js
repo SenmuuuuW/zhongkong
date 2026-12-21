@@ -50,6 +50,32 @@ function dispatchCards(jobs) {
   const root = $('nowBody');
   let visible = false;
 
+  // 从没开过工：没任务、没外派、没说过话。说没说过话和新手引导用同一个判断，两边不会各说各的
+  function neverStarted(p) {
+    if (p.state !== 'off' || (T.project === p.name && T.tasks.length) || S.jobs.some((j) => j.project === p.name)) return false;
+    return !(window.onboarding?.talkedBefore?.(p) ?? !!(p.since || p.sessions?.length || MON.context?.length));
+  }
+
+  // 有哪几块变了的时候：原来就在的块从旧位置滑过去，新来的淡入，页面不会一下子跳开。
+  // 换了项目、刚切回这一页、系统开了「减少动态效果」时直接摆好
+  let placed = null; // 上一次画的是哪个项目、有哪几块
+  function place(project, blocks, draw) {
+    const keys = blocks.join(' ');
+    const glide = placed?.project === project && placed.keys !== keys && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    placed = { project, keys };
+    const spots = () => root.querySelectorAll('[data-block]');
+    const before = glide ? new Map([...spots()].map((el) => [el.dataset.block, el.getBoundingClientRect()])) : null;
+    draw();
+    if (!before) return;
+    for (const el of spots()) {
+      const was = before.get(el.dataset.block);
+      const at = el.getBoundingClientRect();
+      if (!at.width || (was && !was.width)) continue; // 这一页正藏着，量不出位置
+      if (!was) el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+      else if (was.left !== at.left || was.top !== at.top) el.animate?.([{ transform: `translate(${was.left - at.left}px, ${was.top - at.top}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    }
+  }
+
   function sentence(p, running, waitCount) {
     const main = mainRole();
     const parts = [];
@@ -58,7 +84,7 @@ function dispatchCards(jobs) {
     // 开着两个及以上对话：一个个说（最多 3 个），「项目经理开着 2 个对话：「甲」在做「t5 登录页」，正在运行测试；「乙」空闲」
     if (multiSession(p)) {
       const ss = projectSessions(p);
-      parts.push(`${main?.name || '主控'}开着 ${ss.length} 个对话：`);
+      parts.push(`${main?.name || '项目经理'}开着 ${ss.length} 个对话：`);
       ss.slice(0, 3).forEach((s, i) => {
         if (i) parts.push('；');
         parts.push(h('span', { class: 'hi', text: `「${sessionLabel(s, 16)}」`, title: sessionLabel(s) }));
@@ -69,14 +95,14 @@ function dispatchCards(jobs) {
         if (s.action?.text) parts.push(`，正在${firstLine(s.action.text, 30)}`);
       });
       if (ss.length > 3) parts.push(`；还有 ${ss.length - 3} 个对话`);
-    } else if (asks.length) parts.push(h('span', { class: 'wt', text: `项目经理${inMainApp('里')}等你批准${asks.length > 1 ? `（${asks.length} 处）` : ''}` }));
+    } else if (asks.length) parts.push(h('span', { class: 'wt', text: `${pmName()}${inMainApp('里')}等你批准${asks.length > 1 ? `（${asks.length} 处）` : ''}` }));
     else if (p.state === 'working') {
-      parts.push(cur && isHelperWho(cur.who) ? `主控以${whoLabel(cur.who)}的身份在` : '主控在');
+      parts.push(cur && isHelperWho(cur.who) ? `${pmName()}以${whoLabel(cur.who)}的身份在` : `${pmName()}在`);
       parts.push(cur ? h('span', { class: 'hi', text: `做「${firstLine(cur.title, 24)}」` }) : h('span', { class: 'hi', text: '工作' }));
       const act = mainAction(p);
       if (act) parts.push(`，正在${firstLine(act, 30)}`);
-    } else if (p.state === 'idle') parts.push('主控当前空闲');
-    else parts.push(window.onboarding?.offTitle?.(p) || '主控当前未运行');
+    } else if (p.state === 'idle') parts.push(`${pmName()}现在空闲`);
+    else parts.push(window.onboarding?.offTitle?.(p) || `${pmName()}现在没在运行`);
     parts.push('。');
     const out = [h('div', { class: 'say' }, ...parts)];
     if (running.length) {
@@ -100,7 +126,7 @@ function dispatchCards(jobs) {
   const PER_ROW = 18;
   let showDone = false;
   function route(tasks) {
-    if (!tasks.length) return h('div', { class: 'route-empty', text: '任务图还是空的：主控开工后会在这里排任务。' });
+    if (!tasks.length) return null;
     const active = taskOrder(tasks);
     const done = tasks.filter((t) => t.status === 'done');
     const fold = tasks.length > PER_ROW && done.length > 1;
@@ -124,7 +150,7 @@ function dispatchCards(jobs) {
       : null;
     return h(
       'div',
-      { class: 'route' + (rows.length > 1 ? ' multi' : '') },
+      { class: 'route' + (rows.length > 1 ? ' multi' : ''), 'data-block': 'route' },
       toggle,
       rows.length ? rows.map((row) => rail(row, rows.length > 1 ? per : row.length)) : h('div', { class: 'route-empty', text: '任务都已完成。' }),
       rows.length === 1 && !fold ? h('div', { class: 'ends' }, h('span', { text: firstLine(shown[0].title, 16) }), h('span', { text: firstLine(shown[shown.length - 1].title, 16) })) : null,
@@ -163,7 +189,7 @@ function dispatchCards(jobs) {
         if (qJob && t.status !== 'blocked') return { id: t.id, pos: pos(i), what: queueText(qJob) };
         // 开着几个对话时，主控名下的写是哪个对话在做
         const sess = taskSession(t);
-        const who = t.status === 'blocked' ? '' : job ? jobWorkerName(job) : isMainHat(t.who) ? (sess ? `「${sessionLabel(sess, 8)}」` : '主控') : whoLabel(t.who);
+        const who = t.status === 'blocked' ? '' : job ? jobWorkerName(job) : isMainHat(t.who) ? (sess ? `「${sessionLabel(sess, 8)}」` : pmName()) : whoLabel(t.who);
         return { id: t.id, pos: pos(i), what: t.status === 'blocked' ? '已卡住' : `${who}在做`, bad: t.status === 'blocked' };
       });
     const groups = [];
@@ -252,13 +278,13 @@ function dispatchCards(jobs) {
             },
           },
           h('span', { class: 'msw-dot', 'aria-hidden': 'true' }),
-          `现在用 ${pmEngName}`,
+          pmEngName, // 和右栏成员那行一样只写工具名，窄窗也放得下
         )
-      : h('small', { text: `主控 · ${prettyModel(main?.model || '')}` });
+      : h('small', { text: prettyModel(main?.model || '') });
     return h(
       'div',
       { class: 'box2' + (asks.length ? ' ask' : p.state === 'working' ? ' live' : '') },
-      h('div', { class: 'who' }, avatar(mainAv), h('div', {}, h('b', { text: main?.name || (pmEng ? '项目经理' : '主控') }), subEl), h('span', { class: `pill2 ${asks.length ? 'needs' : p.state}`, text: stText })),
+      h('div', { class: 'who' }, avatar(mainAv), h('div', {}, h('b', { text: pmName() }), subEl), h('span', { class: `pill2 ${asks.length ? 'needs' : p.state}`, text: stText })),
       ...(multiSession(p)
         ? [h('ul', { class: 'sess-list' }, projectSessions(p).map(sessionRow))]
         : [
@@ -350,7 +376,7 @@ function dispatchCards(jobs) {
             : j.status === 'stopped'
               ? ['', '已停止']
               : j.mode === 'write'
-                ? ['wait', '等主控验收']
+                ? ['wait', `等${pmName()}验收`]
                 : ['done', '已提交'];
     return h(
       'button',
@@ -365,7 +391,7 @@ function dispatchCards(jobs) {
     for (const a of p.approvals || []) {
       // 开着几个对话时写是哪个对话在等
       const s = multiSession(p) ? sessionOf(p, a.session) : null;
-      items.push(h('div', { class: 'box2 ask' }, h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: '项目经理等你批准' }), h('small', { text: `${s ? `「${sessionLabel(s, 16)}」 · ` : ''}${inMainApp('里')}批准 · ${ago(a.since)}` }))), a.message ? h('div', { class: 'meta', text: firstLine(a.message, 120) }) : null));
+      items.push(h('div', { class: 'box2 ask' }, h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: `${pmName()}等你批准` }), h('small', { text: `${s ? `「${sessionLabel(s, 16)}」 · ` : ''}${inMainApp('里')}批准 · ${ago(a.since)}` }))), a.message ? h('div', { class: 'meta', text: firstLine(a.message, 120) }) : null));
     }
     // 「主控等你批准」的待处理和上面的待批准是同一件事，不重复列；其余复用 app.js 共用部件，项目里也能直接点按钮、回复、展开全文
     for (const it of openInbox().filter((i) => i.project === p.name && !String(i.key || '').startsWith('claude-wait:'))) {
@@ -374,7 +400,7 @@ function dispatchCards(jobs) {
         h(
           'div',
           { class: 'box2 ask inbox-item', 'data-inbox-id': it.id },
-          h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: it.source === 'zk' ? '中控提醒你' : '主控问你' }), h('small', { text: ago(it.createdAt || it.created) + (it.relayedAt ? ' · 总秘书已转告' : '') }))),
+          h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: it.source === 'zk' ? '中控提醒你' : `${pmName()}问你` }), h('small', { text: ago(it.createdAt || it.created) + (it.relayedAt ? ' · 总秘书已转告' : '') }))),
           h('div', { class: 'ttl static', text: it.title }),
           inboxDetail(it, 'meta'),
           it.canReply ? inboxReplyBox(it, 'now') : null,
@@ -398,7 +424,7 @@ function dispatchCards(jobs) {
   // 交接记录（原共享上下文）：每项外派任务结束记一条，谁接手（包括额度用完换上来的）都从这里接着做
   function sharedContext() {
     const rows = (MON.context || []).slice(-6).reverse();
-    if (!rows.length) return h('div', { class: 'hud-empty', text: '外派任务做完一项就记一条，换人接着做时从这里接上' });
+    if (!rows.length) return null;
     return h(
       'ul',
       { class: 'recent' },
@@ -443,55 +469,71 @@ function dispatchCards(jobs) {
 
   function render() {
     const p = currentProject();
-    if (!p) return root.replaceChildren();
+    if (!p) {
+      placed = null;
+      return root.replaceChildren();
+    }
     const jobs = S.jobs.filter((j) => j.project === p.name);
     const { running, recent } = dispatchCards(jobs);
     const helpers = T.tasks.filter((t) => t.status === 'doing' && isHelperWho(t.who) && !taskJobs(t).some((j) => j.status === 'running' || j.status === 'queued'));
     const waits = waitCol(p);
     const done = T.tasks.filter((t) => t.status === 'done').length;
     const next = nextList();
-    keepReplyFocus(() => fill(
+    // 从没开过工：只留上面那块「下一步」。其余的块有内容才出现，空了就不画，不写「暂无」
+    const fresh = neverStarted(p);
+    const handoffs = fresh ? null : sharedContext();
+    const feed = fresh ? [] : feedItems(MON.events, 10, importantEvent);
+    // 三块的先后固定：项目经理一直在最左边、宽度不变，后面两块缺一块时由另一块占满剩下的地方
+    const cols = [
+      fresh
+        ? null
+        : h(
+            'section',
+            { 'data-block': 'main' },
+            h('div', { class: 'col-h' }, h('span', { text: '项目经理' })),
+            mainBox(p),
+            handoffs ? h('div', { class: 'col-h', style: { marginTop: '14px' } }, h('span', { text: '交接记录' }), h('span', { text: `最近 ${Math.min(6, MON.context.length)} 件` })) : null,
+            handoffs,
+          ),
+      running.length || helpers.length || recent.length
+        ? h(
+            'section',
+            { class: 'dispatch-col', 'data-block': 'dispatch' },
+            h('div', { class: 'col-h' }, h('span', { text: '外派任务' }), h('span', { text: running.length + helpers.length ? `${running.length + helpers.length} 项进行中` : '' })),
+            running.length || helpers.length ? h('h3', { class: 'dispatch-heading', text: '进行中' }) : null,
+            ...running.map(({ j, count }) => jobCard(j, count)),
+            ...helpers.map(helperCard),
+            recent.length ? h('h3', { class: 'dispatch-heading', text: '最近 6 小时' }) : null,
+            ...recent.map(({ j, count }) => doneCard(j, count)),
+          )
+        : null,
+      waits.length || next
+        ? h(
+            'section',
+            { 'data-block': 'wait' },
+            waits.length ? h('div', { class: 'col-h' }, h('span', { text: '等你处理' }), h('span', { text: `${waits.length} 件` })) : null,
+            ...waits,
+            next ? h('div', { class: 'col-h', style: waits.length ? { marginTop: '14px' } : null }, h('span', { text: '接下来' })) : null,
+            next,
+          )
+        : null,
+    ].filter(Boolean);
+    const line = route(T.tasks);
+    const blocks = [line && 'route', ...cols.map((el) => el.dataset.block), feed.length && 'feed'].filter(Boolean);
+    keepReplyFocus(() => place(p.name, blocks, () => fill(
       root,
       h('div', { class: 'now-banner' }, h('div', { class: 'now-say' }, sentence(p, running.map(({ j }) => j), waits.length)), T.tasks.length ? h('div', { class: 'frac' }, h('b', { text: `${done} / ${T.tasks.length}` }), h('small', { text: '任务已完成' })) : null),
-      route(T.tasks),
-      h(
-        'div',
-        { class: 'now-cols' },
-        h(
-          'section',
-          {},
-          h('div', { class: 'col-h' }, h('span', { text: '主控' })),
-          mainBox(p),
-          h('div', { class: 'col-h', style: { marginTop: '14px' } }, h('span', { text: '交接记录' }), h('span', { text: MON.context?.length ? `最近 ${Math.min(6, MON.context.length)} 件` : '' })),
-          sharedContext(),
-        ),
-        h(
-          'section',
-          { class: 'dispatch-col' },
-          h('div', { class: 'col-h' }, h('span', { text: '外派任务' }), h('span', { text: running.length + helpers.length ? `${running.length + helpers.length} 项进行中` : '' })),
-          running.length || helpers.length ? h('h3', { class: 'dispatch-heading', text: '进行中' }) : null,
-          ...running.map(({ j, count }) => jobCard(j, count)),
-          ...helpers.map(helperCard),
-          recent.length ? h('h3', { class: 'dispatch-heading', text: '最近 6 小时' }) : null,
-          ...recent.map(({ j, count }) => doneCard(j, count)),
-          running.length || helpers.length || recent.length ? null : h('div', { class: 'hud-empty', text: '暂无外派任务' }),
-        ),
-        h(
-          'section',
-          {},
-          h('div', { class: 'col-h' }, h('span', { text: '等你处理' }), h('span', { text: waits.length ? `${waits.length} 件` : '' })),
-          ...(waits.length ? waits : [h('div', { class: 'hud-empty', text: '没有等你处理的事' })]),
-          next ? h('div', { class: 'col-h', style: { marginTop: '14px' } }, h('span', { text: '接下来' })) : null,
-          next,
-        ),
-      ),
-      h(
-        'section',
-        { class: 'now-feed' },
-        h('div', { class: 'col-h' }, h('span', { text: '动态' }), h('button', { class: 'link', type: 'button', text: '全部动态', onclick: openFeedPanel })),
-        feedList(feedItems(MON.events, 10, importantEvent)),
-      ),
-    ));
+      line,
+      cols.length ? h('div', { class: 'now-cols' + (cols.length === 2 ? ' pair' : '') }, cols) : null,
+      feed.length
+        ? h(
+            'section',
+            { class: 'now-feed', 'data-block': 'feed' },
+            h('div', { class: 'col-h' }, h('span', { text: '动态' }), h('button', { class: 'link', type: 'button', text: '全部动态', onclick: openFeedPanel })),
+            feedList(feed),
+          )
+        : null,
+    )));
   }
 
   let sig = '';
@@ -502,7 +544,7 @@ function dispatchCards(jobs) {
     const p = currentProject();
     const jobs = S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j)]);
     const waits = openInbox().filter((i) => i.project === p?.name).map((i) => [i.id, i.title, i.detail, i.relayedAt, i.jobId, !!i.canReply, i.options || [], (i.choices || []).map((c) => [c.label, c.action, c.kind, c.engine])]);
-    const s = JSON.stringify([p?.name, p?.state, p?.approvals, p?.mainAction?.text, projectSessions(p).map((x) => [x.session, x.title, x.state, x.action?.text, x.approval, Math.round(x.context?.used ?? -1)]), T.tasks, jobs, waits, MON.events.length, MON.events[MON.events.length - 1]?.t, MON.context?.length, MON.context?.[MON.context.length - 1]?.t, MON.sel, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face]), S.main?.engine || '', window.onboarding?.nowSig?.(p) || '']);
+    const s = JSON.stringify([p?.name, p?.state, p?.approvals, p?.mainAction?.text, projectSessions(p).map((x) => [x.session, x.title, x.state, x.action?.text, x.approval, Math.round(x.context?.used ?? -1)]), T.tasks, jobs, waits, MON.events.length, MON.events[MON.events.length - 1]?.t, MON.context?.length, MON.context?.[MON.context.length - 1]?.t, MON.sel, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face]), S.main?.engine || '', window.onboarding?.nowSig?.(p) || '', p ? neverStarted(p) : '']);
     if (s !== sig || force) {
       sig = s;
       render();
@@ -518,6 +560,7 @@ function dispatchCards(jobs) {
     },
     hide() {
       visible = false;
+      placed = null;
     },
     reset() {
       sig = '';
