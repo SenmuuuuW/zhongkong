@@ -247,10 +247,16 @@
     const box = tab === 'roles' ? $('badgeGrid') : $('skillLib');
     const bar = $('teamSwitchBar');
     const s = JSON.stringify([tab, S.roles, S.skills, S.skillsMissing, S.covers, S.enginesOff || {}, S.teamPlans || [], S.pauses || {}, S.health || [], S.main?.engine || '', (S.main?.options || []).map((o) => [o.engine, o.state, !!o.full, !!o.off])]);
-    if (s === sig && box.childElementCount && (tab !== 'roles' || !bar || bar.childElementCount)) return;
+    const same = s === sig && box.childElementCount && (tab !== 'roles' || !bar || bar.childElementCount);
+    // 技能库（skills.js）自己管哪一块什么时候重画：这里只告诉它职位、中控技能库这些变没变。
+    // 每次刷新都叫它一声，它好跟着读最新的清单；清单没变它不会动列表、搜索框和滚动位置
+    if (tab === 'skills') {
+      sig = s;
+      return window.skillsView?.render({ stateChanged: !same });
+    }
+    if (same) return;
     sig = s;
-    if (tab === 'roles') loadCatalog(); // 先在后台把模型列表拿好，点开职位时就不用等
-    if (tab === 'skills') return renderSkills();
+    loadCatalog(); // 先在后台把模型列表拿好，点开职位时就不用等
     if (bar) window.teamSwitch?.renderBar?.(bar);
     const add = h(
       'div',
@@ -265,7 +271,7 @@
   // ---------- 职位 | 技能库 ----------
   const SUB = {
     roles: '给不同工作分配合适的 AI 模型；在对话里输入 @职位名 即可点名处理。',
-    skills: '分配给职位的技能，在合适场景下会自动使用；未分配的技能，仅在你明确指定时才会使用。',
+    skills: '看 Claude Code、Codex、Antigravity 和当前项目各自装了什么技能、每个职位实际能用哪些；在「中控分配」里把技能分给职位。',
   };
   function showTab(t) {
     tab = t;
@@ -279,9 +285,12 @@
     if (t !== 'roles') window.teamSwitch?.close?.();
     $('newRoleBtn').hidden = t !== 'roles';
     $('openSkillsBtn').hidden = t !== 'skills';
+    // 技能库页头自己的按钮（重新扫描、上次扫描的时间；「打开技能目录」只在「中控分配」里出现）跟着换
+    window.skillsView?.show(t === 'skills');
     $('rolesSub').textContent = SUB[t];
     $('rolesSub').title = SUB[t];
-    $('skillLib').closest('.roles-scroll').scrollTop = 0;
+    const scroller = $('skillLib').closest('.roles-scroll');
+    if (scroller) scroller.scrollTop = 0;
     sig = '';
     render();
   }
@@ -299,31 +308,33 @@
   $('openSkillsBtn').addEventListener('click', openSkillFolder);
 
   // ---------- 技能库视图 ----------
-  function renderSkills() {
-    const box = $('skillLib');
-    const lib = S.skills || [];
+  // 每家装了什么技能、按职位看这些在 skills.js；这里是其中「中控分配」那一块：把中控技能库里的技能分给职位。
+  // skills.js 来要这一块里的东西，什么时候重画、键盘焦点放回原处也归它管。match：搜索框里有字时只留对得上的
+  function libNodes(match) {
+    const all = S.skills || [];
+    const lib = match ? all.filter(match) : all;
     const missing = S.skillsMissing || [];
-    const keep = document.activeElement?.closest?.('#skillLib [data-key]')?.dataset.key;
-    fill(
-      box,
+    return [
       missing.length ? h('p', { class: 'warn skill-missing', text: `以下文件夹缺少技能说明文件（SKILL.md），暂时无法识别：${missing.join('、')}` }) : null,
-      lib.length
-        ? h('div', { class: 'skill-list' }, lib.map(skillItem))
-        : h(
+      !all.length
+        ? h(
             'div',
             { class: 'skill-empty' },
             h(
               'div',
               { class: 'empty-card' },
               icon('folder', 'i sk-empty-icon'),
-              h('h2', { text: '技能库还是空的' }),
+              h('h2', { text: '中控技能库还是空的' }),
               h('p', { text: '可以把技能的链接或文件发给项目经理，让它帮你安装；也可以把包含技能说明文件（SKILL.md）的文件夹放进技能目录。' }),
               h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
             ),
-          ),
-    );
-    if (keep) box.querySelector(`[data-key="${CSS.escape(keep)}"]`)?.focus();
+          )
+        : lib.length
+          ? h('div', { class: 'skill-list' }, lib.map(skillItem))
+          : h('p', { class: 'skl-none', text: '没有对得上的技能' }),
+    ];
   }
+  window.skillsView?.init({ zkNodes: libNodes, friendlyErr, busy: () => pending > 0 });
 
   function skillItem(s) {
     const none = h('p', { class: 'sk-none', text: '暂未分配给任何职位（仅在你明确指定时使用）' });
@@ -348,7 +359,7 @@
     return h(
       'div',
       { class: 'skill-item' },
-      h('h3', { text: s.name, title: `技能库里的文件夹：${s.id}` }),
+      h('h3', { text: s.name, title: `中控技能库里的文件夹：${s.id}` }),
       h('button', { class: 'btn small danger', type: 'button', text: `移到${TRASH}`, 'data-key': `${s.id}::trash`, onclick: () => trashSkill(s) }),
       h('p', { class: 'sk-desc', text: s.description || '暂无技能说明', title: s.description || null }),
       h('div', { class: 'sk-who-row' }, h('span', { class: 'lbl', text: '分配给' }), h('div', { class: 'sk-chips' }, chips)),
@@ -374,7 +385,7 @@
       try {
         const st = await api('/api/state');
         const lib = new Set((st.skills || []).map((x) => x.id));
-        if (!lib.has(s.id)) throw new Error(`技能库里已经没有「${s.name}」了`);
+        if (!lib.has(s.id)) throw new Error(`中控技能库里已经没有「${s.name}」了`);
         if (!st.roles.some((x) => x.id === role.id)) throw new Error(`职位「${role.name}」已经不在了`);
         const roles = st.roles.map(clean).map((x) => {
           if (x.id !== role.id) return x;
@@ -450,6 +461,7 @@
     const r = role
       ? { ...(cur || clean(role)) }
       : { id: 'r' + Math.random().toString(16).slice(2, 8), name: '', engine: initEngine, mode: 'read', model: initModel, ...(initEffort ? { effort: initEffort } : {}), color: COLORS[(S.roles.length + 3) % COLORS.length], desc: '' };
+    const initColor = r.color;
     const av = { library: null, dataUrl: null, reset: false, focus: role?.focus ?? 20 };
     const lib = S.avatarLibrary || [];
     const form = $('roleForm');
@@ -790,13 +802,41 @@
       cb.checked = picked.has(s.id);
       return h('label', { title: s.description ? `${s.name}：${s.description}` : s.name }, cb, h('b', { text: s.name }), h('span', { text: s.description || '' }));
     });
+    // 「这个职位一共能用 N 个技能」：它坐的那一家自己装的、当前项目带的、加上这里分给它的（数是 skills.js 从后台读的，
+    // 新建还没保存的职位后台还没算，不显示）。点了去技能库，只看这个职位的
+    const canUse = h('button', { class: 'link', type: 'button', title: '去技能库看这个职位实际能用的全部技能' });
+    const canUseRow = h('p', { class: 'role-skills-all', hidden: true }, canUse);
+    const showCanUse = () => {
+      const n = isNew ? null : window.skillsView?.roleCount(r.id);
+      canUseRow.hidden = n == null;
+      if (n != null) canUse.textContent = `这个职位一共能用 ${n} 个技能`;
+    };
+    canUse.addEventListener('click', async () => {
+      // 窗口里动过还没保存的（文字/下拉框、换头像、换工牌颜色），先问一句，免得点一下就丢了
+      const touched =
+        [...form.querySelectorAll('input, textarea, select')].some((el) => typedFields.has(el)) ||
+        !!(av.library || av.dataUrl || av.reset) ||
+        r.color !== initColor;
+      if (touched && !(await confirmDlg('去技能库看看？', '这个窗口里还没保存的修改不会保留。', '去技能库'))) return;
+      if (form.contains(canUse)) $('roleDlg').close();
+      window.skillsView?.pickRole(r.id);
+      if (page !== 'roles') showPage('roles');
+      showTab('skills');
+    });
+    showCanUse();
+    // 手上的数可能是早先读的：再读一次最新的，读回来再写上（对话框还开着、还是这个职位时）
+    if (!isNew)
+      window.skillsView?.ensure().then(() => {
+        if (form.contains(canUse)) showCanUse();
+      });
     const skillsBlock = h(
       'div',
       { class: 'role-skills' },
       h('div', { class: 'lbl' }, '技能', libSkills.length ? h('small', { text: '勾选的技能会在合适场景下自动使用' }) : null),
       libSkills.length
         ? h('div', { class: 'skill-pick' }, skillBoxes)
-        : h('p', { class: 'role-skills-empty' }, h('span', { text: '技能库还是空的' }), h('button', { class: 'link', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
+        : h('p', { class: 'role-skills-empty' }, h('span', { text: '中控技能库还是空的' }), h('button', { class: 'link', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
+      canUseRow,
     );
     const err = h('p', { class: 'form-error' });
 
@@ -956,5 +996,5 @@
     invalidate,
   });
 
-  views.roles = { render, invalidate };
+  views.roles = { render, invalidate, showTab };
 })();

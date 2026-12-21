@@ -120,7 +120,8 @@
             <button role="tab" type="button" data-tab="roles" class="on" aria-selected="true">职位</button>
             <button role="tab" type="button" data-tab="skills" aria-selected="false">技能库</button>
           </div>
-          <div class="head-acts"><button class="btn primary" id="newRoleBtn" type="button">新建职位</button><button class="btn primary" id="openSkillsBtn" type="button" hidden>打开技能目录</button></div>
+          <!-- 技能库（skills.js）：上次扫描的时间、「重新扫描」；「打开技能目录」开的是中控的技能目录，只在「中控分配」里出现 -->
+          <div class="head-acts"><button class="btn primary" id="newRoleBtn" type="button">新建职位</button><span class="skl-scan" id="skillScanInfo" hidden></span><button class="btn" id="skillRescanBtn" type="button" title="重新看一遍每家装了什么技能" hidden>重新扫描</button><button class="btn primary" id="openSkillsBtn" type="button" hidden>打开技能目录</button></div>
         </header>
         <div class="ts-bar" id="teamSwitchBar"></div>
         <div class="roles-scroll"><div class="badge-grid" id="badgeGrid"></div><div class="skill-lib" id="skillLib" hidden></div></div>
@@ -326,6 +327,7 @@
   <script src="/flow.js"></script>
   <script src="/time.js"></script>
   <script src="/team-switch.js"></script>
+  <script src="/skills.js"></script>
   <script src="/roles.js"></script>
   <script src="/history.js"></script>
   <script src="/decisions.js"></script>
