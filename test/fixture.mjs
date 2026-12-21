@@ -11,6 +11,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // Windows 的 git 默认会把 LF 换成 CRLF。测试里的 git 和中控起的 git 读的主目录不同，固定成同一份设置，免得一边换一边不换
 Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false' });
 
+// 不用 fs.cpSync：Node 22 在 Windows 上复制中文名的文件夹会整个进程崩掉（0xC0000409）
+export function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const [a, b] = [path.join(from, e.name), path.join(to, e.name)];
+    if (e.isDirectory()) copyDir(a, b);
+    else fs.copyFileSync(a, b);
+  }
+}
+
 export const lines = (...rows) => rows.map((r) => typeof r === 'string' ? r : JSON.stringify(r)).join('\n');
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -102,9 +112,9 @@ export async function fixture(t) {
     fs.copyFileSync(path.join(repo, f), path.join(home, f));
   }
   const roleDocs = path.join(repo, 'rules/roles');
-  if (fs.existsSync(roleDocs)) fs.cpSync(roleDocs, path.join(home, 'rules/roles'), { recursive: true });
+  if (fs.existsSync(roleDocs)) copyDir(roleDocs, path.join(home, 'rules/roles'));
   const sampleDir = path.join(repo, 'templates/样板');
-  if (fs.existsSync(sampleDir)) fs.cpSync(sampleDir, path.join(home, 'templates/样板'), { recursive: true });
+  if (fs.existsSync(sampleDir)) copyDir(sampleDir, path.join(home, 'templates/样板'));
   const cli = path.join(home, 'lib/zk.mjs');
   const C = await import(pathToFileURL(path.join(home,'lib/core.mjs')));
   const H = await import(pathToFileURL(path.join(home,'lib/history.mjs')));

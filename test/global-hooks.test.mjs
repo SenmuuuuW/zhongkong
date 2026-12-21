@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as G from '../lib/global-hooks.mjs';
 import { platformName } from '../lib/platform.mjs';
-import { fixture } from './fixture.mjs';
+import { copyDir, fixture } from './fixture.mjs';
 
 const REAL_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 
@@ -182,7 +182,7 @@ test('隔离副本里 zk hooks install-global 被拒绝、不写设置；remove-
   assert.equal(G.isWorktreeHome(home), false);
 
   const wt = path.join(root, '.zk-worktrees', 'cx-1203-000000-test');
-  for (const d of ['lib', 'rules', 'templates']) fs.cpSync(path.join(home, d), path.join(wt, d), { recursive: true });
+  for (const d of ['lib', 'rules', 'templates']) copyDir(path.join(home, d), path.join(wt, d));
   const file = path.join(root, '.claude', 'settings.json');
   assert.notEqual(file, REAL_SETTINGS);
   fs.mkdirSync(path.dirname(file), { recursive: true });
