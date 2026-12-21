@@ -17,7 +17,7 @@
     ['dispatch,return', '派发与提交'],
     ['adopt,discard', '采纳和放弃'],
     ['task', '任务图'],
-    ['ask,answered,permission', '待处理与批准'],
+    ['ask,answered,permission,guard', '待处理与批准'],
     ['start,prompt,stop,idle,end,compact', '和项目经理的对话'],
     ['watchdog', '进度监控'],
     ['report', '报表'],

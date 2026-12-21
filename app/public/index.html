@@ -240,8 +240,13 @@
         <div class="np-folder"><input name="folder" placeholder="点右边的按钮选，或粘贴完整路径" autocomplete="off" spellcheck="false" /><button type="button" class="btn" id="npPick">选择文件夹…</button></div>
         <small class="np-hint">文件夹留在原地，不会被搬走。中控只在里面写入一份连接设置，不会动你的其他文件；以后移出中控也不会删你的文件夹。</small>
       </div>
+      <div class="field" id="npSampleRow" role="group" aria-labelledby="npSampleLabel" hidden>
+        <span id="npSampleLabel">从样板开始</span>
+        <div class="np-samples" id="npSamples"></div>
+      </div>
       <label class="field"><span>项目名称</span><input name="name" required maxlength="60" placeholder="比如：产品宣传视频、个人记账软件" autocomplete="off" /></label>
-      <label class="field"><span>项目想法（选填）</span><textarea name="idea" rows="4" maxlength="4000" placeholder="简单描述想做成什么样、给谁用，或你已有的想法。项目经理会照着它帮你规划步骤；也可以先空着，之后在 Claude 对话里再说。"></textarea></label>
+      <label class="field"><span>项目想法（选填）</span><textarea name="idea" rows="4" maxlength="4000"></textarea></label>
+      <p class="np-hint" id="npSample" hidden></p>
       <p class="form-error" id="newProjectError"></p>
       <div class="dlg-actions"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary" id="newProjectSubmit">创建项目</button></div>
     </form>

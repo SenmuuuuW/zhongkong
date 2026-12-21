@@ -1273,3 +1273,262 @@ test('当前进展的列在三种宽度下都有位置：缺一块时另一块�
   assert.match(media(1100), /\.now-cols > section:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
   assert.match(media(760), /\.now-cols\.pair > section:last-child \{ grid-column: 1; \}/);
 });
+
+// ---------- 验收单、交接卡、高危命令 ----------
+const minsAgo = (n) => new Date(Date.now() - n * 60000).toISOString();
+const doneJob = (extra = {}) => ({
+  id: 'cx-1', project: '甲', role: { id: 'backend' }, kind: 'codex', mode: 'write', status: 'done', taskId: 't1',
+  title: '改导航', task: '改导航', model: 'gpt-6.3-astra', started: minsAgo(30), ended: minsAgo(12), changes: ['a.js', 'b.css'], ...extra,
+});
+// 新的在后面；同一条命令先没过、后来过了
+const CHECKS = [
+  { kind: 'run', cmd: 'node --test', code: 1, ms: 900, at: Date.now() - 10 * 60000 },
+  { kind: 'seen', note: '深色下看过，没有错位', at: Date.now() - 8 * 60000 },
+  { kind: 'run', cmd: 'node --check a.js', code: 0, ms: 300, at: Date.now() - 6 * 60000 },
+  { kind: 'run', cmd: 'node --test', code: 0, ms: 64000, at: Date.now() - 2 * 60000 },
+];
+const TAIL = '\u001b[32m# pass 12\u001b[0m\n<img src=x onerror=alert(1)>';
+const settle = () => new Promise((r) => setTimeout(r, 10));
+// 外派详情接口带输出末尾；asked 记下问过哪些地址
+function jobApi(job, asked = []) {
+  return async (url) => {
+    asked.push(String(url));
+    const body = String(url).includes('/log?') ? { text: '', next: 0 }
+      : String(url).startsWith('/api/jobs/') ? { job: { ...job, checks: job.checks?.map((c) => (c.kind === 'run' ? { ...c, tail: TAIL } : c)) }, result: '改好了', hasDiff: false, maxFollowRound: 0 }
+        : { items: [], events: [], context: [], tasks: [] };
+    return { ok: true, status: 200, json: async () => body };
+  };
+}
+
+test('没有新字段时：当前进展、进程、任务图、外派详情都和以前一样，不多出空块', async () => {
+  const job = doneJob({ sessionId: 's' });
+  const { run, $, textOf } = flowHarness({ fetchImpl: jobApi(job) });
+  run(`globalThis.mdView = (t) => h('div', { text: t || '' }); T.tasks = [task(1, 'review')]; S.jobs = [${JSON.stringify(job)}, ${JSON.stringify(doneJob({ id: 'cc-2', kind: 'claude', coveringFor: 'codex', status: 'running', ended: null, taskId: 't2' }))}];`);
+  await paintNow(run);
+  const now = $('nowBody');
+  assert.equal(now.querySelector('.box2.mini').tagName, 'BUTTON', '整张卡照旧是一个按钮');
+  assert.match(textOf(now.querySelector('.hand')), /后端大师的任务由小时工接替/);
+  run("openProcess('t1')");
+  await run("openJob('cx-1')");
+  run('views.flow.show()');
+  await run('views.flow.update()');
+  for (const id of ['nowBody', 'monPanel', 'jobDetail', 'flowNodes']) {
+    assert.equal($(id).querySelectorAll('.checks, .handoff, .ck-brief').length, 0, id);
+    assert.doesNotMatch(textOf($(id)), /还没验|验收单|没验就合了/, id);
+  }
+});
+
+test('验收单：待验收的卡片列出每条检查，新的在上，点开才去读输出，文字原样显示；重画后展开和焦点都在', async () => {
+  const job = doneJob({ checks: CHECKS });
+  const asked = [];
+  const { run, $, doc, textOf } = flowHarness({ fetchImpl: jobApi(job, asked) });
+  run(`T.tasks = [task(1, 'review')]; S.jobs = [${JSON.stringify(job)}];`);
+  await paintNow(run);
+  const now = $('nowBody');
+  const rows = () => now.querySelectorAll('.ck');
+  const says = (row) => [textOf(row.querySelector('b')), textOf(row.querySelector('.ck-what')), textOf(row.querySelector('time'))];
+  assert.deepEqual(rows().map(says), [
+    ['通过', 'node --test', '2 分钟前'],
+    ['通过', 'node --check a.js', '6 分钟前'],
+    ['人工看过', '深色下看过，没有错位', '8 分钟前'],
+  ]);
+  now.querySelector('.ck-rest').querySelector('button').fire('click');
+  assert.deepEqual(says(rows()[3]), ['没过', 'node --test', '10 分钟前']);
+  assert.ok(rows()[3].classList.contains('old'), '同一条命令后来又跑过：前面那次变淡');
+  assert.ok(!asked.some((u) => u.startsWith('/api/jobs/')), '没点开不读输出');
+
+  const btn = () => rows()[0].querySelector('button');
+  assert.equal(btn().getAttribute('aria-expanded'), 'false');
+  btn().focus();
+  btn().fire('click');
+  assert.equal(btn().getAttribute('aria-expanded'), 'true');
+  assert.match(textOf(rows()[0]), /读取中/);
+  await settle();
+  const out = () => rows()[0].querySelector('.ck-out');
+  assert.equal(out().textContent, '# pass 12\n<img src=x onerror=alert(1)>', '去掉颜色控制符，标签当文字显示');
+  assert.equal(out().querySelectorAll('img').length, 0);
+  assert.match(textOf(rows()[0]), /用时 1 分 4 秒/);
+
+  const before = btn();
+  out().scrollTop = 40;
+  await run("S.jobs[0].mustFix = 0; views.now.update()");
+  assert.notEqual(btn(), before, '应重画过');
+  assert.equal(btn().getAttribute('aria-expanded'), 'true');
+  assert.equal(doc.activeElement, btn(), '键盘焦点还在这一条上');
+  assert.equal(out().scrollTop, 40);
+  assert.equal(asked.filter((u) => u === '/api/jobs/cx-1').length, 1, '读过一次就记着');
+  // 上半张照旧点开看经过；进程里也有同一张验收单
+  now.querySelector('.card-open').fire('click');
+  assert.equal($('monPanel').hidden, false);
+  assert.equal($('monPanel').querySelectorAll('.ck').length, 4);
+  const inPanel = $('monPanel').querySelector('.ck').querySelector('button');
+  inPanel.focus();
+  run('renderMonPanel()');
+  assert.notEqual(doc.activeElement, inPanel);
+  assert.ok($('monPanel').contains(doc.activeElement), '面板跟着刷新时，焦点留在面板里');
+});
+
+test('验收单：没有检查写「还没验」，没改动、已处理的不写；没验就合了写明原因；读不到输出时说清楚', async () => {
+  const { run, $, textOf, ctx } = flowHarness({ fetchImpl: jobApi(doneJob()) });
+  const card = async (job) => {
+    run(`T.tasks = []; S.jobs = [${JSON.stringify(job)}];`);
+    await paintNow(run);
+    return $('nowBody').querySelector('.box2.mini');
+  };
+  assert.match(textOf(await card(doneJob({ checks: [] }))), /等项目经理验收.*还没验/);
+  for (const extra of [{ changes: [] }, { outcome: 'discarded' }, { outcome: 'adopted' }, { mode: 'review' }, { status: 'failed' }])
+    assert.doesNotMatch(textOf(await card(doneJob({ checks: [], ...extra }))), /还没验/, JSON.stringify(extra));
+  const adopted = await card(doneJob({ outcome: 'adopted', checks: CHECKS, unchecked: '只改了一个错字' }));
+  assert.equal(textOf(adopted.querySelector('.ck-warn')), '没验就合了：只改了一个错字');
+  assert.equal(adopted.querySelectorAll('.ck').length, 0, '处理过的卡不再列检查');
+
+  ctx.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const failed = await card(doneJob({ id: 'cx-9', checks: CHECKS }));
+  failed.querySelector('.ck').querySelector('button').fire('click');
+  await settle();
+  assert.match(textOf(failed.querySelector('.ck-out')), /没读到输出/);
+});
+
+test('验收单：外派详情里直接带输出；做完以后才来的检查只换这一块，正在写的补充要求不动', async () => {
+  const job = doneJob({ sessionId: 's', checks: [] });
+  const asked = [];
+  const { run, $, textOf } = flowHarness({ fetchImpl: jobApi(job, asked) });
+  run(`globalThis.mdView = (t) => h('div', { text: t || '' }); S.jobs = [${JSON.stringify(job)}];`);
+  await run("openJob('cx-1')");
+  const sheet = $('jobDetail');
+  assert.match(textOf(sheet), /验收单 .*还没验/);
+  const box = sheet.querySelector('textarea');
+  box.value = '再补一条';
+  job.checks = CHECKS;
+  run(`S.jobs = [${JSON.stringify(job)}]; syncJobChecks();`);
+  assert.equal(sheet.querySelectorAll('.ck').length, 4);
+  assert.doesNotMatch(textOf(sheet), /还没验/);
+  assert.equal(sheet.querySelector('textarea'), box, '输入框没被重画');
+
+  await run("openJob('cx-1')");
+  asked.length = 0;
+  sheet.querySelector('.ck').querySelector('button').fire('click');
+  assert.match(textOf(sheet.querySelector('.ck-out')), /# pass 12/);
+  assert.equal(asked.length, 0, '详情接口已经带了输出，不用再问');
+});
+
+test('任务图：待验收的卡片写一句验没验过，点开的面板里列出每条', async () => {
+  const { run, $, textOf } = flowHarness({ fetchImpl: jobApi(doneJob()) });
+  const brief = async (checks) => {
+    run(`T.tasks = [task(1, 'review')]; S.jobs = [${JSON.stringify(doneJob({ checks }))}];`);
+    run('views.flow.show()');
+    await run('views.flow.update()');
+    return textOf($('flowNodes').querySelector('.ck-brief'));
+  };
+  assert.equal(await brief([]), '还没验');
+  assert.equal(await brief(CHECKS.slice(0, 1)), '1 条没过');
+  assert.equal(await brief(CHECKS), '2 条通过', '同一条命令按最后一次算');
+  assert.equal(await brief(CHECKS.slice(1, 2)), '人工看过');
+  assert.equal($('flowNodes').querySelector('.node').querySelectorAll('button').length, 0, '卡片本身是按钮，里面不再放按钮');
+  await brief(CHECKS);
+  $('flowNodes').querySelector('.node').fire('keydown', { key: 'Enter' });
+  assert.equal($('flowPanel').querySelectorAll('.ck').length, 4);
+});
+
+test('验收单：命令过了、但检查时自己改动了副本的写「不算数」并列出文件；不算进「N 条通过」，只剩这种的写「要重验」', async () => {
+  const moved = { kind: 'run', cmd: 'npm run build', code: 0, ms: 2000, at: Date.now() - 3 * 60000, changed: ['dist/app.js', '<b>x</b>.css'] };
+  const { run, $, textOf } = flowHarness({ fetchImpl: jobApi(doneJob({ checks: [moved] })) });
+  run(`T.tasks = [task(1, 'review')]; S.jobs = [${JSON.stringify(doneJob({ checks: [moved] }))}];`);
+  await paintNow(run);
+  const row = $('nowBody').querySelector('.ck');
+  assert.equal(textOf(row.querySelector('b')), '不算数');
+  assert.ok(row.classList.contains('void') && !row.classList.contains('ok'));
+  assert.doesNotMatch(textOf($('nowBody')), /通过/);
+  row.querySelector('button').fire('click');
+  await settle();
+  assert.match(textOf(row.querySelector('.fold-body')), /^npm run build 检查时改动了这几个文件，要再验一次：dist\/app\.js、<b>x<\/b>\.css /, '紧跟在命令下面，文件名当文字显示');
+
+  // 没过的还是没过；没改动文件的照旧通过，也不写那一句
+  assert.equal(run("checkState({ kind: 'run', code: 1, changed: ['a.js'] })[1]"), '没过');
+  assert.equal(run("checkState({ kind: 'run', code: 0, changed: [] })[1]"), '通过');
+
+  const brief = async (checks) => {
+    run(`S.jobs = [${JSON.stringify(doneJob({ checks }))}]; views.flow.show();`);
+    await run('views.flow.update()');
+    const el = $('flowNodes').querySelector('.ck-brief');
+    return [textOf(el), el.className];
+  };
+  assert.deepEqual(await brief([moved]), ['要重验', 'ck-brief void']);
+  assert.deepEqual(await brief([CHECKS[1], moved]), ['要重验', 'ck-brief void'], '只有人工看过和不算数的，也要重验');
+  assert.deepEqual(await brief([...CHECKS, moved]), ['要重验', 'ck-brief void'], '副本变了，前面通过的也不算数');
+  assert.deepEqual(await brief([moved, ...CHECKS]), ['2 条通过', 'ck-brief ok'], '之后又验过别的，仍算通过');
+  assert.deepEqual(await brief([CHECKS[0], moved]), ['1 条没过', 'ck-brief bad']);
+  assert.deepEqual(await brief([moved, { ...moved, changed: undefined, at: moved.at + 60000 }]), ['1 条通过', 'ck-brief ok'], '再验一次过了就好了');
+});
+
+test('交接卡：当前进展、进程、外派详情都是一行「谁停下 → 谁接着写」，点开看文件数和最后一句，重画后不收起', async () => {
+  const handoffCard = {
+    fromEngine: 'codex', toEngine: 'claude', roleId: 'backend', why: '额度用完了', at: minsAgo(3),
+    files: ['?? src/a.js', ' M "lib/写到 一半.mjs"', 'R  old.css -> css/c.css'], filesCount: 12, lastWords: '**下一步**：<b>补测试</b>', kept: 'copy',
+  };
+  const job = doneJob({ id: 'cc-1', kind: 'claude', coveringFor: 'codex', status: 'running', ended: null, changes: undefined, handoffCard });
+  const { run, $, doc, textOf } = flowHarness({ fetchImpl: jobApi(job) });
+  run(`globalThis.mdView = (t) => h('div', { text: t || '' }); T.tasks = [task(1, 'doing')]; S.jobs = [${JSON.stringify(job)}];`);
+  await paintNow(run);
+  const line = (el) => textOf(el.querySelector('.ho-txt')).replace(/\s+/g, ' ');
+  const now = $('nowBody');
+  assert.equal(line(now), '后端大师的额度用完 → 小时工接着写');
+  assert.equal(now.querySelector('.hand'), null, '同一件事不说两遍');
+  assert.ok(now.querySelector('.box2.live').querySelector('.handoff'), '在正在干活的那张卡里');
+
+  const btn = () => now.querySelector('.handoff').querySelector('button');
+  btn().focus();
+  btn().fire('click');
+  const more = () => textOf(now.querySelector('.handoff').querySelector('.fold-body'));
+  assert.match(more(), /12 个文件：a\.js、写到 一半\.mjs、c\.css 等/);
+  assert.match(more(), /在同一份副本里接着做/);
+  assert.match(more(), /停下前最后一句 下一步：<b>补测试<\/b>/);
+  const before = btn();
+  await run("S.jobs[0].statusNote = '变了'; views.now.update()");
+  assert.notEqual(btn(), before);
+  assert.equal(doc.activeElement, btn());
+  assert.match(more(), /12 个文件/);
+
+  run("openProcess('t1')");
+  assert.equal(line($('monPanel')), '后端大师的额度用完 → 小时工接着写');
+  await run("openJob('cc-1')");
+  assert.equal(line($('jobDetail')), '后端大师的额度用完 → 小时工接着写');
+  assert.doesNotMatch(textOf($('jobDetail')), /的任务由小时工接替/);
+
+  // 换到别家、只读的活、只带派活单、没有文件和最后一句
+  const other = { ...handoffCard, toEngine: 'gemini', why: 'Codex 已停用', files: [], filesCount: 0, lastWords: '', kept: 'brief' };
+  run(`S.engines = { gemini: { label: 'Antigravity' } }; S.jobs = [${JSON.stringify({ ...job, mode: 'review', handoffCard: other })}]`);
+  await paintNow(run);
+  assert.equal(line(now), '后端大师的 Codex 已停用 → 小时工（Antigravity）接着做');
+  assert.match(more(), /没有文件/);
+  assert.match(more(), /只带派活单，重新开始/);
+  assert.doesNotMatch(more(), /最后一句/);
+});
+
+test('高危命令：动态里一行写清命令、原因、是先问还是拦下，命令原样显示；当前进展和事件日志都看得到', () => {
+  const { run } = flowHarness();
+  run("S.roles[0].name = '老王'");
+  const line = (e) => {
+    run(`globalThis.L = eventLine(${JSON.stringify({ event: 'guard', t: Date.now(), ...e })})`);
+    return [run('L.who.name'), run('L.text'), run('L.cls')];
+  };
+  assert.deepEqual(line({ command: 'rm -rf **build** `x`', reason: '删项目外的文件夹', decision: 'ask' }), ['老王', '要跑高危命令，先问你：rm -rf **build** `x`（删项目外的文件夹）', 'ask']);
+  assert.deepEqual(line({ command: 'git push --force', reason: '强推', decision: 'deny' }), ['老王', '要跑高危命令，已拦下：git push --force（强推）', 'bad']);
+  assert.equal(line({})[1], '要跑高危命令，先问你', '字段缺了也不报错');
+  assert.equal(run("importantEvent({ event: 'guard' })"), true);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'history.js'), 'utf8'), /\['ask,answered,permission,guard', '待处理与批准'\]/);
+});
+
+test('验收单和交接卡的样式：一行不撑宽、颜色走变量、没有表格，减少动态效果时不转箭头', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'monitor.css'), 'utf8');
+  const block = css.slice(css.indexOf('/* 点开看更多的一行'), css.indexOf('/* 进程：一件任务'));
+  assert.match(block, /\.ck-what \{[^}]*min-width: 0[^}]*text-overflow: ellipsis/);
+  assert.match(block, /\.ho-txt \{[^}]*overflow-wrap: anywhere/);
+  assert.match(block, /\.ck-warn \{[^}]*var\(--st-review\)/);
+  assert.match(block, /\.ck\.void \.fold-h b \{ color: var\(--st-review\); \}/);
+  assert.match(block, /\.ck-moved \{[^}]*overflow-wrap: anywhere[^}]*var\(--st-review\)/);
+  assert.match(css, /\.node \.ck-brief:is\(\.none, \.void\) \{ color: var\(--st-review\)/);
+  assert.doesNotMatch(block, /display: (table|grid; grid-template)/);
+  assert.deepEqual([...block.matchAll(/#[0-9a-f]{3,8}\b/g)].map((m) => m[0]).filter((c) => c !== '#fff'), []);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8'), /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
+});

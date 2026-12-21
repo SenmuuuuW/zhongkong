@@ -24,6 +24,60 @@
 .feed li.cold .txt { color: color-mix(in srgb, var(--frozen) 80%, var(--ink)); }
 .feed li.good .txt b + span, .feed li.good .txt { color: inherit; }
 
+/* 点开看更多的一行：验收单、交接卡共用。平时只有一行淡字，不和正在干活的卡片抢 */
+.fold-h { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 12px; line-height: 1.45; color: var(--ink2); }
+.fold-h:hover { background: var(--hover); }
+.fold-h:focus-visible { outline-offset: -2px; border-radius: 8px; }
+.fold-chev { width: 12px; height: 12px; color: var(--ink3); transition: transform 0.15s ease; }
+.fold.open > .fold-h .fold-chev { transform: rotate(90deg); }
+.fold-body { padding: 2px 6px 6px 20px; font-size: 12px; color: var(--ink2); }
+
+/* 验收单：每条检查一行，前面的小圆点和字一起说明过没过 */
+.checks { min-width: 0; }
+.ck-mk { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; }
+.ck-mk::after { content: ""; box-sizing: border-box; }
+.ck.ok .ck-mk { background: var(--st-done); }
+.ck.ok .ck-mk::after { width: 6px; height: 3.5px; border: solid #fff; border-width: 0 0 1.5px 1.5px; transform: translateY(-0.5px) rotate(-45deg); }
+.ck.bad .ck-mk { background: var(--st-blocked); }
+.ck.bad .ck-mk::after { width: 6px; height: 1.6px; border-radius: 1px; background: #fff; }
+.ck.seen .ck-mk { box-shadow: inset 0 0 0 1.5px var(--st-done); }
+.ck.seen .ck-mk::after { width: 5px; height: 5px; border-radius: 50%; background: var(--st-done); }
+.ck-none .ck-mk, .ck.void .ck-mk { box-shadow: inset 0 0 0 1.5px var(--st-review); }
+.ck.void .ck-mk::after { width: 6px; height: 1.6px; border-radius: 1px; background: var(--st-review); }
+.ck .fold-h b { flex: none; font-weight: 600; color: var(--st-done); }
+.ck.bad .fold-h b { color: var(--st-blocked); }
+.ck.void .fold-h b { color: var(--st-review); }
+.ck.old .fold-h { opacity: 0.6; }
+.ck-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-what.mono, .ck-full.mono { font-size: 11.5px; }
+.ck .fold-h time { flex: none; font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.ck-none { display: flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 12px; color: var(--st-review); }
+.ck-warn { margin-bottom: 4px; padding: 6px 9px; border-radius: 9px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; color: color-mix(in srgb, var(--st-review) 85%, var(--ink)); background: color-mix(in srgb, var(--st-review) 10%, transparent); }
+.ck-full { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.ck-moved { margin-top: 3px; line-height: 1.5; overflow-wrap: anywhere; color: var(--st-review); }
+.ck-meta { margin: 4px 0; font-size: 11px; color: var(--ink3); }
+.ck-out { max-height: 168px; margin: 0; padding: 7px 9px; overflow: auto; border-radius: 9px; background: var(--sunk); font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.ck-out.empty { font-family: var(--font); color: var(--ink3); }
+.ck-rest > .fold-h { padding-left: 26px; color: var(--ink3); }
+.ck-rest > .fold-h .fold-chev { margin-left: -2px; }
+.ck-rest > .fold-body { padding: 0; }
+
+/* 交接卡：谁停下、谁接着 */
+.handoff .fold-h { align-items: flex-start; }
+.ho-txt { min-width: 0; overflow-wrap: anywhere; }
+.ho-txt b { font-weight: 600; color: var(--ink); }
+.ho-txt .arrow { color: var(--ink3); }
+.handoff .fold-chev { margin-top: 2.5px; }
+.handoff .fold-body { padding-left: 6px; }
+.ho-line { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 3px; line-height: 1.5; }
+.ho-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ho-k { flex: none; color: var(--ink3); }
+/* 外派详情里没有外框衬着，给一块淡底 */
+.job-sheet .handoff { padding: 2px 4px; border-radius: 10px; background: var(--sunk); }
+.job-sheet .checks { margin: 0 -6px; }
+.job-sheet .ck-warn { margin: 0 6px 4px; }
+.ho-said { flex: 1 1 100%; padding-left: 8px; border-left: 2px solid var(--line2); color: var(--ink); }
+
 /* 进程：一件任务从派出去到做完的每一步 */
 .proc { list-style: none; margin: 0; padding: 0; }
 .proc li { position: relative; padding: 0 0 12px 22px; font-size: 12.5px; }
@@ -44,6 +98,8 @@
 .proc .res { display: block; color: var(--ink2); font-size: 12px; }
 .proc .res.bad { color: var(--st-review); }
 .proc .acts { display: flex; gap: 10px; margin-top: 2px; }
+/* 点开的按钮左边和上面的字对齐：把按钮自己的留白让出去 */
+.proc :is(.checks, .handoff) { margin: 3px 0 2px -6px; }
 @keyframes zk-pulse { 50% { opacity: 0.25; } }
 
 /* 现在、时间轴用的进程面板（盖在卡片右边） */
@@ -137,6 +193,13 @@ button.box2:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, 
 .box2 .act { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 12.5px; color: var(--st-doing); }
 .box2 .meta { font-size: 12px; color: var(--ink2); margin-top: 6px; }
 .box2 .hand { margin-top: 4px; font-size: 12px; color: var(--ink2); }
+.box2 .handoff { margin: 4px -6px 0; }
+/* 刚做完、带验收单的卡：上半张照旧点开看经过，下面几行是检查 */
+.box2 .card-open { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; }
+.box2 .card-open:focus-visible { outline-offset: 4px; }
+.box2.mini:has(> .card-open:hover) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.box2.mini > .checks { margin: 7px -6px -3px; padding-top: 5px; border-top: 1px solid var(--line); }
+.box2.mini > .checks .ck-warn { margin: 2px 6px 4px; }
 .box2 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 /* 主控开着几个对话：每个对话一行 */
 .sess-list { list-style: none; margin: 10px 0 0; padding: 0; }
@@ -173,6 +236,10 @@ button.box2:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, 
 .node .jobchip.running { color: var(--st-doing); background: var(--accent-soft); }
 .node .jobchip.bad { color: var(--st-review); background: color-mix(in srgb, var(--st-review) 12%, transparent); }
 .node .jobchip.ok { color: var(--st-done); }
+/* 待验收的卡片：验收单只写一句 */
+.node .ck-brief { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; white-space: nowrap; color: var(--st-done); background: color-mix(in srgb, var(--st-done) 12%, transparent); }
+.node .ck-brief.bad { color: var(--st-blocked); background: color-mix(in srgb, var(--st-blocked) 12%, transparent); }
+.node .ck-brief:is(.none, .void) { color: var(--st-review); background: color-mix(in srgb, var(--st-review) 12%, transparent); }
 .node .live { display: flex; align-items: center; gap: 6px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink2); }
 .node .live span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-ticker { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 12px; font-size: 12.5px; min-width: 0; }

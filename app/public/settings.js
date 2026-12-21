@@ -23,6 +23,8 @@
     'watchdog.mainSilentMin',
     'watchdog.jobSilentMin',
     'watchdog.permissionRemindMin',
+    'adopt.requireCheck',
+    'guard.enabled',
   ];
 
   const isEngineOff = (e) => (window.teamSwitch ? window.teamSwitch.isEngineOff(e) : !!S.enginesOff?.[e] || S.pauses?.[e]?.window === 'off');
@@ -454,6 +456,21 @@
     return h('span', { class: 'st-clock' }, hour, h('span', { 'aria-hidden': 'true', text: ':' }), minute);
   }
 
+  // 合并和高危命令的两个开关。后台还没有这两项时（读回来的设置里没有）整块不出现
+  function safetySection() {
+    const rows = [
+      ['adopt.requireCheck', '没验过不许合并', `外派任务改了代码，要先有一条通过的检查才能合并；真要跳过，${pmName()}得写明原因。`],
+      ['guard.enabled', '高危命令先问我', `${pmName()}要删项目外的文件、强推、发布这类命令时先停下来问你；Codex 里问不了，会直接拦下，请你自己去终端跑。它防的是手滑，不是保险箱；你在 Claude Code 里选了全部放行时还会不会弹，官方没写明。`],
+    ].filter(([field]) => typeof getPath(orig, field) === 'boolean');
+    if (!rows.length) return null;
+    return h(
+      'section',
+      { class: 'st-sec' },
+      h('div', { class: 'st-sec-head' }, h('h4', { text: '合并和高危命令' })),
+      rows.map(([field, label, hint], i) => switchRow(field, label, hint, { first: i === 0 })),
+    );
+  }
+
   function renderForm() {
     const jobsRow = switchRow('notify.jobs', '外派任务做完通知', '团队成员做完一项外派任务后弹出系统通知提醒。');
     const doneRow = switchRow('notify.claudeDone', '项目经理回复完成通知', `项目经理${inMainApp('里')}每答完一轮都弹一次通知，嫌吵可以关掉。`);
@@ -581,6 +598,7 @@
             orderCard('failover.writeOrder', '写代码的活', '在同一个隔离副本里接着改'),
           ),
         ),
+        safetySection(),
         buildListSection('projects.ignore', {
           title: '忽略的项目文件夹', description: '不希望自动接入中控的文件夹名单。可以直接输入文件夹名，也可以从电脑里选择。',
           placeholder: '输入文件夹名（或完整路径），回车添加', empty: '当前没有忽略任何文件夹',
