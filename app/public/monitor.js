@@ -1421,7 +1421,7 @@ function partPersonEl(person, segs, ctx) {
   return h(
     'section',
     { class: 'pp' + (hot ? ' on' : ''), 'data-pp': person.who, 'data-fold': `${ctx.key}:person:${person.who}`,
-      tabindex: '0', role: 'group', 'aria-label': `${who.name}的分工` },
+      tabindex: '0', role: 'group', 'aria-label': `${name}的分工` },
     h(
       'div',
       { class: 'pp-h' },
