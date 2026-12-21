@@ -747,3 +747,379 @@ test('全局钩子：不该接的文件夹什么都不做（隐藏、_ 开头、
   assert.equal(fs.existsSync(path.join(fresh, C.PROJECT_SETTINGS)), false);
   assert.equal(C.readText(C.EVENTS, ''), eventsBefore);
 });
+
+test('跨项目显示：对话登记优先于 cwd、--project 显式归属并记 fromProject、事件和双边 feed、续接保留、异常与回退', async (t) => {
+  const f = await fixture(t);
+  const { C, root, home, env, config } = f;
+  const dirA = path.join(root, '项目A');
+  const dirB = path.join(root, '项目B');
+  initRepo(dirA);
+  initRepo(dirB);
+  C.writeJSON(path.join(dirA, C.PROJECT_META), { created: C.now() });
+  C.writeJSON(path.join(dirB, C.PROJECT_META), { created: C.now() });
+
+  const fakeCodex = path.join(home, 'fake-codex.mjs');
+  writeCommand(fakeCodex, FAKE_CODEX);
+  const fakeAgy = path.join(home, 'fake-agy.mjs');
+  writeCommand(fakeAgy, [
+    "console.log(JSON.stringify({ event: 'init', conversation_id: 'gm-conv-auto' }));",
+    "console.log(JSON.stringify({ event: 'result', result: { response: '好了' } }));",
+  ].join('\n'));
+  config({ codex: { command: fakeCodex }, gemini: { command: fakeAgy } });
+  const R = await import(pathToFileURL(path.join(home, 'lib/relay.mjs')).href);
+
+  const sessA = 'sess-from-a';
+  const sessDeleted = 'sess-deleted-proj';
+  C.writeSessionState({ session: sessA, project: '项目A', event: 'stop', t: Date.now() });
+  C.writeSessionState({ session: sessDeleted, project: '已删项目', event: 'stop', t: Date.now() });
+
+  const wtDirs = () => (fs.existsSync(path.join(dirB, C.WORKTREE_DIR)) ? fs.readdirSync(path.join(dirB, C.WORKTREE_DIR)) : []);
+  const zkRaw = (args, { cwd = dirB, extraEnv = {} } = {}) =>
+    spawnSync(process.execPath, [path.join(home, 'lib/zk.mjs'), ...args], {
+      cwd,
+      env: { ...env, ...extraEnv },
+      encoding: 'utf8',
+    });
+
+  // 1. 对话登记在 A，命令在 B 目录里跑，不带 CLAUDE_PROJECT_DIR：project 是 A、targetProject 是 B，没有 fromProject
+  const out1 = runZk(home, env, ['codex', 'write', '.', '从A派去B'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  const id1 = out1.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(id1)?.status === 'done', 8000), '工单1未完成');
+  const job1 = C.getJob(id1);
+  assert.equal(job1.project, '项目A');
+  assert.equal(job1.targetProject, '项目B');
+  assert.equal(Object.hasOwn(job1, 'fromProject'), false);
+
+  // zk task list 在 B 目录里跑但归属到 A 时，末尾提醒加 --project 项目B
+  const listInB = runZk(home, env, ['task', 'list'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(listInB, /当前目录属于「项目B」，看它的任务图加 --project 项目B$/m);
+  const listExplicitB = runZk(home, env, ['task', 'list', '--project', '项目B'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.doesNotMatch(listExplicitB, /当前目录属于/);
+
+  // --task 指的任务在 project（A）没有、目标目录的项目（B）有时，报错提示加 --project 项目B，不建单子和工作树
+  C.addTask('项目B', { title: '挂在B的任务', who: 'backend' });
+  const beforeJobs = C.readJobs().length;
+  const beforeWts = wtDirs();
+  const wrongTask = zkRaw(['codex', 'write', '.', '没加project', '--task', 't1'], { extraEnv: { ZK_SESSION: sessA } });
+  assert.equal(wrongTask.status, 1);
+  assert.match(wrongTask.stderr, /任务 t1 不在「项目A」的任务图里.*项目B.*--project 项目B/);
+  assert.equal(C.readJobs().length, beforeJobs);
+  assert.deepEqual(wtDirs(), beforeWts);
+
+  // 2. 同上，加 --project 项目B --task t1：project 是 B、fromProject 是 A，任务图 B 的 t1 挂上，事件带 fromProject，A 和 B 的 feed 都有
+  const out2 = runZk(home, env, ['codex', 'write', '.', '明确记到B', '--project', '项目B', '--task', 't1'], {
+    cwd: dirB,
+    extraEnv: { ZK_SESSION: sessA },
+  });
+  const id2 = out2.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(id2)?.status === 'done', 8000), '工单2未完成');
+  const job2 = C.getJob(id2);
+  assert.equal(job2.project, '项目B');
+  assert.equal(job2.targetProject, undefined);
+  assert.equal(job2.fromProject, '项目A');
+  const taskB = C.loadTasks('项目B').tasks.find((x) => x.id === 't1');
+  assert.deepEqual([taskB.status, taskB.jobs], ['review', [id2]]);
+  assert.deepEqual(C.loadTasks('项目A').tasks, []);
+
+  const evs2 = C.recentEvents().filter((e) => e.job === id2);
+  assert.ok(evs2.length >= 2);
+  assert.ok(evs2.every((e) => e.project === '项目B' && e.fromProject === '项目A'));
+  assert.ok(projectFeed(C.recentEvents(), '项目A').some((e) => e.job === id2 && e.fromProject === '项目A'));
+  assert.ok(projectFeed(C.recentEvents(), '项目B').some((e) => e.job === id2 && e.fromProject === '项目A'));
+
+  const request = await api(f);
+  const feedA = await request(`/api/projects/${encodeURIComponent('项目A')}/feed`);
+  const feedB = await request(`/api/projects/${encodeURIComponent('项目B')}/feed`);
+  assert.ok(feedA.body.events.some((e) => e.job === id2 && e.fromProject === '项目A'));
+  assert.ok(feedB.body.events.some((e) => e.job === id2 && e.fromProject === '项目A'));
+
+  // 共享上下文仍只按 job.project 走
+  assert.equal(R.readContext('项目B').filter((e) => e.job === id2).length, 1);
+  assert.equal(R.readContext('项目A').filter((e) => e.job === id2).length, 0);
+
+  // zk role 和 agy-ask 同样认 --project
+  const roleOut = runZk(home, env, ['role', 'checker', '.', 'role记到B', '--project', '项目B'], {
+    cwd: dirB,
+    extraEnv: { ZK_SESSION: sessA },
+  });
+  const roleId = roleOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(roleId)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(roleId).project, C.getJob(roleId).fromProject], ['项目B', '项目A']);
+
+  const gemOut = runZk(home, env, ['gemini', 'ask', '.', 'gemini记到B', '--project', '项目B'], {
+    cwd: dirB,
+    extraEnv: { ZK_SESSION: sessA },
+  });
+  const gemId = gemOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(gemId)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(gemId).project, C.getJob(gemId).fromProject], ['项目B', '项目A']);
+
+  // 3. --project 写了不存在的项目：报错，不建单子和工作树
+  const beforeBad = C.readJobs().length;
+  const beforeBadWts = wtDirs();
+  for (const args of [
+    ['codex', 'write', '.', '不存在项目', '--project', '不存在的项目'],
+    ['role', 'checker', '.', '不存在项目', '--project', '不存在的项目'],
+  ]) {
+    const bad = zkRaw(args, { extraEnv: { ZK_SESSION: sessA } });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /认不出项目/);
+  }
+  assert.equal(C.readJobs().length, beforeBad);
+  assert.deepEqual(wtDirs(), beforeBadWts);
+
+  // zk help 和 zk role list 用法包含 --project
+  assert.match(zkRaw([], { cwd: root }).stdout, /--project/);
+  assert.match(runZk(home, env, ['role', 'list'], { cwd: root }), /--project/);
+
+  // 4. 登记的项目已删：退回当前目录；没有对话号：和现在一样
+  const delOut = runZk(home, env, ['role', 'checker', '.', '已删项目退回'], { cwd: dirB, extraEnv: { ZK_SESSION: sessDeleted } });
+  const delId = delOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(delId)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(delId).project, C.getJob(delId).targetProject, C.getJob(delId).fromProject], ['项目B', undefined, undefined]);
+
+  const noSessOut = runZk(home, env, ['role', 'checker', '.', '无对话号'], { cwd: dirB });
+  const noSessId = noSessOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(noSessId)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(noSessId).project, C.getJob(noSessId).targetProject, C.getJob(noSessId).fromProject], ['项目B', undefined, undefined]);
+
+  // 5. 续接后 fromProject 还在（即使不传 ZK_SESSION 也是从原单照抄）
+  const followOut = runZk(home, env, ['codex', 'resume', id2, '再补一句'], { cwd: dirB });
+  const followId = followOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(followId)?.status === 'done', 8000));
+  const follow = C.getJob(followId);
+  assert.deepEqual([follow.project, follow.targetProject, follow.fromProject], ['项目B', undefined, '项目A']);
+  assert.ok(C.recentEvents().filter((e) => e.job === followId).every((e) => e.project === '项目B' && e.fromProject === '项目A'));
+
+  // source 是 finance / task-plan 的不写 fromProject
+  const finDir = path.join(C.STATE, 'finance');
+  fs.mkdirSync(finDir, { recursive: true });
+  const finId = 'cx-1221-010203-c3d4';
+  runZk(home, env, ['role', 'cfo', finDir, '写日报'], {
+    cwd: dirB,
+    extraEnv: { ZK_SESSION: sessA, ZK_FINANCE_JOB: finId },
+  });
+  assert.ok(await until(() => C.getJob(finId)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(finId).project, C.getJob(finId).fromProject], [null, undefined]);
+
+  const Z = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')).href);
+  const prevSess = process.env.ZK_SESSION;
+  const prevClaudeDir = process.env.CLAUDE_PROJECT_DIR;
+  const prevZkProj = process.env.ZK_PROJECT;
+  let planJob;
+  try {
+    process.env.ZK_SESSION = sessA;
+    delete process.env.CLAUDE_PROJECT_DIR;
+    delete process.env.ZK_PROJECT;
+    planJob = Z.readOnlyRoleJob(dirB, '拆任务：测试', {}, C.findRole('checker'), { source: 'task-plan' });
+  } finally {
+    if (prevSess === undefined) delete process.env.ZK_SESSION;
+    else process.env.ZK_SESSION = prevSess;
+    if (prevClaudeDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+    else process.env.CLAUDE_PROJECT_DIR = prevClaudeDir;
+    if (prevZkProj === undefined) delete process.env.ZK_PROJECT;
+    else process.env.ZK_PROJECT = prevZkProj;
+  }
+  assert.ok(await until(() => C.getJob(planJob.id)?.status === 'done', 8000));
+  assert.deepEqual([C.getJob(planJob.id).project, C.getJob(planJob.id).fromProject], ['项目B', undefined]);
+});
+
+test('跨项目防误操作与 --project 校验：任务图提醒与拦截、同名任务警告、resume/ask/decide 拒收无效项目、status/history/watchdog', async (t) => {
+  const f = await fixture(t);
+  const { C, H, root, home, env, config } = f;
+  const dirA = path.join(root, '项目A');
+  const dirB = path.join(root, '项目B');
+  initRepo(dirA);
+  initRepo(dirB);
+  C.writeJSON(path.join(dirA, C.PROJECT_META), { created: C.now() });
+  C.writeJSON(path.join(dirB, C.PROJECT_META), { created: C.now() });
+
+  const fakeCodex = path.join(home, 'fake-codex.mjs');
+  writeCommand(fakeCodex, FAKE_CODEX);
+  const fakeAgy = path.join(home, 'fake-agy.mjs');
+  writeCommand(fakeAgy, [
+    "console.log(JSON.stringify({ event: 'init', conversation_id: 'gm-conv-guard' }));",
+    "console.log(JSON.stringify({ event: 'result', result: { response: '好了' } }));",
+  ].join('\n'));
+  config({ codex: { command: fakeCodex }, gemini: { command: fakeAgy } });
+
+  const D = await import(pathToFileURL(path.join(home, 'lib/decisions.mjs')).href);
+  const F = await import(pathToFileURL(path.join(home, 'lib/finance-data.mjs')).href);
+
+  const sessA = 'sess-guard-a';
+  C.writeSessionState({ session: sessA, project: '项目A', event: 'stop', t: Date.now() });
+
+  const zkRaw = (args, { cwd = dirB, extraEnv = {} } = {}) =>
+    spawnSync(process.execPath, [path.join(home, 'lib/zk.mjs'), ...args], {
+      cwd,
+      env: { ...env, ...extraEnv },
+      encoding: 'utf8',
+    });
+
+  // 1. 两个项目都有 t1：在项目B目录里不传 --project 执行 add/set/done/rm，改的是项目A，输出带项目名和提醒
+  C.addTask('项目A', { title: '甲的任务一', who: 'backend' });
+  C.addTask('项目B', { title: '乙的任务一', who: 'backend' });
+
+  const doneOut = runZk(home, env, ['task', 'done', 't1'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(doneOut, /已完成 t1：甲的任务一（项目：项目A）/);
+  assert.match(doneOut, /当前目录属于「项目B」，改它的任务图加 --project 项目B/);
+  assert.equal(C.loadTasks('项目A').tasks.find((x) => x.id === 't1').status, 'done');
+  assert.equal(C.loadTasks('项目B').tasks.find((x) => x.id === 't1').status, 'todo');
+
+  const addOut = runZk(home, env, ['task', 'add', '甲的任务二'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(addOut, /已加任务 t2：甲的任务二.*（项目：项目A）/);
+  assert.match(addOut, /当前目录属于「项目B」，改它的任务图加 --project 项目B/);
+
+  const setOut = runZk(home, env, ['task', 'set', 't2', '--status', 'doing'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(setOut, /已更新 t2：.*甲的任务二（项目：项目A）/);
+  assert.match(setOut, /当前目录属于「项目B」，改它的任务图加 --project 项目B/);
+
+  const rmOut = runZk(home, env, ['task', 'rm', 't2'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(rmOut, /已删掉 t2（项目：项目A）/);
+  assert.match(rmOut, /当前目录属于「项目B」，改它的任务图加 --project 项目B/);
+
+  // 2. 项目A没有 t2、项目B有 t2：set/done/rm 没传 --project 都报错，两边任务图不变
+  C.addTask('项目B', { title: '乙独有任务', who: 'backend' });
+  const beforeA = C.loadTasks('项目A').tasks;
+  const beforeB = C.loadTasks('项目B').tasks;
+  for (const args of [
+    ['task', 'set', 't2', '--status', 'done'],
+    ['task', 'done', 't2'],
+    ['task', 'rm', 't2'],
+  ]) {
+    const r = zkRaw(args, { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /任务 t2 不在「项目A」的任务图里.*项目B.*--project 项目B/);
+  }
+  assert.deepEqual(C.loadTasks('项目A').tasks, beforeA);
+  assert.deepEqual(C.loadTasks('项目B').tasks, beforeB);
+
+  // 传了 --project 项目B：改的是项目B，输出带项目名且没有提醒
+  const doneExplicit = runZk(home, env, ['task', 'done', 't2', '--project', '项目B'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(doneExplicit, /已完成 t2：乙独有任务（项目：项目B）/);
+  assert.doesNotMatch(doneExplicit, /当前目录属于/);
+  assert.equal(C.loadTasks('项目B').tasks.find((x) => x.id === 't2').status, 'done');
+  assert.equal(C.loadTasks('项目A').tasks.find((x) => x.id === 't2'), undefined);
+
+  // 3. 派活（write、read、review）两边都有同名任务号且没传 --project：warnings 带提醒；write 的脏目录提醒也不丢
+  C.updateTask('项目A', 't1', { status: 'todo' });
+  // 删掉的 t2 不会再用，两边新加的都从 t3 排起
+  C.addTask('项目A', { title: '甲读任务', who: 'checker' });
+  C.addTask('项目B', { title: '乙读任务', who: 'checker' });
+  C.addTask('项目A', { title: '甲审任务', who: 'reviewer' });
+  C.addTask('项目B', { title: '乙审任务', who: 'reviewer' });
+  fs.writeFileSync(path.join(dirB, 'dirty.txt'), '未提交改动\n');
+
+  const wOut = runZk(home, env, ['codex', 'write', '.', '写代码撞号', '--task', 't1'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  const wId = wOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(wId)?.status === 'done', 8000));
+  const wJob = C.getJob(wId);
+  assert.ok(wJob.warnings.includes('挂到了「项目A」的 t1「甲的任务一」。要挂到「项目B」的 t1，加 --project 项目B'));
+  assert.ok(wJob.warnings.some((w) => w.includes('未提交的改动')));
+
+  const rOut = runZk(home, env, ['role', 'checker', '.', '只读撞号', '--task', 't3'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  const rId = rOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(rId)?.status === 'done', 8000));
+  assert.ok(C.getJob(rId).warnings.includes('挂到了「项目A」的 t3「甲读任务」。要挂到「项目B」的 t3，加 --project 项目B'));
+
+  const vOut = runZk(home, env, ['codex', 'review', '.', '审查撞号', '--task', 't4'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  const vId = vOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(vId)?.status === 'done', 8000));
+  assert.ok(C.getJob(vId).warnings.includes('挂到了「项目A」的 t4「甲审任务」。要挂到「项目B」的 t4，加 --project 项目B'));
+
+  // 明确传 --project 项目B：没有撞号提醒，且记 fromProject
+  const explicitOut = runZk(home, env, ['codex', 'write', '.', '明确挂B', '--project', '项目B', '--task', 't1'], {
+    cwd: dirB,
+    extraEnv: { ZK_SESSION: sessA },
+  });
+  const explicitId = explicitOut.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(explicitId)?.status === 'done', 8000));
+  assert.ok(!C.getJob(explicitId).warnings.some((w) => w.includes('挂到了「')));
+
+  // 项目经理兼任的职位：下一步的命令也带上同一个 --project，照着敲不会改到项目A 的同号任务
+  const selfOut = runZk(home, env, ['role', 'temp', '.', '我来做', '--project', '项目B', '--task', 't3'], { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+  assert.match(selfOut, /做完 zk task done t3 --project 项目B，要验收就 zk task set t3 --status review --project 项目B。/);
+  assert.equal(C.loadTasks('项目B').tasks.find((x) => x.id === 't3').status, 'doing');
+  assert.notEqual(C.loadTasks('项目A').tasks.find((x) => x.id === 't3').status, 'doing');
+
+  // 4. resume --project：三个入口都报错且不建新单
+  const jobsBeforeResume = C.readJobs().length;
+  for (const args of [
+    ['claude', 'resume', explicitId, '续接', '--project', '项目B'],
+    ['codex', 'resume', explicitId, '续接', '--project', '项目B'],
+    ['gemini', 'resume', explicitId, '续接', '--project', '项目B'],
+  ]) {
+    const res = zkRaw(args, { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+    assert.equal(res.status, 1, args.join(' '));
+    assert.match(res.stderr, /续接沿用原单的项目，不能用 --project 换。要换项目请重新派。/);
+  }
+  assert.equal(C.readJobs().length, jobsBeforeResume);
+
+  // 5. zk ask / zk decide / zk main / zk task 传不存在的项目名：报错且不落数据；zk decide list 仍按名称筛选
+  const inboxBefore = C.listInbox().length;
+  const decisionsBefore = D.listDecisions().length;
+  for (const args of [
+    ['ask', '要定什么', '--project', '不存在的项目'],
+    ['ask', '空项目名', '--project'],
+    ['decide', '定一个事', '--level', 'small', '--why', '测试', '--project', '不存在的项目'],
+    ['decide', '空项目名', '--level', 'small', '--why', '测试', '--project', ''],
+    ['task', 'list', '--project', '不存在的项目'],
+    ['main', 'codex', '--project', '不存在的项目'],
+  ]) {
+    const res = zkRaw(args, { cwd: dirB, extraEnv: { ZK_SESSION: sessA } });
+    assert.equal(res.status, 1, args.join(' '));
+    assert.match(res.stderr, /认不出项目/);
+  }
+  assert.equal(C.listInbox().length, inboxBefore);
+  assert.equal(D.listDecisions().length, decisionsBefore);
+  assert.equal(zkRaw(['decide', 'list', '--project', '已归档项目'], { cwd: dirB }).status, 0);
+
+  // 6. zk status：从项目A看得到记在项目B但 fromProject 是项目A的单，并标「记在 项目B」
+  const statusA = runZk(home, env, ['status'], { cwd: dirA, extraEnv: { ZK_SESSION: sessA } });
+  const explicitLine = statusA.split('\n').find((l) => l.includes(explicitId));
+  assert.ok(explicitLine, '项目A 的 zk status 应包含跨项目派出的单');
+  assert.match(explicitLine, /记在 项目B/);
+
+  // 7. callsPage 按项目A筛能看到记在项目B、fromProject 是项目A的单；用量报表仍只算在项目B
+  const nowIso = C.now();
+  C.saveJob({
+    id: 'cx-usage-cross',
+    kind: 'codex',
+    mode: 'read',
+    project: '项目B',
+    fromProject: '项目A',
+    task: '跨项目用量',
+    status: 'done',
+    started: nowIso,
+    ended: nowIso,
+    usage: { input: 100, output: 50, cached: 0 },
+  });
+  const callsA = H.callsPage(new URLSearchParams('project=项目A')).items;
+  const callsB = H.callsPage(new URLSearchParams('project=项目B')).items;
+  const hitA = callsA.find((c) => c.id === 'cx-usage-cross');
+  const hitB = callsB.find((c) => c.id === 'cx-usage-cross');
+  assert.ok(hitA && hitB);
+  assert.deepEqual([hitA.project, hitA.fromProject], ['项目B', '项目A']);
+  const report = F.computeReport('daily', F.midnight(Date.now()));
+  assert.equal(report.byProject.find((p) => p.name === '项目B')?.total, 150);
+  assert.equal(report.byProject.find((p) => p.name === '项目A')?.total || 0, 0);
+
+  // 8. markLostJob 写 watchdog 事件带上 fromProject
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+  C.saveJob({
+    id: 'cx-lost-cross',
+    kind: 'codex',
+    mode: 'write',
+    project: '项目B',
+    fromProject: '项目A',
+    task: '中断跨项目单',
+    status: 'running',
+    pid: deadPid,
+    started: nowIso,
+  });
+  const lost = C.markLostJob('cx-lost-cross');
+  assert.equal(lost.status, 'lost');
+  const wdEv = C.recentEvents().find((e) => e.event === 'watchdog' && e.job === 'cx-lost-cross');
+  assert.ok(wdEv);
+  assert.deepEqual([wdEv.project, wdEv.fromProject], ['项目B', '项目A']);
+});

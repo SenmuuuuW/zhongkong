@@ -376,3 +376,120 @@ test('头像尺寸解析：支持 WebP(VP8X/VP8L/VP8)/PNG/GIF/JPEG，并能为�
     }
   }
 });
+
+test('跨项目外派：fromProject 和旧单子的 session 都让发起项目显示工作中、runningJobs 为 1，且不改单子文件', async (t) => {
+  // 纯函数：fromProject 计入 projectStage
+  assert.deepEqual(
+    projectStage({
+      project: '甲',
+      sessions: [{ session: 's1', project: '甲', event: 'stop', t: NOW - 1000 }],
+      jobs: [{ id: 'j1', project: '乙', fromProject: '甲', status: 'running' }],
+      now: NOW,
+    }),
+    { id: 'working', label: '工作中' },
+  );
+  assert.deepEqual(
+    projectStage({
+      project: '甲',
+      sessions: [{ session: 's1', project: '甲', event: 'stop', t: NOW - 1000 }],
+      jobs: [{ id: 'j2', project: '乙', fromProject: '甲', status: 'running', source: 'finance' }],
+      now: NOW,
+    }),
+    { id: 'off', label: '未运行' },
+  );
+
+  const f = await fixture(t);
+  const { C, root } = f;
+  const dirB = path.join(root, '乙');
+  fs.mkdirSync(dirB);
+  C.writeJSON(path.join(dirB, C.PROJECT_META), { created: C.now() });
+  C.writeSessionState({ session: 'sess-a', project: '甲', event: 'stop', t: Date.now() });
+
+  const request = await api(f);
+
+  // 1. 新单子带 fromProject: '甲'、project: '乙' 在跑
+  C.saveJob({ id: 'cx-from-a', kind: 'codex', mode: 'write', project: '乙', fromProject: '甲', task: '跨项目', status: 'running', started: C.now() });
+  let st = (await request('/api/state')).body;
+  let projA = st.projects.find((p) => p.name === '甲');
+  let projB = st.projects.find((p) => p.name === '乙');
+  assert.deepEqual(projA.stage, { id: 'working', label: '工作中' });
+  assert.equal(projA.runningJobs, 1);
+  assert.deepEqual(projB.stage, { id: 'working', label: '工作中' });
+  assert.equal(projB.runningJobs, 1);
+  assert.equal(st.jobs.find((j) => j.id === 'cx-from-a').fromProject, '甲');
+
+  // 2. 旧单子没有 fromProject、只有 session 指向甲的对话：只在返回里补上，不改磁盘文件
+  C.updateJob('cx-from-a', { status: 'done', ended: C.now() });
+  C.saveJob({ id: 'cx-legacy-a', kind: 'codex', mode: 'write', project: '乙', session: 'sess-a', task: '旧跨项目', status: 'running', started: C.now() });
+  C.saveJob({ id: 'cx-same-a', kind: 'codex', mode: 'write', project: '甲', session: 'sess-a', task: '同项目', status: 'done', started: C.now(), ended: C.now() });
+
+  st = (await request('/api/state')).body;
+  projA = st.projects.find((p) => p.name === '甲');
+  projB = st.projects.find((p) => p.name === '乙');
+  assert.deepEqual(projA.stage, { id: 'working', label: '工作中' });
+  assert.equal(projA.runningJobs, 1);
+  assert.deepEqual(projB.stage, { id: 'working', label: '工作中' });
+  assert.equal(projB.runningJobs, 1);
+  assert.equal(st.jobs.find((j) => j.id === 'cx-legacy-a').fromProject, '甲');
+  assert.equal(Object.hasOwn(C.getJob('cx-legacy-a'), 'fromProject'), false);
+  assert.equal(Object.hasOwn(st.jobs.find((j) => j.id === 'cx-same-a'), 'fromProject'), false);
+});
+
+test('失效的等网络重试单：/api/state 去掉 retrying 但不改磁盘；正常等重试的保留', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const request = await api(f);
+  const retryAt = Date.now() + 60_000;
+  C.saveJob({
+    id: 'cx-stale-retry',
+    kind: 'codex',
+    mode: 'write',
+    project: '甲',
+    task: '断网旧单',
+    status: 'lost',
+    retrying: true,
+    netRetryAt: retryAt,
+    statusNote: '等重试',
+    started: C.now(),
+    ended: C.now(),
+  });
+  C.saveJob({
+    id: 'cx-live-retry',
+    kind: 'codex',
+    mode: 'write',
+    project: '甲',
+    task: '断网新单',
+    status: 'failed',
+    retrying: true,
+    netRetryAt: retryAt,
+    pid: process.pid,
+    statusNote: '等重试',
+    started: C.now(),
+    ended: C.now(),
+  });
+  C.saveJob({
+    id: 'cx-other-retry',
+    kind: 'codex',
+    mode: 'write',
+    project: '甲',
+    task: '其他重试',
+    status: 'failed',
+    retrying: true,
+    started: C.now(),
+    ended: C.now(),
+  });
+
+  const st = (await request('/api/state')).body;
+  const stale = st.jobs.find((j) => j.id === 'cx-stale-retry');
+  const live = st.jobs.find((j) => j.id === 'cx-live-retry');
+  const other = st.jobs.find((j) => j.id === 'cx-other-retry');
+  assert.equal(Object.hasOwn(stale, 'retrying'), false);
+  assert.equal(stale.netRetryAt, retryAt);
+  assert.equal(C.getJob('cx-stale-retry').retrying, true);
+  assert.equal(live.retrying, true);
+  // 点开详情和列表说法一致
+  const detail = async (id) => (await request(`/api/jobs/${id}`)).body.job;
+  assert.equal(Object.hasOwn(await detail('cx-stale-retry'), 'retrying'), false);
+  assert.equal((await detail(live.id)).retrying, true);
+  assert.equal(other.retrying, true);
+});
