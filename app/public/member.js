@@ -88,7 +88,7 @@
         notes.push({
           text: pause.window === '7d'
             ? `${ENGINE_NAME[r.engine]} 7 天额度已用 ${pause.pct}%，已暂停派活；可在额度栏或「等你处理」里点「继续」`
-            : `${ENGINE_NAME[r.engine]} 5 小时额度 ${pause.pct}%，已暂停派活${pause.resetAt ? `，约 ${hhmm(pause.resetAt)} 恢复` : ''}`,
+            : `${ENGINE_NAME[r.engine]} 5 小时额度已用 ${pause.pct}%，已暂停派活${pause.resetAt ? `，约 ${hhmm(pause.resetAt)} 恢复` : ''}`,
         });
       }
       if (low && r.mode !== 'self' && !cov && !(cool && !r.main) && !(pause?.paused && !r.main)) notes.push({ text: `额度快用完：已用 ${low.used}%${low.resetsAt ? `，约 ${hhmm(low.resetsAt)} 恢复` : ''}` });

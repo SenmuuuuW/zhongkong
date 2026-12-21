@@ -37,14 +37,6 @@
   color: var(--accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
-.engine .etime-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  font-size: 10.5px;
-  line-height: 1.3;
-  margin-top: 1px;
-}
 
 /* ---------- 顶栏快没额度提示条（复用 .ob-global-banner 质感） ---------- */
 .msw-banner-acts {

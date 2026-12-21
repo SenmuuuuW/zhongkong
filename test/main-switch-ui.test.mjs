@@ -1,6 +1,7 @@
 // 切换项目经理用哪家：无 S.main 降级、右栏三家各种状态按钮、快没额度顶栏提示条（互斥与先不换周期记住）、
 // 两步切换窗口（满额提示、link + needTrust、copy 成功与复制失败、打不开、无项目、焦点返回）、
-// 当前进展/侧栏/团队页卡片与命令项、连续刷新不换节点、文案按当前工具切换。
+// 当前进展/侧栏/团队页卡片与命令项、连续刷新不换节点、文案按当前工具切换；
+// 右栏额度写明「已用」、什么时候查的、新旧四种状态、多久更新一次。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,7 +24,7 @@ function memoryStorage(init = {}) {
 }
 
 function createHarness({
-  files = ['app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'flow.js', 'team-switch.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
+  files = ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'flow.js', 'team-switch.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
   fetchImpl,
   local = {},
   session = {},
@@ -519,6 +520,125 @@ test('右栏额度：现在那家带「项目经理」小标，别家按 ready/f
   assert.match(textOf($('engines').querySelector('[data-engine="codex"]')), /已停用/);
 });
 
+// 右栏额度的几条测试把页面的时钟固定在这一刻（本机时区），几点几分好核对
+const QUOTA_AT = new Date(2026, 11, 21, 15, 30).getTime();
+const MIN = 60000;
+// 一家的额度：ageMin 分钟前查的，5 小时已用 47%、7 天已用 92%
+const quotaOf = (ageMin, more = {}) => ({
+  updated: QUOTA_AT - ageMin * MIN,
+  short: { used: 47, resetsAt: QUOTA_AT + 90 * MIN },
+  long: { used: 92, resetsAt: QUOTA_AT + 3 * 1440 * MIN },
+  shortLabel: '5 小时',
+  longLabel: '7 天',
+  ...more,
+});
+
+// Claude Code 是现在的项目经理（没有「换过去」按钮），Codex、Antigravity 能换过去（有按钮）
+function quotaPanel(usage) {
+  const h = createHarness();
+  const draw = (next) => {
+    h.run(`S.usage = ${JSON.stringify(next)}; renderEngines();`);
+  };
+  h.run(`
+    Date.now = () => ${QUOTA_AT};
+    S.roles = ${JSON.stringify(sampleRoles('claude'))};
+    S.main = {
+      engine: 'claude',
+      options: [
+        { engine: 'claude', name: 'Claude Code', current: true, state: 'ready' },
+        { engine: 'codex', name: 'Codex', current: false, state: 'ready' },
+        { engine: 'gemini', name: 'Antigravity', current: false, state: 'ready' },
+      ],
+      suggest: null,
+    };
+  `);
+  draw(usage);
+  const row = (eng) => h.$('engines').querySelector(`.engine[data-engine="${eng}"]`);
+  return {
+    ...h,
+    draw,
+    row,
+    text: (eng) => h.textOf(row(eng)).replace(/\s+/g, ' '),
+    // 名字下面那一行：小标、什么时候查的、读取失败
+    time: (eng) => h.textOf(row(eng).querySelector('.etime')).trim(),
+    bars: (eng) => row(eng).querySelectorAll('circle').filter((c) => c.classList.contains('bar')).length,
+  };
+}
+
+test('右栏额度：每个百分比前写「已用」；新的、旧数据、已过期、还没有数据四种状态分得开，有没有「换过去」按钮都写什么时候查的', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  assert.ok(html.indexOf('src="/quota-age.js"') > 0 && html.indexOf('src="/quota-age.js"') < html.indexOf('src="/app.js"'));
+
+  // 新的（没有按钮）、旧数据（有按钮）、已过期（有按钮）
+  const p = quotaPanel({ claude: quotaOf(8), codex: quotaOf(45), gemini: quotaOf(180) });
+  assert.equal(p.row('claude').querySelector('.msw-eng-btn'), null);
+  assert.ok(p.row('codex').querySelector('.msw-eng-btn') && p.row('gemini').querySelector('.msw-eng-btn'));
+  assert.equal(p.time('claude'), '8 分钟前查的');
+  assert.equal(p.time('codex'), '旧数据 14:45 查的');
+  assert.equal(p.time('gemini'), '已过期 12:30 查的');
+  for (const [eng, state] of [['claude', 'fresh'], ['codex', 'old'], ['gemini', 'expired']]) {
+    assert.ok(p.row(eng).classList.contains(`q-${state}`), `${eng} 应是 q-${state}`);
+    assert.match(p.text(eng), /5 小时 已用 47% · 约 17:00 恢复/);
+    assert.match(p.text(eng), /7 天 已用 92% · 12月24日恢复/);
+    assert.doesNotMatch(p.text(eng), /(?<!已用 )(?<!\d)\d+%/, '百分比前面都要有「已用」');
+    assert.equal(p.bars(eng), 2);
+    // 位置固定：都在名字那一行的下面单独一行，不在名字行里
+    const eb = p.row(eng).querySelector('.eb');
+    assert.ok(eb.children[0].classList.contains('eh') && eb.children[1].classList.contains('etime'), `${eng} 的查询时间应紧跟在名字行下面`);
+  }
+  assert.equal(p.row('claude').querySelector('b').style['--qc'], 'var(--q-ok)');
+  assert.equal(p.row('claude').querySelector('.ring').getAttribute('title'), '外圈：5 小时已用；内圈：7 天已用');
+
+  // 昨天查的写「昨天」
+  p.draw({ codex: quotaOf(24 * 60) });
+  assert.equal(p.time('codex'), '已过期 昨天 15:30 查的');
+
+  // 没查到过：不写百分比，环是虚线
+  assert.equal(p.time('claude'), '还没有数据');
+  assert.ok(p.row('claude').classList.contains('q-none'));
+  assert.doesNotMatch(p.text('claude'), /%/);
+  assert.equal(p.bars('claude'), 0);
+  assert.ok(p.row('claude').querySelectorAll('circle').every((c) => c.getAttribute('stroke-dasharray') === '2 4'));
+});
+
+test('右栏额度：多久更新一次看 Codex 的 auto；过了恢复时间写「已恢复」；读取失败和新旧可以同时出现', () => {
+  const how = (codex) => quotaPanel({ codex }).text('codex');
+  // 没查到过的那一行
+  assert.match(how({ auto: true }), /还没有数据 每 10 分钟自动查一次/);
+  assert.match(how({ auto: false }), /还没有数据 用一次 Codex 才更新/);
+  assert.match(how(null), /还没有数据 用一次 Codex 才更新/);
+
+  // 悬停提示、「已恢复」后面那句
+  const over = { short: { used: 100, resetsAt: QUOTA_AT - MIN } };
+  const p = quotaPanel({ claude: quotaOf(8, over), codex: quotaOf(8, { ...over, auto: true }), gemini: quotaOf(8, over) });
+  assert.match(p.text('claude'), /5 小时 已恢复 · 活跃时每 5 分钟自动更新/);
+  assert.match(p.text('codex'), /5 小时 已恢复 · 每 10 分钟自动查一次/);
+  assert.match(p.text('gemini'), /5 小时 已恢复 · 每 10 分钟自动查一次/);
+  assert.doesNotMatch(p.text('codex'), /100%/, '过了恢复时间的旧百分比不再写');
+  assert.equal(p.row('codex').querySelector('.et').getAttribute('title'), '每 10 分钟自动查一次');
+  p.draw({ codex: quotaOf(8, over) });
+  assert.match(p.text('codex'), /5 小时 已恢复 · 用一次 Codex 才更新/);
+  assert.equal(p.row('codex').querySelector('.et').getAttribute('title'), '用一次 Codex 才更新');
+
+  // 最近一次查询失败：之前查到的数照旧显示，原因在悬停提示里；一次都没查到过的，原因直接写出来
+  p.draw({ codex: quotaOf(45, { auto: true, error: 'Codex 没登录' }), gemini: { updated: null, short: null, long: null, error: '读额度超时，稍后自动重试' } });
+  assert.equal(p.time('codex'), '旧数据 14:45 查的 读取失败');
+  assert.match(p.text('codex'), /已用 47%/);
+  assert.equal(p.row('codex').querySelector('.ewarn').getAttribute('title'), 'Codex 没登录');
+  assert.equal(p.time('gemini'), '还没有数据 读取失败');
+  assert.match(p.text('gemini'), /读额度超时，稍后自动重试/);
+});
+
+test('右栏额度：显示的内容没变时连续刷新不换节点，「8 分钟前」走到「9 分钟前」时重画', () => {
+  const p = quotaPanel({ codex: quotaOf(8) });
+  const first = p.row('codex');
+  p.run(`Date.now = () => ${QUOTA_AT + 20_000}; renderEngines(); renderEngines();`);
+  assert.strictEqual(p.row('codex'), first);
+  p.run(`Date.now = () => ${QUOTA_AT + MIN}; renderEngines();`);
+  assert.notStrictEqual(p.row('codex'), first);
+  assert.equal(p.time('codex'), '9 分钟前查的');
+});
+
 test('快没额度顶栏提示条：出现、与 Claude 未连上互斥、点先不换记住本周期、下个周期恢复出现、重复 sync 不换节点', () => {
   const h = createHarness();
   const { run, $, textOf, localStore } = h;
@@ -666,9 +786,9 @@ test('窗口两步流程：满额黄字警告、取消还焦点、link + needTru
   assert.equal(dlg.open, true);
   const step1Text = textOf(dlg);
   assert.match(step1Text, /项目经理换到 Codex/);
-  assert.match(step1Text, /88%/);
-  assert.match(step1Text, /91%/);
-  assert.match(step1Text, /100%/);
+  assert.match(step1Text, /已用\s+88%/);
+  assert.match(step1Text, /已用\s+91%/);
+  assert.match(step1Text, /已用\s+100%/);
   assert.match(step1Text, /进度不会丢，任务图和交接它都看得到/);
   assert.match(step1Text, /写代码、审查的分工不变/);
   assert.match(step1Text, /随时能换回来/);
@@ -994,7 +1114,7 @@ test('onboarding 与 overview 跟随当前项目经理工具，且老项目无�
     return { ok: true, status: 200, json: async () => ({ events: [], context: [], tasks: [] }) };
   };
   const h = createHarness({
-    files: ['app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'team-switch.js', 'onboarding.js', 'main-switch.js', 'overview.js'],
+    files: ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'team-switch.js', 'onboarding.js', 'main-switch.js', 'overview.js'],
     fetchImpl,
   });
   const { run, $, textOf, copied } = h;

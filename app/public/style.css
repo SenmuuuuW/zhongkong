@@ -525,7 +525,8 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 }
 .hud-note { font-weight: 400; }
 
-/* 额度：三家各一行。左边环（外圈 5 小时、内圈 7 天），右边名字 + 数据时间，下面每个窗口一行 */
+/* 额度：三家各一行。左边环（外圈 5 小时已用、内圈 7 天已用），右边名字，下面一行写什么时候查的，再下面每个窗口一行。
+   新旧（quota-age.js）：.q-fresh 照常，.q-old 旧数据减淡一档，.q-expired 已过期全灰，.q-none 还没有数据 */
 .engines { display: flex; flex-direction: column; gap: 10px; }
 .engine { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 10px; align-items: center; }
 .ring { position: relative; width: 48px; height: 48px; }
@@ -546,18 +547,20 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .engine .eb { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .engine .eh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 6px; }
 .engine .en { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.engine .etime { display: inline-flex; gap: 5px; white-space: nowrap; font-size: 10.5px; }
-.engine .et { color: var(--ink3); }
-.engine .et.old { opacity: 0.7; }
-.engine .et.stale { color: var(--q-hot); font-weight: 550; }
-.engine.stale .etime { max-width: 100%; flex-wrap: wrap; white-space: normal; }
-.engine.stale .ring .bar { stroke: var(--ink3); opacity: 0.45; }
-.engine.stale .ring .av { opacity: 0.72; }
-.engine.stale .eq, .engine.stale .eq b { color: var(--ink3); }
+.engine .etime { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font-size: 11px; line-height: 17px; }
+.engine .etime > span { white-space: nowrap; }
+.engine .et { color: var(--ink2); }
+.engine .etag { padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: color-mix(in srgb, var(--st-review) 85%, var(--ink)); background: color-mix(in srgb, var(--st-review) 12%, transparent); }
+.engine .etag.expired { color: color-mix(in srgb, var(--q-hot) 85%, var(--ink)); background: color-mix(in srgb, var(--q-hot) 12%, transparent); }
 .engine .ewarn { color: var(--q-hot); }
+.engine.q-old .ring .bar { opacity: 0.55; }
+.engine.q-expired .ring .bar { stroke: var(--ink3); opacity: 0.45; }
+.engine.q-expired .ring .av { opacity: 0.72; }
 .engine .eq { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; font-size: 11.5px; color: var(--ink2); line-height: 1.4; }
 .engine .eq .ew { display: inline-block; min-width: 3.3em; margin-right: 4px; color: var(--ink3); }
-.engine .eq b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.engine .eq b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--qc, inherit); }
+.engine.q-old .eq b { color: color-mix(in srgb, var(--qc, var(--ink2)) 60%, var(--ink3)); }
+.engine.q-expired .eq, .engine.q-expired .eq b { color: var(--ink3); }
 .engine .eq .er { font-size: 10.5px; color: var(--ink3); white-space: nowrap; }
 .engine .eq.none { font-size: 11px; color: var(--ink3); }
 
