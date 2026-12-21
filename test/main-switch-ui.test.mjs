@@ -2,12 +2,14 @@
 // 两步切换窗口（满额提示、link + needTrust、copy 成功与复制失败、打不开、无项目、焦点返回）、
 // 当前进展/侧栏/团队页卡片与命令项、连续刷新不换节点、文案按当前工具切换；
 // 右栏额度写明「已用」、什么时候查的、新旧四种状态、多久更新一次。
+// 末尾几条是团队页的「技能库」（skills.js）：用这里现成的假页面真的画出来（不碰页面的部分在 test/skills-page.test.mjs）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { sk, sampleNative } from './skills-sample.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC = path.join(REPO, 'app/public');
@@ -24,7 +26,7 @@ function memoryStorage(init = {}) {
 }
 
 function createHarness({
-  files = ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'flow.js', 'team-switch.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
+  files = ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'flow.js', 'team-switch.js', 'skills.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
   fetchImpl,
   local = {},
   session = {},
@@ -262,7 +264,8 @@ function createHarness({
       this.fire('close');
     }
     scrollIntoView() {}
-    focus() {
+    focus(opts) {
+      this._focusOpts = opts;
       doc.activeElement = this;
     }
     blur() {
@@ -1331,4 +1334,620 @@ test('切换中拦截 Esc 与关闭、过时异步响应不串弹窗、缺少 re
   await flush();
   assert.equal(h.$('mswDlgTitle').textContent, '项目经理换到 Antigravity', '过时的切换响应不应覆盖新开的弹窗');
   assert.equal(run("window.mainSwitch._state.step"), 'confirm');
+});
+
+// ---------- 团队页「技能库」（skills.js）：在假页面里画出来 ----------
+function skillsPage({ reply, skills = [], extra } = {}) {
+  const calls = []; // 向后台要技能清单的每一次
+  const opened = []; // 「打开文件夹」发给后台的
+  const timers = []; // 页面定的「过一会儿再做」（假页面的 setTimeout 本来什么也不做，这里记下来，测试自己放行）
+  // at：样例清单的扫描时间，5 分钟前
+  const state = { at: Date.now() - 301000, reply: reply || ((u, at) => sampleNative(at)) };
+  const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u === '/api/skills/native/open') {
+      opened.push(JSON.parse(opts.body));
+      return json({ ok: true });
+    }
+    if (u.startsWith('/api/skills/native')) {
+      calls.push(u);
+      const got = state.reply(u, state.at);
+      return got && got.fail ? json({ error: got.fail }, 500) : json(got);
+    }
+    return json((extra && extra(u, opts)) || { events: [], context: [], tasks: [], engines: {} });
+  };
+  const hn = createHarness({ fetchImpl });
+  let timerId = 0;
+  hn.ctx.setTimeout = (fn, ms) => {
+    const id = ++timerId;
+    timers.push({ id, fn, ms, off: false });
+    return id;
+  };
+  hn.ctx.clearTimeout = (id) => {
+    const hit = timers.find((t) => t.id === id);
+    if (hit) hit.off = true;
+  };
+  hn.run(`
+    refresh = async () => true;
+    S.engines = {
+      claude: { label: 'Claude Code', modes: ['self', 'write', 'review', 'read'] },
+      codex: { label: 'Codex', modes: ['self', 'write', 'review', 'read'] },
+      gemini: { label: 'Antigravity', modes: ['self', 'write', 'review', 'plan'] },
+    };
+    S.main = { engine: 'claude', options: [], suggest: null };
+    S.roles = ${JSON.stringify(sampleRoles('claude'))};
+    S.skills = ${JSON.stringify(skills)};
+    S.projects = [{ name: '甲', dir: '/work/甲', state: 'off' }];
+    current = '甲';
+    page = 'roles';
+    views.roles.render();
+  `);
+  const lib = hn.$('skillLib');
+  const one = (sel) => lib.querySelector(sel);
+  return {
+    ...hn,
+    lib,
+    calls,
+    opened,
+    timers,
+    state,
+    // 点开「技能库」标签，等清单读回来
+    open: async () => {
+      hn.run("views.roles.showTab('skills')");
+      await flush();
+    },
+    // 一次自动刷新（页面约 2 秒一次）
+    tick: async () => {
+      hn.run('views.roles.render()');
+      await flush();
+    },
+    // 职位、中控技能库那边变了以后的一次刷新
+    changed: async () => {
+      hn.run('views.roles.invalidate(); views.roles.render()');
+      await flush();
+    },
+    src: (id) => one(`[data-key="src::${id}"]`),
+    kind: (id) => one(`[data-key="kind::${id}"]`),
+    role: (id) => one(`[data-key="role::${id}"]`),
+    row: (key) => one(`.skl-row[data-skill="${key}"]`),
+    rows: () => lib.querySelectorAll('.skl-row'),
+    keys: () => lib.querySelectorAll('.skl-row').map((r) => r.getAttribute('data-skill')),
+    // 一块里的字连起来，不管中间的空白
+    flat: (el) => hn.textOf(el).replace(/\s+/g, ''),
+  };
+}
+
+test('技能库：每家装了多少、分组、摘要一眼看得到；自动刷新时清单没变就不重画，搜索的字、键盘焦点、滚动位置都还在', async () => {
+  const p = skillsPage();
+  const { lib, $, doc, textOf, flat } = p;
+  // 整页的滚动在 .roles-scroll 上
+  const scroller = doc.createElement('div');
+  scroller.className = 'roles-scroll';
+  scroller.append(lib);
+
+  p.run("views.roles.showTab('skills')");
+  // 还没读到：占位，不留空白；按钮先点不了
+  assert.ok(lib.querySelector('.skl-wait .spin'), '没读到之前应该有占位');
+  assert.match(flat(lib.querySelector('.skl-wait')), /正在看每家装了什么技能/);
+  assert.equal($('skillRescanBtn').disabled, true);
+  await flush();
+
+  assert.deepEqual(p.calls, ['/api/skills/native?project=%E7%94%B2'], '带上当前项目的名字去要');
+  assert.deepEqual(lib.querySelectorAll('.skl-src button').map((b) => textOf(b)), ['全部 9', 'Claude Code 4', 'Codex 5', 'Antigravity 4', '当前项目 1', '中控分配 0']);
+  assert.equal(p.src('all').classList.contains('on'), true);
+  assert.deepEqual(lib.querySelectorAll('.skl-gh').map((b) => textOf(b)), ['个人 3 个', '项目 1 个', '共用 2 个', '自带 1 个', 'Claude Code 自带 2 个 只有名字，没有本地文件']);
+  assert.deepEqual(p.keys(), ['a', 'e', 'i', 'd', 'b', 'c', 'f']);
+  // 只有名字的自带技能收成一组名字，不占大行
+  assert.deepEqual(lib.querySelectorAll('.skl-nm').map((b) => textOf(b)), ['review', 'init']);
+  assert.deepEqual(lib.querySelectorAll('.skl-kind').map((b) => textOf(b)), ['三家都能用 1', '重名 2', '同名不同内容 1', '有问题 1']);
+  // 页头：上次扫描的时间、「重新扫描」；「打开技能目录」只在「中控分配」里出现
+  assert.equal($('skillScanInfo').textContent, '上次扫描：5 分钟前');
+  assert.equal($('skillRescanBtn').hidden, false);
+  assert.equal($('skillRescanBtn').disabled, false);
+  assert.equal($('newRoleBtn').hidden, true);
+  assert.equal($('openSkillsBtn').hidden, true);
+
+  // 一行里：路径把用户目录写成 ~（完整的在提示里）、同名的各带一个分得开的说法、链接和被盖住都写成字
+  assert.equal(textOf(p.row('a').querySelector('.skl-p')), '~/.claude/skills/pdf');
+  assert.equal(p.row('a').querySelector('.skl-p').getAttribute('title'), '/Users/me/.claude/skills/pdf');
+  assert.equal(textOf(p.row('a').querySelector('.skl-dup')), '个人');
+  assert.equal(textOf(p.row('b').querySelector('.skl-dup')), '共用');
+  assert.match(flat(p.row('c')), /ClaudeCode这边是链接/);
+  assert.match(flat(p.row('d')), /没写简介/);
+  assert.match(flat(p.row('e')), /文件夹deploy-old.*在Antigravity里被同名的盖住/);
+  assert.deepEqual(
+    p.row('e').querySelectorAll('.skl-eng').map((m) => [textOf(m), m.getAttribute('title')]),
+    [['Claude Code', 'Claude Code 读不到这一份'], ['Codex', 'Codex 读不到这一份'], ['Antigravity', '在 Antigravity 里被同名的盖住']],
+  );
+
+  // 搜索：输入就过滤，摘要跟着走（是 0 的不显示）
+  const search = lib.querySelector('input');
+  search.value = 'pdf';
+  search.fire('input');
+  assert.deepEqual(p.keys(), ['a', 'b']);
+  assert.deepEqual(lib.querySelectorAll('.skl-kind').map((b) => textOf(b)), ['同名不同内容 1']);
+  search.focus();
+  scroller.scrollTop = 240;
+  const first = p.rows()[0];
+
+  // 自动刷新：刚读过，不再去要，什么都不动
+  await p.tick();
+  await p.tick();
+  assert.equal(p.calls.length, 1);
+  assert.ok(p.rows()[0] === first, '清单没变，列表不重画');
+
+  // 职位表变了：再读一次；后台给的还是同一份（updated 没变），列表还是不重画
+  p.run("S.roles[1].desc = '改过'");
+  await p.tick();
+  assert.equal(p.calls.length, 2);
+  assert.ok(p.rows()[0] === first, 'updated 没变，列表不重画');
+  assert.ok(lib.querySelector('input') === search);
+  assert.equal(search.value, 'pdf');
+  assert.ok(doc.activeElement === search);
+  assert.equal(scroller.scrollTop, 240);
+
+  // 清单真的变了：列表重画，搜索框还是原来那个、字还在、焦点还在、滚动位置不动
+  p.state.reply = (u, at) => sampleNative(at + 60000);
+  await p.changed();
+  assert.equal(p.calls.length, 3);
+  assert.ok(p.rows()[0] !== first, '清单变了才重画');
+  assert.deepEqual(p.keys(), ['a', 'b'], '重画以后搜索还生效');
+  assert.ok(lib.querySelector('input') === search);
+  assert.equal(search.value, 'pdf');
+  assert.ok(doc.activeElement === search);
+  assert.equal(scroller.scrollTop, 240);
+  assert.equal($('skillScanInfo').textContent, '上次扫描：4 分钟前');
+
+  // 键盘焦点在列表里的按钮上：重画以后回到同一个按钮，且不触发滚动跳动
+  lib.querySelector('[data-key="a::copy"]').focus();
+  p.state.reply = (u, at) => sampleNative(at + 120000);
+  await p.changed();
+  assert.equal(doc.activeElement.getAttribute('data-key'), 'a::copy');
+  // 页面代码在沙箱里跑，传出来的对象原型和这里的不一样，所以只比字段
+  assert.equal(doc.activeElement._focusOpts?.preventScroll, true, '放回焦点不触发滚动跳动');
+  assert.equal(lib.contains(doc.activeElement), true, '焦点落在重画后的新按钮上');
+});
+
+test('技能库：按职位看写明坐在哪一家、能用几个，能和来源叠加；重名、同名不同内容点进去说得清谁生效；打开文件夹、复制路径', async () => {
+  const p = skillsPage();
+  const { lib, textOf, flat } = p;
+  await p.open();
+
+  assert.deepEqual(lib.querySelectorAll('.skl-rolepick .sk-who').map((b) => textOf(b)), ['项目经理', '后端大师']);
+  p.role('backend').fire('click');
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中中控分配0个');
+  assert.deepEqual(p.keys(), ['i', 'd', 'b', 'c', 'f'], '列出来的和那句里的数一致');
+  assert.equal(p.role('backend').getAttribute('aria-pressed'), 'true');
+  // 换一个坐在别家的职位，结果不一样
+  p.role('pm').fire('click');
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '项目经理坐在ClaudeCode上，能用4个技能，其中中控分配0个');
+  assert.deepEqual(p.keys(), ['a', 'c']);
+  assert.deepEqual(lib.querySelectorAll('.skl-nm').map((b) => textOf(b)), ['review', 'init']);
+  // 和来源叠加：项目经理能用的里面，Codex 也看得到的；这一家的清单怎么得来的写在上面，能展开看扫了哪些目录
+  p.src('codex').fire('click');
+  assert.deepEqual(p.keys(), ['c']);
+  assert.equal(lib.querySelectorAll('.skl-nm').length, 0);
+  assert.match(flat(lib.querySelector('.skl-note')), /问Codex得到的/);
+  lib.querySelector('[data-key="note::dirs"]').fire('click');
+  assert.deepEqual(lib.querySelectorAll('.skl-dirs li').map((li) => flat(li)), ['~/.agents/skills共用2个', '~/.codex/skills个人1个']);
+  // 再点一次取消
+  p.role('pm').fire('click');
+  assert.equal(lib.querySelector('.skl-who-line'), null);
+  assert.deepEqual(p.keys(), ['i', 'd', 'b', 'c', 'f']);
+  // 当前项目
+  p.src('project').fire('click');
+  assert.deepEqual(p.keys(), ['d']);
+  assert.match(flat(p.row('d')), /Codex、Antigravity会读/);
+  assert.match(flat(lib.querySelector('.skl-note')), /当前项目是「甲」/);
+  p.src('all').fire('click');
+
+  // 重名：按组显示，各是哪几份、谁生效、依据
+  p.kind('conflict').fire('click');
+  const cards = lib.querySelectorAll('.skl-cf');
+  assert.equal(cards.length, 2);
+  assert.equal(p.rows().length, 0);
+  assert.match(flat(cards[0]), /^imagegen在Codex里重名两份都在/);
+  assert.deepEqual(cards[0].querySelectorAll('.skl-cf-st').map((b) => textOf(b)), ['在用', '在用']);
+  assert.match(flat(cards[1]), /^deploy在Antigravity里重名项目（\/work\/甲\/\.agents\/skills\/deploy\/SKILL\.md）生效/);
+  assert.deepEqual(cards[1].querySelectorAll('.skl-cf-st').map((b) => textOf(b)), ['生效', '被同名的盖住']);
+  assert.match(flat(cards[1]), /依据：项目>全局>自带（同名只留一份生效）/);
+  // 选了一家：只看这一家里的重名；正点着的那一类是 0 也留着，好点回去
+  p.src('gemini').fire('click');
+  assert.equal(lib.querySelectorAll('.skl-cf').length, 1);
+  assert.equal(textOf(p.kind('conflict')), '重名 1');
+  p.src('claude').fire('click');
+  assert.match(flat(lib.querySelector('.skl-body')), /没有对得上的重名/);
+  assert.equal(textOf(p.kind('conflict')), '重名 0');
+  p.kind('conflict').fire('click');
+  assert.equal(p.kind('conflict'), null, '是 0 的不显示');
+
+  // 同名不同内容：各家读的是哪一份
+  p.src('all').fire('click');
+  p.kind('sameName').fire('click');
+  const same = lib.querySelectorAll('.skl-cf');
+  assert.equal(same.length, 1);
+  assert.match(flat(same[0]), /^pdfClaudeCode、Codex、Antigravity/);
+  assert.deepEqual(same[0].querySelectorAll('.skl-cf-st').map((b) => textOf(b)), ['Claude Code 读这一份', 'Codex、Antigravity 读这一份']);
+  p.kind('sameName').fire('click');
+
+  // 打开文件夹：只告诉后台是哪一个技能；复制路径：复制的是完整路径
+  lib.querySelector('[data-key="a::open"]').fire('click');
+  lib.querySelector('[data-key="a::copy"]').fire('click');
+  await flush();
+  assert.deepEqual(p.opened, [{ key: 'a' }]);
+  assert.deepEqual(p.copied, ['/Users/me/.claude/skills/pdf']);
+
+  // 分组可以收起，重画以后还收着
+  const head = lib.querySelector('[data-key="group::user"]');
+  head.fire('click');
+  assert.equal(head.getAttribute('aria-expanded'), 'false');
+  assert.equal(lib.querySelector('.skl-rows').hidden, true);
+  p.src('claude').fire('click');
+  assert.equal(lib.querySelector('[data-key="group::user"]').getAttribute('aria-expanded'), 'false');
+
+  // 有人顶班：写明是谁在顶
+  p.state.reply = (u, at) => {
+    const data = sampleNative(at + 1000);
+    data.roles.backend.covering = { engine: 'gemini', from: at, until: at + 3600000, reason: 'quota' };
+    return data;
+  };
+  await p.changed();
+  p.role('backend').fire('click');
+  assert.match(flat(lib.querySelector('.skl-who-line')), /^后端大师坐在Codex上，能用5个技能，其中中控分配0个。现在由小时工（Antigravity）顶班，约\d{2}:\d{2}换回来$/);
+});
+
+test('技能库：「重新扫描」带 refresh=1；后台还在问 Codex 时按钮点不了、写明正在核对，隔 2 秒再要一次，问完才重画；没读到写清原因、能重试', async () => {
+  const p = skillsPage();
+  const { lib, $, flat } = p;
+  await p.open();
+  const first = p.rows()[0];
+  p.timers.length = 0;
+
+  p.state.reply = (u, at) => (u.includes('refresh=1') ? sampleNative(at, { refreshing: true }) : sampleNative(at + 299000));
+  $('skillRescanBtn').fire('click');
+  assert.equal($('skillRescanBtn').disabled, true, '扫描中按钮点不了');
+  assert.ok($('skillRescanBtn').querySelector('.spin'), '扫描中转圈（现成的 .spin）');
+  assert.equal($('skillScanInfo').textContent, '正在扫描…');
+  await flush();
+  assert.equal(p.calls.at(-1), '/api/skills/native?project=%E7%94%B2&refresh=1');
+  assert.equal($('skillScanInfo').textContent, '正在向 Codex 核对…');
+  assert.equal($('skillRescanBtn').disabled, true);
+  assert.ok(p.rows()[0] === first, '还在问：先给的是旧的那份，列表不动');
+
+  // 这期间的自动刷新不重复去要
+  const n = p.calls.length;
+  await p.tick();
+  await p.changed();
+  assert.equal(p.calls.length, n);
+
+  // 2 秒到了再要一次（不带强制重查）：问完了、清单更新了才重画，不再接着要
+  const due = p.timers.filter((t) => t.ms === 2000);
+  assert.equal(due.length, 1, '隔 2 秒再要一次');
+  due[0].fn();
+  await flush();
+  assert.equal(p.calls.length, n + 1);
+  assert.equal(p.calls.at(-1), '/api/skills/native?project=%E7%94%B2');
+  assert.ok(p.rows()[0] !== first);
+  assert.equal($('skillRescanBtn').disabled, false);
+  assert.equal($('skillRescanBtn').querySelector('.spin'), null);
+  assert.equal($('skillScanInfo').textContent, '上次扫描：刚刚');
+  assert.equal(p.timers.filter((t) => t.ms === 2000).length, 1, '问完就不再接着要');
+
+  // 读到过以后又没读到：清单留着，上面写一句，给重试
+  const kept = p.rows()[0];
+  p.state.reply = () => ({ fail: '扫描技能时出错了' });
+  await p.changed();
+  assert.ok(p.rows()[0] === kept);
+  assert.match(flat(lib.querySelector('.skl-note')), /没读到最新的技能清单：扫描技能时出错了重试/);
+  p.state.reply = (u, at) => sampleNative(at + 299000);
+  lib.querySelector('[data-key="note::retry"]').fire('click');
+  await flush();
+  assert.doesNotMatch(flat(lib.querySelector('.skl-note')), /没读到/);
+
+  // 一开始就没读到：写清原因、给重试，重试读到了就列出来
+  const q = skillsPage({ reply: () => ({ fail: '扫描技能时出错了' }) });
+  await q.open();
+  assert.match(q.flat(q.lib.querySelector('.skl-wait')), /没读到技能清单：扫描技能时出错了/);
+  assert.equal(q.rows().length, 0);
+  q.state.reply = (u, at) => sampleNative(at);
+  q.lib.querySelector('[data-key="body::retry"]').fire('click');
+  await flush();
+  assert.equal(q.rows().length, 7);
+  assert.equal(q.lib.querySelector('.skl-wait'), null);
+});
+
+test('技能库的「中控分配」：还是原来那一块，分给职位、搜索照旧；开关保存中自动刷新不重画；切走再回来筛选还在', async () => {
+  const saved = [];
+  const roles = sampleRoles('claude');
+  const skills = [
+    { id: 'lint', name: '查格式', description: '提交前查一遍格式' },
+    { id: 'ship', name: '上线', description: '' },
+  ];
+  const p = skillsPage({
+    skills,
+    extra: (u, opts) => {
+      if (u === '/api/state') return { roles, skills, rolesVersion: 7 };
+      if (u === '/api/roles' && opts.method === 'POST') {
+        saved.push(JSON.parse(opts.body));
+        return { roles, version: 8 };
+      }
+      return null;
+    },
+  });
+  const { lib, $, textOf, flat } = p;
+  await p.open();
+  assert.equal(textOf(p.src('zk')), '中控分配 2');
+  p.src('zk').fire('click');
+  assert.equal($('openSkillsBtn').hidden, false, '「打开技能目录」在这里出现');
+  assert.equal(lib.querySelector('.skl-rolepick').hidden, true);
+  assert.equal(lib.querySelectorAll('.skl-kind').length, 0);
+  assert.deepEqual(lib.querySelectorAll('.skill-item h3').map((x) => textOf(x)), ['查格式', '上线']);
+  assert.match(flat(lib.querySelector('.skl-note')), /分配给职位的技能，在合适场景下会自动使用/);
+
+  // 搜索在这里也生效
+  const search = lib.querySelector('input');
+  search.value = '上线';
+  search.fire('input');
+  assert.deepEqual(lib.querySelectorAll('.skill-item h3').map((x) => textOf(x)), ['上线']);
+  search.value = '';
+  search.fire('input');
+
+  // 点一下头像就分配：存的是整张职位表，带版本
+  const chip = lib.querySelector('[data-key="lint::backend"]');
+  chip.parentElement = chip.parentNode; // 假页面的元素没有 parentElement，roles.js 的开关用到了
+  chip.fire('click');
+  assert.equal(chip.classList.contains('on'), true);
+  // 还在保存：自动刷新不重画，刚点的开关不会闪回去
+  p.run('views.roles.invalidate(); views.roles.render();');
+  assert.ok(lib.querySelector('[data-key="lint::backend"]') === chip);
+  await flush();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].version, 7);
+  assert.deepEqual(saved[0].roles.find((r) => r.id === 'backend').skills, ['lint']);
+  assert.equal(saved[0].roles.find((r) => r.id === 'pm').skills, undefined);
+
+  // 存完、职位表变了才重画
+  p.run("S.roles[1].skills = ['lint']");
+  await p.tick();
+  const again = lib.querySelector('[data-key="lint::backend"]');
+  assert.ok(again !== chip);
+  assert.equal(again.classList.contains('on'), true);
+
+  // 切到「职位」再回来：页头的按钮跟着换，筛选还在
+  p.run("views.roles.showTab('roles')");
+  assert.equal($('skillRescanBtn').hidden, true);
+  assert.equal($('skillScanInfo').hidden, true);
+  assert.equal($('openSkillsBtn').hidden, true);
+  assert.equal($('newRoleBtn').hidden, false);
+  p.run("views.roles.showTab('skills')");
+  assert.equal(p.src('zk').classList.contains('on'), true);
+  assert.equal($('openSkillsBtn').hidden, false);
+
+  // 中控技能库是空的：还是原来那张引导卡
+  p.run('S.skills = []');
+  await p.tick();
+  assert.match(flat(lib.querySelector('.skill-empty')), /中控技能库还是空的/);
+  assert.equal(textOf(p.src('zk')), '中控分配 0');
+});
+
+test('职位编辑面板：写明这个职位一共能用几个技能，点了去技能库、只看这个职位的', async () => {
+  const p = skillsPage();
+  const { lib, $, textOf, flat } = p;
+  // 在「职位」标签里点开后端大师
+  $('badgeGrid').querySelectorAll('.badge-card')[1].fire('click');
+  const line = () => $('roleForm').querySelector('.role-skills-all');
+  assert.equal(line().hidden, true, '还没读到清单时先不写');
+  await flush();
+  assert.equal(line().hidden, false);
+  assert.equal(textOf(line()), '这个职位一共能用 5 个技能');
+
+  line().querySelector('button').fire('click');
+  assert.equal($('roleDlg').open, false);
+  assert.equal(lib.hidden, false, '跳到了技能库');
+  assert.equal(p.role('backend').classList.contains('on'), true);
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中中控分配0个');
+  assert.equal(p.rows().length, 5, '和面板上写的数一致');
+});
+
+test('技能库：核对中切走标签会停掉 2 秒轮询、切回立刻续问；职位弹窗读到 refreshing 不偷偷在后台轮询', async () => {
+  // 1) 在技能库点重新扫描，后台 refreshing=true，切走停掉轮询，切回立刻续问并恢复按钮
+  let step = 0;
+  const p = skillsPage({
+    reply: (u, at) => {
+      if (u.includes('refresh=1')) return sampleNative(at, { refreshing: true });
+      return ++step === 1 ? sampleNative(at) : sampleNative(at + 60000, { refreshing: false });
+    },
+  });
+  const { $ } = p;
+  await p.open();
+  p.timers.length = 0;
+
+  $('skillRescanBtn').fire('click');
+  await flush();
+  assert.equal($('skillScanInfo').textContent, '正在向 Codex 核对…');
+  assert.equal($('skillRescanBtn').disabled, true);
+  const poll1 = p.timers.filter((t) => t.ms === 2000 && !t.off);
+  assert.equal(poll1.length, 1);
+
+  // 切到「职位」：停掉 2 秒轮询
+  p.run("views.roles.showTab('roles')");
+  assert.equal(poll1[0].off, true, '切走标签应取消 2 秒轮询');
+
+  // 立刻切回「技能库」（未过 15 秒）：上次还在核对中，应立刻续问而不是卡住
+  const beforeCalls = p.calls.length;
+  p.run("views.roles.showTab('skills')");
+  await flush();
+  assert.equal(p.calls.length, beforeCalls + 1, '切回技能库应立刻续问一次');
+  assert.equal($('skillRescanBtn').disabled, false, '问完后按钮恢复可点');
+  assert.equal($('skillScanInfo').textContent, '上次扫描：4 分钟前');
+
+  // 2) 在「职位」标签点开编辑面板，后台回 refreshing=true：不在职位页留着 2 秒轮询；跳到技能库才续问
+  let qStep = 0;
+  const q = skillsPage({
+    reply: (_u, at) => (++qStep === 1 ? sampleNative(at, { refreshing: true }) : sampleNative(at + 60000, { refreshing: false })),
+  });
+  q.$('badgeGrid').querySelectorAll('.badge-card')[1].fire('click');
+  await flush();
+  assert.equal(q.timers.filter((t) => t.ms === 2000 && !t.off).length, 0, '在职位标签里不该留着 2 秒轮询');
+  assert.equal(q.textOf(q.$('roleForm').querySelector('.role-skills-all')), '这个职位一共能用 5 个技能');
+  const qCalls = q.calls.length;
+  q.$('roleForm').querySelector('.role-skills-all button').fire('click');
+  await flush();
+  assert.equal(q.calls.length, qCalls + 1, '跳进技能库后应立刻续问');
+  assert.equal(q.$('skillRescanBtn').disabled, false);
+});
+
+test('技能库：在核对 Codex 时切去别的页（showPage）会立刻停掉 2 秒轮询，回到团队页再续问', async () => {
+  let step = 0;
+  const p = skillsPage({
+    reply: (u, at) => {
+      if (u.includes('refresh=1')) return sampleNative(at, { refreshing: true });
+      return ++step === 1 ? sampleNative(at) : sampleNative(at + 60000, { refreshing: false });
+    },
+  });
+  const { $ } = p;
+  await p.open();
+  p.timers.length = 0;
+
+  $('skillRescanBtn').fire('click');
+  await flush();
+  assert.equal($('skillScanInfo').textContent, '正在向 Codex 核对…');
+  const polls = p.timers.filter((t) => t.ms === 2000 && !t.off);
+  assert.equal(polls.length, 1);
+
+  // 直接切去别的页：立刻停掉 2 秒轮询
+  p.run("showPage('overview')");
+  assert.equal(polls[0].off, true, '离开团队页应取消 2 秒轮询');
+  assert.equal(p.timers.filter((t) => t.ms === 2000 && !t.off).length, 0);
+
+  // 切回团队页（仍停在技能库标签）：立刻续问，问完后恢复可点
+  const before = p.calls.length;
+  p.run("showPage('roles')");
+  await flush();
+  assert.equal(p.calls.length, before + 1, '回到团队页应立刻续问一次');
+  assert.equal($('skillRescanBtn').hidden, false);
+  assert.equal($('skillRescanBtn').disabled, false);
+  assert.equal($('skillScanInfo').textContent, '上次扫描：4 分钟前');
+});
+
+test('职位编辑面板：换工牌颜色、从头像库选头像、点用默认头像后跳去技能库会提醒有未保存修改', async () => {
+  const p = skillsPage();
+  const { lib, $, textOf } = p;
+  p.run(`
+    S.avatarLibrary = [{ file: 'a.webp', name: '图甲', url: '/a.webp', faceUrl: '/a.webp', crop: { card: ['cover', 50, 20], face: ['cover', 50, 20] } }];
+    views.roles.showTab('roles');
+  `);
+
+  const openBackend = async () => {
+    $('badgeGrid').querySelectorAll('.badge-card')[1].fire('click');
+    await flush();
+    assert.equal($('roleDlg').open, true);
+    assert.equal($('roleForm').querySelector('.role-skills-all').hidden, false);
+  };
+  const jump = () => $('roleForm').querySelector('.role-skills-all button').fire('click');
+
+  // 1) 换工牌颜色 → 弹窗提醒，取消后留在编辑窗口
+  await openBackend();
+  $('roleForm').querySelectorAll('.colors button')[0].fire('click');
+  jump();
+  assert.equal($('confirmDlg').open, true, '换工牌颜色后跳走应提醒未保存');
+  $('confirmDlg').returnValue = '';
+  $('confirmDlg').close();
+  await flush();
+  assert.equal($('roleDlg').open, true, '取消后留在职位编辑弹窗');
+  assert.equal(lib.hidden, true);
+  $('roleDlg').close();
+
+  // 2) 从头像库选头像 → 弹窗提醒，取消后留在编辑窗口
+  await openBackend();
+  $('roleForm').querySelector('.lib button').fire('click');
+  jump();
+  assert.equal($('confirmDlg').open, true, '从头像库选头像后跳走应提醒未保存');
+  $('confirmDlg').returnValue = '';
+  $('confirmDlg').close();
+  await flush();
+  assert.equal($('roleDlg').open, true);
+  $('roleDlg').close();
+
+  // 3) 点「用默认头像」→ 弹窗提醒，点确认关闭弹窗并跳到技能库
+  await openBackend();
+  const resetBtn = $('roleForm').querySelectorAll('.preview button').find((b) => textOf(b) === '用默认头像');
+  assert.ok(resetBtn, '应有「用默认头像」按钮');
+  resetBtn.fire('click');
+  jump();
+  assert.equal($('confirmDlg').open, true, '点用默认头像后跳走应提醒未保存');
+  $('confirmDlg').returnValue = 'yes';
+  $('confirmDlg').close();
+  await flush();
+  assert.equal($('roleDlg').open, false, '确认后关闭编辑弹窗');
+  assert.equal(lib.hidden, false, '确认后跳到技能库');
+  assert.equal(p.role('backend').classList.contains('on'), true);
+});
+
+test('技能库：关着的技能、上次干活时没加载、Claude Code 别名、没有开头说明、项目没带技能和缺少目录都真的画到页面上', async () => {
+  const withExtra = (at) => {
+    const d = sampleNative(at);
+    d.skills.push(
+      sk('j', 'off-tool', { dir: '/Users/me/.codex/skills/off-tool', description: '暂时关着的工具', engines: { claude: null, codex: 'disabled', gemini: null } }),
+      sk('k', 'notes', { dir: '/Users/me/.claude/skills/notes', description: '记笔记', loadedLastRun: false, loadedAs: 'anthropic-skills:notes', problems: ['no-frontmatter'], engines: { claude: 'active', codex: null, gemini: null } }),
+    );
+    return d;
+  };
+  const p = skillsPage({ reply: (_u, at) => withExtra(at) });
+  const { flat } = p;
+  await p.open();
+
+  // 关着的技能
+  assert.match(flat(p.row('j')), /在Codex里关着/);
+  assert.equal(p.row('j').querySelectorAll('.skl-eng')[1].getAttribute('title'), '在 Codex 里关着');
+  assert.equal(p.row('j').querySelectorAll('.skl-eng')[1].classList.contains('disabled'), true);
+
+  // 上次干活时没加载、在 Claude Code 里叫、没有开头说明
+  const kRow = p.row('k');
+  assert.match(flat(kRow.querySelector('.skl-alias')), /在ClaudeCode里叫anthropic-skills:notes/);
+  assert.match(flat(kRow), /上次干活时没加载/);
+  assert.match(flat(kRow), /没有开头说明/);
+  assert.doesNotMatch(flat(kRow), /没有开头那段/);
+
+  // 当前项目自己没带技能：写明「这个项目自己没带技能」，并直接展开列出「没有这个目录」
+  const emptyProj = skillsPage({
+    reply: (_u, at) => {
+      const d = sampleNative(at);
+      d.skills = d.skills.filter((s) => s.scope !== 'project');
+      d.sources = d.sources.map((src) =>
+        src.id === 'project'
+          ? {
+              ...src,
+              dirs: [
+                { path: '/work/甲/.agents/skills', kind: 'project', exists: false, count: 0, engines: ['codex', 'gemini'] },
+                { path: '/work/甲/.claude/skills', kind: 'project', exists: false, count: 0, engines: ['claude'] },
+              ],
+            }
+          : src,
+      );
+      return d;
+    },
+  });
+  await emptyProj.open();
+  emptyProj.src('project').fire('click');
+  assert.match(emptyProj.flat(emptyProj.lib.querySelector('.skl-note')), /这个项目自己没带技能/);
+  const dirs = emptyProj.lib.querySelectorAll('.skl-dirs li').map((li) => emptyProj.flat(li));
+  assert.equal(dirs.length, 2);
+  assert.ok(dirs.every((t) => t.includes('没有这个目录')), '不存在的目录应直接列出来写「没有这个目录」');
+});
+
+test('技能库：输入法拼到一半（isComposing 为 true）不过滤，compositionend 之后才过滤', async () => {
+  const p = skillsPage();
+  await p.open();
+  const allKeys = p.keys();
+  assert.equal(allKeys.length, 7);
+
+  const search = p.lib.querySelector('input');
+  search.value = 'pdf';
+  search.fire('input', { isComposing: true });
+  assert.deepEqual(p.keys(), allKeys, '拼字过程中列表不应提前过滤');
+
+  search.fire('compositionend');
+  assert.deepEqual(p.keys(), ['a', 'b'], '选字结束后才按输入内容过滤');
 });

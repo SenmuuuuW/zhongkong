@@ -352,7 +352,7 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .roles-page { container: roles / inline-size; }
 .roles-page .head-title { align-items: center; }
 .roles-page .head-title .sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4; }
-.roles-page .head-acts { flex: 0 0 auto; }
+.roles-page .head-acts { flex: 0 0 auto; flex-wrap: wrap; align-items: center; }
 @container roles (max-width: 620px) {
   .roles-page .card-head { flex-wrap: wrap; row-gap: 8px; padding-left: 16px; }
   .roles-page .head-title { flex: 1 1 100%; }
@@ -1007,3 +1007,112 @@ dialog::backdrop { background: rgba(20, 22, 40, 0.22); backdrop-filter: blur(3px
 .skill-empty { display: grid; place-items: center; padding: 56px 20px; }
 .skill-empty .sk-empty-icon { width: 40px; height: 40px; color: var(--ink3); }
 .skill-empty .empty-card h2 { margin-top: 10px; }
+/* 编辑职位弹窗里「这个职位一共能用 N 个技能」那一句 */
+.role-skills-all { margin: 6px 0 0; }
+
+/* 技能库：每家装了什么技能（skills.js）。上面一排「按来源看」、一排搜索和「按职位看」、几句说明、一行摘要，
+   下面是按来源分组的清单；选「中控分配」时清单换成上面那套 .skill-item。颜色、圆角都用开头的变量，深浅色跟着走。
+   这一段不加一直动的效果，转圈用现成的 .spin */
+.skl-scan { align-self: center; font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.skl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.skl-lbl { flex: none; font-size: 12px; color: var(--ink3); }
+/* 来源那一排：窄了换行，不挤坏 */
+.seg.skl-src { flex-wrap: wrap; max-width: 100%; }
+.skl-src button { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 11px; font-size: 12.5px; }
+.skl-src .n { font-size: 11px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.skl-src button.on .n { color: var(--ink2); }
+.skl-src .n:empty { display: none; }
+.skl-tools { align-items: flex-start; }
+.skl-tools .skl-search { flex: 0 1 240px; }
+.skl-rolepick { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 320px; min-width: 0; }
+.skl-rolepick > .skl-lbl { line-height: 26px; }
+
+/* 列表上面的几句：这个职位能用多少、这一家的清单怎么得来的、扫了哪些目录 */
+.skl-note { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.skl-note:empty, .skl-sum:empty { display: none; }
+.skl-note p { margin: 0; }
+.skl-who-line { font-size: 13px; color: var(--ink2); }
+.skl-who-line b { font-weight: 600; color: var(--ink); }
+.skl-how { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 12px; color: var(--ink3); }
+.skl-how .bad { color: var(--st-blocked); }
+.skl-how .link { font-size: 12px; }
+.skl-dirs { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--sunk); list-style: none; font-size: 12px; color: var(--ink2); }
+.skl-dirs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.skl-dirs code { font-size: 11.5px; overflow-wrap: anywhere; }
+.skl-dirs li.gone { color: var(--ink3); }
+
+/* 摘要一行：点了只看那一类 */
+.skl-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.skl-kind { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 11px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.skl-kind b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.skl-kind:hover { background: var(--hover); }
+.skl-kind.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 550; }
+
+/* 一组：小标题带数量，点一下收起（标题用 monitor.css 的 .fold-h） */
+.skl-group { margin-bottom: 12px; }
+.skl-group > .skl-gh { gap: 7px; padding: 5px 6px; font-size: 12.5px; }
+.skl-gh b { font-weight: 650; color: var(--ink); }
+.skl-gh .skl-n, .skl-gh .skl-hint { color: var(--ink3); font-variant-numeric: tabular-nums; }
+.skl-rows { margin-top: 4px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+/* 一项一行，三栏：名字 ｜ 简介、来源和路径 ｜ 三家的小标记和两个小按钮。屏幕外的行先不排不画，一百九十行一次画出来也顺 */
+.skl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 2fr) auto;
+  gap: 2px 16px;
+  align-items: start;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
+}
+.skl-row:first-child { border-top: 0; }
+.skl-row:hover { background: var(--hover); }
+.skl-id { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.skl-name { max-width: 100%; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.skl-alias { font-size: 11.5px; color: var(--ink3); overflow-wrap: anywhere; }
+.skl-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.skl-desc { margin: 0; font-size: 12.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skl-desc.none { color: var(--ink3); }
+.skl-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: 11.5px; color: var(--ink3); }
+.skl-p { max-width: 100%; font-size: 11px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skl-meta .warnish { color: var(--st-review); }
+.skl-meta .bad { color: var(--st-blocked); }
+.skl-side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+/* 三家的小标记：能用的亮着、带实心点；被同名盖住的、关掉的划掉、空心点（行里另有一句话写明）；这家读不到的无底色、空心灰点 */
+.skl-engs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.skl-eng { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--eng) 13%, transparent); font-size: 11px; line-height: 19px; color: var(--ink2); white-space: nowrap; }
+.skl-eng::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--eng); }
+.skl-eng.none { background: transparent; color: var(--ink3); }
+.skl-eng.none::before { background: transparent; box-shadow: inset 0 0 0 1px var(--ink3); }
+.skl-eng:is(.shadowed, .disabled) { background: transparent; box-shadow: inset 0 0 0 1px var(--line2); color: var(--ink3); text-decoration: line-through; }
+.skl-eng:is(.shadowed, .disabled)::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--eng); }
+.skl-acts { display: inline-flex; gap: 12px; }
+.skl-act { font-size: 12px; color: var(--ink3); white-space: nowrap; }
+:is(.skl-row:hover, .skl-cf) .skl-act, .skl-act:focus-visible { color: var(--accent); }
+/* 只有名字、没有本地文件的自带技能：一排名字 */
+.skl-names { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 6px 2px 25px; }
+.skl-nm { padding: 0 8px; border-radius: 999px; background: var(--sunk); font-family: var(--mono); font-size: 11px; line-height: 20px; color: var(--ink2); }
+
+/* 重名、同名不同内容：一组一张卡片，写明各是哪几份、谁生效、依据 */
+.skl-cf { margin-bottom: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.skl-cf-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.skl-cf-h b { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.skl-cf-eff { font-size: 12.5px; color: var(--ink2); overflow-wrap: anywhere; }
+.skl-cf-items { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+.skl-cf-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--ink2); }
+.skl-cf-st.on { font-weight: 600; color: var(--st-done); }
+.skl-cf-rule { margin: 8px 0 0; font-size: 12px; color: var(--ink3); }
+
+/* 还没读到时的占位、没读到时的说明、筛不出东西时的一句 */
+.skl-wait { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 20px; font-size: 13px; color: var(--ink3); text-align: center; }
+.skl-wait-row { display: inline-flex; align-items: center; gap: 8px; }
+.skl-wait .warn { max-width: 520px; margin: 0; text-align: left; }
+.skl-none { margin: 0; padding: 28px 12px; font-size: 13px; color: var(--ink3); text-align: center; }
+
+/* 窄窗口：一行里的三栏改成上下排，简介最多两行 */
+@container roles (max-width: 760px) {
+  .skl-row { grid-template-columns: minmax(0, 1fr); row-gap: 5px; contain-intrinsic-size: auto 112px; }
+  .skl-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .skl-engs { justify-content: flex-start; }
+  .skl-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+}

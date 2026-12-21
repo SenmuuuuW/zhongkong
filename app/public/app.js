@@ -958,7 +958,10 @@ function showPage(p) {
   // 右栏跟着页面换口径：项目页只算这个项目，全局页（总览、团队、会议室、用量报表、记录）算全部项目。还没读到数据时先不画
   if (was !== p && !firstLoad) renderHud();
   if (was === 'meeting' && p !== 'meeting') views.meeting?.leave();
-  if (was === 'roles' && p !== 'roles') window.teamSwitch?.close?.();
+  if (was === 'roles' && p !== 'roles') {
+    window.teamSwitch?.close?.();
+    window.skillsView?.show?.(false);
+  }
   if (p === 'overview') views.overview?.enter();
   else if (p === 'roles') views.roles?.render();
   else if (p === 'history') views.history?.enter();

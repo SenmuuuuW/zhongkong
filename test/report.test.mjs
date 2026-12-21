@@ -49,12 +49,13 @@ test('报表文字格式化：5 位以上裸整数换「万」并补空格，年
   assert.equal(polishCopy(null), '');
 });
 
-test('报表、侧边栏、职位、一键换人、额度暂停和会议室源码不包含已淘汰旧词', () => {
+test('报表、侧边栏、职位、技能库、一键换人、额度暂停和会议室源码不包含已淘汰旧词', () => {
   const files = [
     'app/public/report.js',
     'app/public/sidebar.js',
     'app/public/sidebar.html',
     'app/public/roles.js',
+    'app/public/skills.js',
     'app/public/team-switch.js',
     'app/public/pause.js',
     'app/public/meeting.js',

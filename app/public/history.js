@@ -347,7 +347,7 @@
         title: on ? '再点一下，看全部技能的记录' : `只看「${s.name}」的记录`,
         onclick: () => setF({ skill: on ? null : skillKey(s) }),
       },
-      h('div', { class: 'skc-h' }, h('b', { text: s.name }), h('span', { class: 'tag', text: s.source === 'builtin' ? '工具自带' : '技能库' })),
+      h('div', { class: 'skc-h' }, h('b', { text: s.name }), h('span', { class: 'tag', text: s.source === 'builtin' ? '工具自带' : '中控技能库' })),
       h(
         'div',
         { class: 'skc-who' },
@@ -369,7 +369,7 @@
       h(
         'div',
         { class: 'hc-main' },
-        h('div', { class: 'hc-l1' }, h('b', { text: u.name }), h('span', { class: 'tag', text: u.source === 'builtin' ? '工具自带' : '技能库' })),
+        h('div', { class: 'hc-l1' }, h('b', { text: u.name }), h('span', { class: 'tag', text: u.source === 'builtin' ? '工具自带' : '中控技能库' })),
         h(
           'div',
           { class: 'su-who' },
