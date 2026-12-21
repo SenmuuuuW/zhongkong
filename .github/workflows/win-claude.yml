@@ -74,6 +74,9 @@ jobs:
           const settings = C.readJSON(path.join(proj, C.PROJECT_SETTINGS));
           assert.ok(settings?.hooks?.SessionStart?.[0]?.hooks?.[0]?.args?.includes('start'));
           assert.equal(settings.hooks.SessionStart[0].hooks[0].onFailure, 'continue');
+          assert.equal(settings.hooks.PreToolUse[0].matcher, 'Bash|PowerShell');
+          assert.match(settings.hooks.PreToolUse[0].hooks[0].args[0], /guard-hook\.mjs$/);
+          assert.ok(!settings.permissions.allow.some((rule) => rule.includes('zk-check')));
           assert.match(settings.statusLine.command, /^node "C:\/.+\/lib\/zk\.mjs" statusline$/);
           for (const rule of ['Bash(zk:*)', 'PowerShell(zk *)', 'PowerShell(codex-worker *)', 'PowerShell(agy-ask *)']) {
             assert.ok(settings.permissions.allow.includes(rule), '缺少放行规则：' + rule);
@@ -174,6 +177,8 @@ jobs:
             'if ($LASTEXITCODE -ne 0) { throw "codex-worker exit failed: $LASTEXITCODE" }',
             'agy-ask | Out-Null',
             'if ($LASTEXITCODE -ne 0) { throw "agy-ask exit failed: $LASTEXITCODE" }',
+            '$zkCheckOut = (zk-check no-such-job -- node --version 2>&1 | Out-String)',
+            'if ($LASTEXITCODE -ne 1 -or $zkCheckOut -notmatch "no-such-job") { throw "zk-check failed ($LASTEXITCODE): $zkCheckOut" }',
             'zk result no-such-job 2>$null',
             'if ($LASTEXITCODE -eq 0) { throw "expected non-zero exit code" }',
             'exit 0',
@@ -215,6 +220,7 @@ jobs:
           runCmd('cmd stdin answer', `zk inbox answer ${ids.cmd} - < "${stdinFile}"`);
           runCmd('cmd codex-worker', 'codex-worker >nul');
           runCmd('cmd agy-ask', 'agy-ask >nul');
+          runCmd('cmd zk-check', 'zk-check no-such-job -- node --version 2>&1 | findstr no-such-job >nul');
           runCmd('cmd non-zero exit', 'zk result no-such-job >nul 2>nul', false);
 
           // 4. Git Bash（仅在有 Git Bash 的矩阵跑）
@@ -227,9 +233,35 @@ jobs:
               `printf '%s\n' '第一行中文' '第二行 带 空格' '第三行「完成」' | zk inbox answer "${ids.gitbash}" -`,
               'codex-worker >/dev/null',
               'agy-ask >/dev/null',
+              'zk-check no-such-job -- node --version 2>&1 | grep -q no-such-job',
               'if zk result no-such-job >/dev/null 2>&1; then exit 1; fi',
             ].join('\n');
             run('Git Bash', 'C:\\Program Files\\Git\\bin\\bash.exe', ['-c', bashScript]);
+
+            // 用真实工作树验证 PowerShell 5.1 / 7 经 zk-check.ps1 跑通一条 node 命令（-- 被 PowerShell 吃掉也能跑）
+            const checkRepo = path.join(root, 'zk-check-repo');
+            fs.mkdirSync(checkRepo, { recursive: true });
+            const runGit = (...args) => run('git ' + args[0], 'git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: checkRepo });
+            runGit('init', '-q', '-b', 'main');
+            fs.writeFileSync(path.join(checkRepo, 'a.txt'), 'ok\n');
+            runGit('add', '-A');
+            runGit('commit', '-qm', 'init');
+            const wt = path.join(checkRepo, '.zk-worktrees', 'cx-win-check');
+            runGit('worktree', 'add', '-q', '-b', 'zk/cx-win-check', wt);
+            fs.writeFileSync(path.join(wt, 'a.txt'), 'changed\n');
+            C.saveJob({ id: 'cx-win-check', project: '测试 项目', task: '验证', mode: 'write', kind: 'codex', status: 'done', started: C.now(), repo: checkRepo, worktree: wt, branch: 'zk/cx-win-check', checks: [] });
+            const psCheck = path.join(root, 'run-zk-check.ps1');
+            writeBom(psCheck, [
+              '$ErrorActionPreference = "Continue"',
+              '$out = (zk-check cx-win-check -- node -e "console.log(42)" 2>&1 | Out-String)',
+              'if ($LASTEXITCODE -ne 0 -or $out -notmatch "42") { throw "zk-check real failed ($LASTEXITCODE): $out" }',
+              'exit 0',
+            ]);
+            run('PowerShell 5.1 zk-check', 'powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psCheck]);
+            run('PowerShell 7 zk-check', 'pwsh', ['-NoProfile', '-File', psCheck]);
+            const checks = C.getJob('cx-win-check')?.checks || [];
+            assert.equal(checks.length, 2, 'PS 5.1 和 PS 7 应各记下 1 条验收');
+            assert.ok(checks.every((c) => c.code === 0 && !c.changed), '两条真实 zk-check 都应通过且未改副本');
           }
 
           // 逐字核对所有 shell 记下的任务标题、换行描述、逗号参数和多行中文回复

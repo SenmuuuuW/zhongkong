@@ -139,7 +139,7 @@ test('主控的下一次 UserPromptSubmit 按项目各带一次冻结、解冻�
   // 对话先开着（start 时还没有留言），之后用户在中控里操作
   // Windows 的开场总会带上两种 shell 的命令写法，别的什么都不带
   const opening = context('start', 's');
-  if (platformName() === 'win') assert.match(opening, /^在这个对话里直接用 zk、codex-worker、agy-ask 就行[^]* task list$/);
+  if (platformName() === 'win') assert.match(opening, /^在这个对话里直接用 zk、codex-worker、agy-ask、zk-check 就行[^]* task list$/);
   else assert.equal(opening, '');
   C.addTask('甲', { title: '先准备' });
   C.addTask('乙', { title: '别的项目', by: 'user', frozen: true });

@@ -19,7 +19,7 @@ const REPO = fileURLToPath(new URL('..', import.meta.url));
 const WIN = 'win32';
 const MAC = 'darwin';
 
-test('Mac 逐字对照：项目设置、全局钩子、writeSessionEnv、missedStartNote 与改之前逐字一致', (t) => {
+test('Mac 逐字对照：项目设置、全局钩子、writeSessionEnv、missedStartNote', (t) => {
   const zkHome = '/Users/alice/General/_zhongkong';
   const zkBin = '/Users/alice/General/_zhongkong/bin/zk';
   const expectedProject = {
@@ -39,6 +39,7 @@ test('Mac 逐字对照：项目设置、全局钩子、writeSessionEnv、missedS
       SessionStart: [{ hooks: [{ type: 'command', command: `'${zkBin}' hook start`, timeout: 10 }] }],
       SessionEnd: [{ hooks: [{ type: 'command', command: `'${zkBin}' hook end`, timeout: 10 }] }],
       PreCompact: [{ hooks: [{ type: 'command', command: `'${zkBin}' hook compact`, timeout: 10 }] }],
+      PreToolUse: [{ hooks: [{ type: 'command', command: `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" node '${zkHome}/lib/guard-hook.mjs' --engine claude 2>/dev/null || true`, timeout: 5 }], matcher: 'Bash|PowerShell' }],
       PostToolUse: [{ hooks: [{ type: 'command', command: `'${zkBin}' hook tool`, timeout: 5 }] }],
     },
   };
@@ -85,8 +86,8 @@ test('Mac 逐字对照：项目设置、全局钩子、writeSessionEnv、missedS
   const note = Z.missedStartNote('sess-mac', { bin: '/Users/alice/General/_zhongkong/bin', platform: MAC });
   assert.equal(note, [
     '（中控的开场说明这个对话没收到或可能没收到，现在补上，照它做）',
-    `中控的命令：zk 是 /Users/alice/General/_zhongkong/bin/zk，codex-worker 是 /Users/alice/General/_zhongkong/bin/codex-worker，agy-ask 是 /Users/alice/General/_zhongkong/bin/agy-ask。这个对话的对话号是 sess-mac。`,
-    `在这个对话里跑 zk、codex-worker、agy-ask，一律用完整路径，并在前面加 ZK_SESSION=sess-mac，比如：ZK_SESSION=sess-mac '/Users/alice/General/_zhongkong/bin/zk' task list`,
+    `中控的命令：zk 是 /Users/alice/General/_zhongkong/bin/zk，codex-worker 是 /Users/alice/General/_zhongkong/bin/codex-worker，agy-ask 是 /Users/alice/General/_zhongkong/bin/agy-ask，zk-check 是 /Users/alice/General/_zhongkong/bin/zk-check。这个对话的对话号是 sess-mac。`,
+    `在这个对话里跑 zk、codex-worker、agy-ask、zk-check，一律用完整路径，并在前面加 ZK_SESSION=sess-mac，比如：ZK_SESSION=sess-mac '/Users/alice/General/_zhongkong/bin/zk' task list`,
   ].join('\n'));
 });
 
@@ -418,7 +419,7 @@ test('Windows writeSessionEnv 写 Git Bash 路径不重复；missedStartNote 与
   assert.equal(linesOut[1], 'export ZK_SESSION=win-sess-1');
 
   const note = Z.missedStartNote('win-sess-1', { bin: winBin, platform: WIN });
-  assert.match(note, /直接用 zk、codex-worker、agy-ask/);
+  assert.match(note, /直接用 zk、codex-worker、agy-ask、zk-check/);
   assert.ok(note.includes('zk task list'), note);
   assert.match(note, /@'[\s\S]*'@ \| zk role 后端大师 \. -/);
   assert.match(note, /zk role 后端大师 \. - <<'EOF'/);
@@ -436,7 +437,7 @@ test('Windows writeSessionEnv 写 Git Bash 路径不重复；missedStartNote 与
 });
 
 test('bin/ 下的 .cmd 和 .ps1 入口格式正确：.ps1 单 UTF-8 BOM 且全 CRLF，.cmd 纯 ASCII 且全 CRLF', () => {
-  const names = ['zk', 'codex-worker', 'agy-ask'];
+  const names = ['zk', 'codex-worker', 'agy-ask', 'zk-check'];
   for (const name of names) {
     const cmdFile = path.join(REPO, 'bin', name + '.cmd');
     const ps1File = path.join(REPO, 'bin', name + '.ps1');
@@ -448,7 +449,7 @@ test('bin/ 下的 .cmd 和 .ps1 入口格式正确：.ps1 单 UTF-8 BOM 且全 C
     const cmdText = cmdBuf.toString('utf8');
     assert.ok(cmdText.includes('\r\n'), `${name}.cmd 必须是 CRLF`);
     assert.equal(cmdText.replace(/\r\n/g, '').includes('\n'), false, `${name}.cmd 不能混有裸 LF`);
-    assert.match(cmdText, /%~dp0\.\.\\lib\\zk\.mjs/);
+    assert.match(cmdText, name === 'zk-check' ? /%~dp0\.\.\\lib\\zk-check\.mjs/ : /%~dp0\.\.\\lib\\zk\.mjs/);
     assert.match(cmdText, /exit \/b %ERRORLEVEL%/i);
 
     const psBuf = fs.readFileSync(ps1File);

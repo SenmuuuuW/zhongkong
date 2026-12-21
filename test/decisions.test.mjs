@@ -47,6 +47,7 @@ async function setupRepo(t) {
   const writeJob = async (task) => {
     const id = f.zk(['codex', 'write', project, task]).match(/工单号：(\S+)/)[1];
     assert.equal(await until(() => C.getJob(id)?.status !== 'running' && C.getJob(id)?.status, 8000), 'done');
+    f.check(id, '核对副本的文件内容，符合预期');
     return id;
   };
   return { ...f, D, R, git, run, writeJob };

@@ -156,7 +156,7 @@ try {
 
 Write-Host ''
 Write-Host ("自检完成，结果在：" + $reportPath)
-Write-Host '回到 Claude 对话里说一声「自检好了」，我来看结果、调整设置。'
+Write-Host '回到刚才的对话里说一声「自检好了」，我来看结果、调整设置。'
 Wait-ZkPause -NoPause:$NoPause
 
 if ($script:AnyFailed) {

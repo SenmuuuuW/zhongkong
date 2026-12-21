@@ -27,7 +27,9 @@ step "2. 追加指令（接着同一个 Codex 会话）"
 J2=$(codex-worker resume "$J1" "再加一个 sub(a, b) 返回 a - b，并补上测试，跑一遍测试。" | tee -a "$R" | jobid)
 zk wait "$J2" --timeout 15 2>&1 | tee -a "$R"
 
-step "3. 采纳改动"
+step "3. 验收并采纳改动"
+zk-check "$J2" -- python3 -B -m unittest -v 2>&1 | tee -a "$R"
+[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 zk adopt "$J2" "试跑：add 和 sub" 2>&1 | tee -a "$R"
 say "$(git log --oneline | head -5)"
 
