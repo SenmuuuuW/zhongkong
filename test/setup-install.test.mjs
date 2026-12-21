@@ -60,7 +60,8 @@ test('安装命令全部写死：三家官方地址、Codex 非交互、Git、Ma
   // Windows
   const winEnv = { SYSTEMROOT: 'C:\\Windows' };
   const winClaude = I.installCommandSpec('claude', 'win32', winEnv);
-  assert.equal(winClaude.file, 'powershell.exe');
+  assert.equal(winClaude.file, P.powershellCommand({ env: winEnv }));
+  assert.match(winClaude.file, /(^|\\)powershell\.exe$/);
   assert.deepEqual(winClaude.args, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; irm https://claude.ai/install.ps1 | iex"]);
   assert.equal(winClaude.timeoutMs, 15 * 60000);
 

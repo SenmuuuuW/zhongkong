@@ -789,7 +789,7 @@ test('接替优先避开同批另一家，没有别家可选时 wait 写清不�
     await settled(ids[1]);
     const final = await settled(sub);
     assert.deepEqual([final.kind, final.followRound, final.siblings], [alt ? 'claude' : 'gemini', 0, [ids[1]]]);
-    assert.equal(C.loadTasks('甲').tasks[0].status, 'review');
+    assert.ok(await until(() => C.loadTasks('甲').tasks[0].status === 'review', 5000));
     const out = zk(['wait', ...ids]);
     assert.match(out, /中途换过人/);
     if (alt) assert.doesNotMatch(out, /不算两家对照/);
