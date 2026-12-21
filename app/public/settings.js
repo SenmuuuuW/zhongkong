@@ -415,13 +415,14 @@
         'div',
         { class: 'st-sec-head' },
         h('h4', { text: '默认模型（只读）' }),
-        h('p', { class: 'st-sec-desc', text: `以下为未指定职位时的默认模型。各职位的模型可在「团队」页单独修改；主控用的模型${inMainApp('中')}切换。` }),
+        h('p', { class: 'st-sec-desc', text: `以下为未指定职位时的默认模型。各职位的模型可在「团队」页单独修改；项目经理用的模型${inMainApp('中')}切换。` }),
       ),
       h(
         'dl',
         { class: 'settings-list' },
-        h('dt', { text: '主控' }),
-        h('dd', { text: `${main?.name || ''} · ${inMainApp('中')}切换` }),
+        h('dt', { text: '项目经理' }),
+        // 改过名字的才写上名字，没改过的不把「项目经理」写两遍
+        h('dd', { text: [main?.name !== '项目经理' && main?.name, `${inMainApp('中')}切换`].filter(Boolean).join(' · ') }),
         h('dt', { text: '写代码' }),
         h('dd', { text: prettyModel(m.codexWrite) }),
         h('dt', { text: '审查' }),
@@ -455,7 +456,7 @@
 
   function renderForm() {
     const jobsRow = switchRow('notify.jobs', '外派任务做完通知', '团队成员做完一项外派任务后弹出系统通知提醒。');
-    const doneRow = switchRow('notify.claudeDone', '主控回复完成通知', `主控${inMainApp('里')}每答完一轮都弹一次通知，嫌吵可以关掉。`);
+    const doneRow = switchRow('notify.claudeDone', '项目经理回复完成通知', `项目经理${inMainApp('里')}每答完一轮都弹一次通知，嫌吵可以关掉。`);
     const syncNotifyDim = (macOn) => {
       jobsRow.classList.toggle('dim', !macOn);
       doneRow.classList.toggle('dim', !macOn);
@@ -597,9 +598,9 @@
             h('h4', { text: '提醒间隔' }),
             h('p', { class: 'st-sec-desc', text: '长时间没有动静或一直在等操作时，超过多少分钟发一次提醒。' }),
           ),
-          minutesRow('watchdog.mainSilentMin', '主控无动静提醒', '主控干活中途超过这么久没动静，提醒你可能已卡住。', { first: true }),
+          minutesRow('watchdog.mainSilentMin', '项目经理无动静提醒', '项目经理干活中途超过这么久没动静，提醒你它可能已卡住。', { first: true }),
           minutesRow('watchdog.jobSilentMin', '外派任务无动静提醒', '外派任务超过这么久没输出，自动停止并重试，仍不行再提醒。'),
-          minutesRow('watchdog.permissionRemindMin', '等待批准再提醒', `主控${inMainApp('里')}等你批准超过这么久，再提醒一次。`),
+          minutesRow('watchdog.permissionRemindMin', '等待批准再提醒', `项目经理${inMainApp('里')}等你批准超过这么久，再提醒一次。`),
         ),
         buildReadOnlyModels(),
         window.onboarding?.settingsSection?.(leave) || null,

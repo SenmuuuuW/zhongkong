@@ -516,7 +516,9 @@ test('设置页面接线、用词统一、安全规范、Mac 侧边栏读 settin
   assert.match(indexHtml, /id="settingsBody"/);
 
   assert.doesNotMatch(settingsJs, /\.innerHTML\b/, '设置页不得使用 innerHTML');
-  assert.doesNotMatch(settingsJs, /项目经理/, '设置窗口统一叫「主控」，不再混写「项目经理」');
+  assert.doesNotMatch(settingsJs, /主控/, '设置窗口统一叫「项目经理」，不再写「主控」');
+  assert.match(settingsJs, /项目经理回复完成通知/);
+  assert.match(settingsJs, /项目经理无动静提醒/);
   assert.match(settingsJs, /\/api\/config/);
   assert.match(settingsJs, /\/api\/pick-folder/);
   assert.match(settingsJs, /buildListSection\('research\.webFetchDomains'/);

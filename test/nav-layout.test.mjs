@@ -706,6 +706,191 @@ test('总览页右栏按全部项目算、隐藏项目信息与对话容量、�
   assert.equal($('ctxSec').hidden, false);
 });
 
+// ---------- 右栏成员：平时只露核心几位，空闲的收成一行 ----------
+function teamHarness({ roles, local } = {}) {
+  const h = createHarness({ files: ['app.js', 'monitor.js', 'member.js'], local });
+  const list = roles || [
+    { id: 'pm', name: '老张', engine: 'claude', mode: 'self', main: true },
+    { id: 'backend', name: '写后台的', engine: 'codex', mode: 'write' },
+    { id: 'writer', name: '文案高手', engine: 'gemini', mode: 'copy' },
+    { id: 'frontend', name: '前端大师', engine: 'gemini', mode: 'write' },
+    { id: 'reviewer', name: '审查官', engine: 'codex', mode: 'review' },
+    { id: 'research', name: '调研员', engine: 'codex', mode: 'read' },
+    { id: 'temp', name: '小时工', engine: 'claude', mode: 'self' },
+  ];
+  h.run(`
+    S.roles = ${JSON.stringify(list)};
+    S.projects = [{ name: '甲', state: 'idle', dir: '/tmp/a' }, { name: '乙', state: 'idle', dir: '/tmp/b' }];
+    S.jobs = [];
+    current = '甲';
+    page = 'project';
+    T = { project: '甲', type: 'code', tasks: [] };
+    const job = (id, role, status, more = {}) => ({ id, project: '甲', role: { id: role }, kind: 'codex', mode: 'read', status, title: '查资料', started: new Date(Date.now() - 300000).toISOString(), ...more });
+    let clock = 0;
+    const realNow = Date.now;
+    Date.now = () => realNow() + clock;
+  `);
+  const rows = () => h.$('team').querySelectorAll('.member');
+  return Object.assign(h, {
+    rows,
+    row: (id) => rows().find((el) => el.dataset.role === id),
+    shown: () => rows().filter((el) => !el.hidden).map((el) => el.dataset.role),
+    idle: () => h.$('team').querySelectorAll('.team-idle').filter((el) => !el.hidden),
+  });
+}
+
+test('右栏成员默认只露核心几位（按职位 id 认，改过名字也对），其余收成「还有 N 位空闲」，展开状态记得住', () => {
+  const h = teamHarness();
+  const { run, textOf, shown, idle, rows, localStore } = h;
+  run('renderTeam()');
+  assert.deepEqual(shown(), ['pm', 'backend', 'frontend', 'reviewer']);
+  assert.equal(idle().length, 1);
+  assert.match(textOf(idle()[0]), /还有 3 位空闲/);
+  const btn = idle()[0].querySelector('button');
+  assert.equal(btn.getAttribute('aria-expanded'), 'false');
+  assert.equal(btn.title, '文案高手、调研员、小时工', '悬停看得到收起来的是谁');
+  const faces = btn.querySelector('.ti-faces');
+  assert.equal(faces.getAttribute('aria-hidden'), 'true');
+  assert.equal(faces.querySelectorAll('.av').length, 3);
+
+  // 点一下展开，顺序不变；刷新不换节点，焦点还在
+  const nodes = rows();
+  btn.focus();
+  btn.fire('click');
+  assert.deepEqual(shown(), ['pm', 'backend', 'writer', 'frontend', 'reviewer', 'research', 'temp']);
+  assert.equal(btn.getAttribute('aria-expanded'), 'true');
+  assert.match(textOf(btn), /收起空闲的 3 位/);
+  assert.equal(localStore.getItem('zk.teamIdle'), '[""]');
+  run('renderTeam(); renderTeam();');
+  assert.ok(rows().every((el, i) => el === nodes[i]), '每 2 秒的刷新不重画成员');
+  assert.strictEqual(idle()[0].querySelector('button'), btn);
+  assert.strictEqual(h.doc.activeElement, btn);
+
+  // 下次打开还是展开的；再点收起
+  const again = teamHarness({ local: { 'zk.teamIdle': localStore.getItem('zk.teamIdle') } });
+  again.run('renderTeam()');
+  assert.equal(again.shown().length, 7);
+  btn.fire('click');
+  assert.deepEqual(shown(), ['pm', 'backend', 'frontend', 'reviewer']);
+  assert.equal(localStore.getItem('zk.teamIdle'), '[]');
+});
+
+test('空闲的人一开工就露出来，做完一分钟后再收回；手上有活额度却停了、顶班、出错的也露着', () => {
+  const h = teamHarness();
+  const { run, textOf, shown, idle, row } = h;
+  const core = ['pm', 'backend', 'frontend', 'reviewer'];
+  const withOne = (id) => assert.ok(shown().includes(id), `${id} 应露在外面`);
+  run('renderTeam()');
+  const node = row('research');
+
+  run("S.jobs = [job('cx-1', 'research', 'running')]; renderTeam();");
+  assert.deepEqual(shown(), ['pm', 'backend', 'frontend', 'reviewer', 'research']);
+  assert.strictEqual(row('research'), node, '露出来的是原来那个节点');
+  assert.match(textOf(idle()[0]), /还有 2 位空闲/);
+
+  // 刚做完：先留着，不闪；过了一分钟才收
+  run("S.jobs = [job('cx-1', 'research', 'done', { ended: new Date(Date.now()).toISOString() })]; renderTeam();");
+  withOne('research');
+  run('clock += 30000; renderTeam();');
+  withOne('research');
+  run('clock += 40000; renderTeam();');
+  assert.deepEqual(shown(), core);
+
+  // 光是那一家额度停了、手上没活，不冒出来；手上有进行中的任务才露
+  run("S.jobs = []; S.pauses = { codex: { paused: true, window: '5h', pct: 95 } }; renderTeam();");
+  assert.deepEqual(shown(), core);
+  run("T.tasks = [{ id: 't1', who: 'research', status: 'doing', title: '查资料' }]; renderTeam();");
+  withOne('research');
+  run("T.tasks = []; S.pauses = {}; clock += 61000; renderTeam();");
+  assert.deepEqual(shown(), core);
+
+  // 排队、顶班中
+  run("S.jobs = [job('cx-2', 'research', 'queued', { queueReason: 'pause' })]; renderTeam();");
+  withOne('research');
+  run("S.jobs = []; S.covers = { writer: { engine: 'codex', until: Date.now() + 3600000 } }; renderTeam();");
+  withOne('writer');
+  run('S.covers = {}; clock += 61000; renderTeam();');
+  assert.deepEqual(shown(), core);
+
+  // 出错的露着并写明；重试过、放弃了、过了一天的不算
+  const failed = (more = '') => run(`S.jobs = [job('cx-3', 'research', 'failed', { ended: new Date(Date.now() - 120000).toISOString()${more} })]; clock += 61000; renderTeam();`);
+  failed();
+  withOne('research');
+  assert.match(textOf(row('research')), /空闲 · 上一件已失败/);
+  for (const more of [", retriedBy: 'cx-4'", ", substitutedBy: 'cx-4'", ", outcome: 'discarded'", ', ended: new Date(Date.now() - 2 * 86400000).toISOString()']) {
+    failed(more);
+    assert.deepEqual(shown(), core, more);
+  }
+  // 要人处理的：待处理还开着就一直露着，处理完了才收
+  run("S.jobs = [job('cx-5', 'research', 'failed', { needsHuman: true, ended: new Date(Date.now() - 2 * 86400000).toISOString() })]; S.inbox = [{ id: 'i5', jobId: 'cx-5', status: 'open', title: '需要人工干预' }]; clock += 61000; renderTeam();");
+  withOne('research');
+  assert.match(textOf(row('research')), /上一件需要人工干预/);
+  run('S.inbox = []; clock += 61000; renderTeam();');
+  assert.deepEqual(shown(), core);
+
+  // 换到别的项目：不沿用上一个项目的，马上按新的算
+  run("S.jobs = [job('cx-6', 'research', 'running')]; renderTeam(); current = '乙'; T = { project: '乙', tasks: [] }; renderTeam();");
+  assert.deepEqual(shown(), core);
+});
+
+test('做完的人正被鼠标指着、弹窗开着时先不收，挪开以后再收', () => {
+  const h = teamHarness();
+  const { run, $, shown, row } = h;
+  run("S.jobs = [job('cx-1', 'research', 'running')]; renderTeam(); S.jobs = []; clock += 61000;");
+  let hover = true;
+  $('team').matches = (sel) => sel === ':hover' && hover;
+  run('renderTeam()');
+  assert.ok(shown().includes('research'));
+  hover = false;
+  row('research').classList.add('on');
+  run('renderTeam()');
+  assert.ok(shown().includes('research'), '弹窗开着');
+  row('research').classList.remove('on');
+  run('renderTeam()');
+  assert.ok(!shown().includes('research'));
+});
+
+test('整理过分组的保持分组和顺序，只把每组里空闲的收起；自己折叠的整组照旧；整理时全部显示', () => {
+  const roles = [
+    { id: 'writer', name: '文案高手', engine: 'gemini', mode: 'copy', group: '写东西' },
+    { id: 'frontend', name: '前端大师', engine: 'gemini', mode: 'write', group: '写东西' },
+    { id: 'research', name: '调研员', engine: 'codex', mode: 'read', group: '查东西' },
+    { id: 'checker', name: '核查员', engine: 'codex', mode: 'read', group: '查东西' },
+    { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true },
+  ];
+  const h = teamHarness({ roles });
+  const { run, $, textOf, shown, idle, rows, localStore } = h;
+  const heads = () => $('team').querySelectorAll('.team-group');
+  run('renderTeam()');
+  assert.deepEqual(heads().map((el) => textOf(el.querySelector('.tg-name'))), ['写东西', '查东西', '未分组']);
+  assert.deepEqual(shown(), ['frontend', 'pm']);
+  assert.deepEqual(idle().map(textOf).map((s) => s.match(/还有 \d 位空闲/)[0]), ['还有 1 位空闲', '还有 2 位空闲']);
+
+  // 只展开「查东西」这一组
+  idle()[1].querySelector('button').fire('click');
+  assert.deepEqual(shown(), ['frontend', 'research', 'checker', 'pm']);
+  assert.equal(localStore.getItem('zk.teamIdle'), '["查东西"]');
+
+  // 自己折叠的整组：人和「还有 N 位空闲」都不出现
+  heads()[0].fire('click');
+  assert.deepEqual(shown(), ['research', 'checker', 'pm']);
+  assert.equal(idle().length, 1);
+
+  // 整理：全部显示，没有「还有 N 位空闲」；完成后恢复
+  $('teamEditBtn').fire('click');
+  assert.deepEqual(rows().filter((el) => !el.hidden).map((el) => el.dataset.role), roles.map((r) => r.id));
+  assert.equal(idle().length, 0);
+  $('teamEditBtn').fire('click');
+  assert.deepEqual(shown(), ['research', 'checker', 'pm']);
+});
+
+test('右栏「还有 N 位空闲」的样式：一行不折行、键盘焦点看得见，动画只在没开「减少动态效果」时有', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
+  assert.match(css, /\.ti-text \{[^}]*white-space: nowrap/);
+  assert.match(css, /\.ti-btn:focus-visible \{[^}]*outline/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.member\.member-in \{ animation/);
+});
+
 function flowHarness(options = {}) {
   const h = createHarness({ files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js'], ...options });
   h.run(`
@@ -994,4 +1179,97 @@ test('当前进展 M3 去掉交接记录的 Markdown 和「。；还剩」，保
   assert.match(nowText, /改好了 a\.js；还剩：1\. 补测试/);
   assert.doesNotMatch(nowText, /\*\*|`|##|。；还剩|共享上下文|待你处理/);
   assert.ok($('nowBody').querySelector('input[data-reply]'), '项目页等你处理应能直接回复');
+});
+
+const nowBlocks = ($) => $('nowBody').querySelectorAll('[data-block]').map((el) => el.dataset.block);
+async function paintNow(run) {
+  run('views.now.reset(); views.now.show();');
+  await new Promise((r) => setTimeout(r, 10));
+}
+
+test('当前进展：有内容的块才出现，空了就不显示，不写「暂无」；块的先后固定', async () => {
+  const { run, $, textOf } = flowHarness();
+  const text = () => textOf($('nowBody'));
+  const EMPTY = /暂无|没有等你处理的事|任务图还是空的|换人接着做时从这里接上/;
+
+  // 开着对话、什么都还没有：只有项目经理那张卡
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['main']);
+  assert.doesNotMatch(text(), EMPTY);
+  assert.doesNotMatch(text(), /外派任务|交接记录|等你处理|接下来|动态/);
+  assert.match(text(), /项目经理现在空闲/);
+
+  // 有任务：进度线和「接下来」出来，没有事等你处理就不写那个标题；两块时用占满剩下几列的排法
+  run("T.tasks = [task(1, 'doing', [], 'pm'), task(2)]");
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['route', 'main', 'wait']);
+  assert.ok($('nowBody').querySelector('.now-cols').classList.contains('pair'));
+  assert.match(text(), /t1 项目经理在做/);
+  assert.match(text(), /接下来/);
+  assert.doesNotMatch(text(), /等你处理/);
+
+  // 外派、待处理、动态、交接记录都有了
+  run(`
+    S.jobs = [{ id: 'cx-1', project: '甲', role: { id: 'backend' }, kind: 'codex', mode: 'write', status: 'done', title: '写接口', started: new Date().toISOString(), ended: new Date().toISOString() }];
+    S.inbox = [{ id: 'in-1', status: 'open', project: '甲', title: '选方案' }];
+    MON.events = [{ t: Date.now(), event: 'adopt', role: { id: 'backend' } }];
+    MON.context = [{ t: Date.now(), role: { id: 'backend' }, engine: 'codex', task: '写接口', status: 'done', summary: '写好了' }];
+  `);
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['route', 'main', 'dispatch', 'wait', 'feed']);
+  assert.equal($('nowBody').querySelector('.now-cols').classList.contains('pair'), false);
+  assert.match(text(), /等项目经理验收/);
+  assert.match(text(), /项目经理问你/);
+  assert.match(text(), /交接记录/);
+  assert.match(text(), /动态/);
+
+  // 又都空了：直接不显示
+  run('T.tasks = []; S.jobs = []; S.inbox = []; MON.events = []; MON.context = [];');
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['main']);
+  assert.doesNotMatch(text(), EMPTY);
+});
+
+test('当前进展：块多了少了时原来的块滑过去、新来的淡入；减少动态效果、换项目时直接摆好，也不带上一个项目的交接记录', async () => {
+  const { run, $, ctx, textOf } = flowHarness();
+  const motions = [];
+  ctx.Node.prototype.animate = function (frames) {
+    motions.push([this.dataset.block, Object.keys(frames[0])[0]]);
+  };
+  ctx.Node.prototype.getBoundingClientRect = function () {
+    return { left: 0, top: Math.max(0, this.parentNode?.children.indexOf(this) ?? 0) * 100, width: 100, height: 100 };
+  };
+  ctx.matchMedia = () => ({ matches: false });
+  run("MON.events = [{ t: Date.now(), event: 'adopt', role: { id: 'backend' } }]; MON.context = [{ t: Date.now(), role: { id: 'backend' }, engine: 'codex', task: '甲的活', status: 'done', summary: '好了' }];");
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['main', 'feed']);
+  assert.deepEqual(motions, [], '第一次画直接摆好');
+
+  run("T.tasks = [task(1, 'doing', [], 'pm')]");
+  await paintNow(run);
+  assert.deepEqual(motions, [['route', 'opacity'], ['feed', 'transform']], '项目经理那块没动，不加动画');
+
+  motions.length = 0;
+  ctx.matchMedia = () => ({ matches: true });
+  run('T.tasks = []');
+  await paintNow(run);
+  assert.deepEqual(motions, []);
+
+  ctx.matchMedia = () => ({ matches: false });
+  ctx.fetch = async () => {
+    throw new Error('断网');
+  };
+  run("S.projects.push({ name: '乙', state: 'idle', dir: '/tmp/b' }); current = '乙'; T = { project: '乙', type: 'code', tasks: [] };");
+  await paintNow(run);
+  assert.deepEqual(motions, []);
+  assert.deepEqual(nowBlocks($), ['main']);
+  assert.doesNotMatch(textOf($('nowBody')), /甲的活/);
+});
+
+test('当前进展的列在三种宽度下都有位置：缺一块时另一块占满剩下的列，窄到一列时不会多出一列', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'monitor.css'), 'utf8');
+  const media = (px) => css.slice(css.indexOf(`@media (max-width: ${px}px)`)).split('\n}')[0];
+  assert.match(css, /\.now-cols\.pair > section:last-child \{ grid-column: 2 \/ -1; \}/);
+  assert.match(media(1100), /\.now-cols > section:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
+  assert.match(media(760), /\.now-cols\.pair > section:last-child \{ grid-column: 1; \}/);
 });

@@ -421,7 +421,7 @@ const flush = () => new Promise((r) => setTimeout(r, 15));
 
 function sampleRoles(mainEng = 'claude') {
   return [
-    { id: 'pm', name: '项目经理', engine: mainEng, engineLabel: mainEng === 'codex' ? 'Codex' : mainEng === 'gemini' ? 'Antigravity' : 'Claude Code', mode: 'self', modeLabel: '主控处理', model: 'claude-opus-5-5', main: true, color: '#e0742f', desc: '统筹任务' },
+    { id: 'pm', name: '项目经理', engine: mainEng, engineLabel: mainEng === 'codex' ? 'Codex' : mainEng === 'gemini' ? 'Antigravity' : 'Claude Code', mode: 'self', modeLabel: '项目经理兼任', model: 'claude-opus-5-5', main: true, color: '#e0742f', desc: '统筹任务' },
     { id: 'backend', name: '后端大师', engine: 'codex', engineLabel: 'Codex', mode: 'write', modeLabel: '写代码', model: 'gpt-6.3-astra', color: '#4a5568', desc: '写后台' },
   ];
 }
@@ -820,7 +820,8 @@ test('当前进展、侧边栏、成员弹窗、团队页卡片、命令项与�
   // 点「当前进展」页项目经理卡片名字下面的引擎按钮 → 打开同一个窗口
   const nowBtn = $('nowBody').querySelector('.msw-card-eng');
   assert.ok(nowBtn);
-  assert.match(textOf(nowBtn), /现在用 Codex/);
+  assert.equal(textOf(nowBtn).trim(), 'Codex');
+  assert.match(nowBtn.getAttribute('aria-label'), /现在用 Codex/);
   nowBtn.fire('click');
   assert.equal($('mainSwitchDlg').open, true);
   $('mainSwitchDlg').close();
@@ -889,9 +890,10 @@ test('同类文案按 S.main.engine 动态切换（无 S.main 保持 Claude 桌�
   await run("openSettings('prefs')");
   await flush();
   const stText = textOf($('settingsPrefs'));
-  assert.match(stText, /主控在 Antigravity 里每答完一轮都弹一次通知/);
-  assert.match(stText, /主控在 Antigravity 里等你批准超过这么久/);
-  assert.match(stText, /主控用的模型在 Antigravity 中切换/);
+  assert.match(stText, /项目经理在 Antigravity 里每答完一轮都弹一次通知/);
+  assert.match(stText, /项目经理在 Antigravity 里等你批准超过这么久/);
+  assert.match(stText, /项目经理用的模型在 Antigravity 中切换/);
+  assert.doesNotMatch(stText, /主控|项目经理 · 在/, '没改过名字的不把「项目经理」写两遍');
 
   // 切到 Codex 后实时跟着变
   run("S.main.engine = 'codex';");
@@ -1097,8 +1099,8 @@ test('非项目经理工具过滤掉 self：职位编辑弹窗与团队页卡片
     };
     S.main = { engine: 'claude', options: [], suggest: null };
     S.roles = [
-      { id: 'pm', name: '项目经理', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '主控处理', model: 'claude-opus-5-5', main: true, color: '#e0742f', desc: '统筹' },
-      { id: 'editor', name: '主编', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '主控处理', model: 'claude-opus-5-5', color: '#4f4fc4', desc: '内容' },
+      { id: 'pm', name: '项目经理', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '项目经理兼任', model: 'claude-opus-5-5', main: true, color: '#e0742f', desc: '统筹' },
+      { id: 'editor', name: '主编', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '项目经理兼任', model: 'claude-opus-5-5', color: '#4f4fc4', desc: '内容' },
       { id: 'backend', name: '后端大师', engine: 'codex', engineLabel: 'Codex', mode: 'write', modeLabel: '写代码', model: 'gpt-6.3-astra', color: '#4a5568', desc: '后台' },
     ];
     page = 'roles';
@@ -1124,7 +1126,7 @@ test('非项目经理工具过滤掉 self：职位编辑弹窗与团队页卡片
   const popModeSel = popSelects.at(-1);
   const popModes = popModeSel.querySelectorAll('option').map((o) => o.getAttribute('value'));
   assert.equal(popModes.includes('self'), false, '快捷换人切到非项目经理工具不应提供 self');
-  assert.match(textOf(pop), /原来由主控直接处理，换到 Codex 需要先选一种工作方式/);
+  assert.match(textOf(pop), /原来由项目经理兼任，换到 Codex 需要先选一种工作方式/);
   assert.doesNotMatch(textOf(pop), /由 Codex 直接切换为此身份处理/);
   run('window.teamSwitch.close();');
 

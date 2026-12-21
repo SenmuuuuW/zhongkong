@@ -421,7 +421,7 @@
   }
   function roleName(it) {
     const r = it.id ? roleById(it.id) : null;
-    return r?.main ? '主控' : r?.name || it.name || '';
+    return r?.name || it.name || '';
   }
   function roleFace(it) {
     const r = it.id ? roleById(it.id) : null;
@@ -496,7 +496,7 @@
     return h(
       'div',
       { class: 'rp-tiles' },
-      tile('总用量', numEl(n.total), cmp, '包含主控对话、外派任务、子任务和紧急会议'),
+      tile('总用量', numEl(n.total), cmp, '包含和项目经理的对话、外派任务、子任务和紧急会议'),
       tile('缓存省下', cacheV, cacheS, '重复读过的内容直接复用，不用重新计入用量'),
       h('div', { class: 'rp-tile' + (n.ctxHigh || n.compacted ? ' words' : ''), title: '偏高指单次用到 80% 以上；压缩指对话过长时系统自动精简过内容' }, h('div', { class: 'rp-tile-l', text: '上下文提醒' }), h('div', { class: 'rp-tile-v' }, ctxV), n.ctxHigh || n.compacted ? null : h('div', { class: 'rp-tile-s', text: '没出现快满的情况' })),
       tile('白花的用量', n.waste ? numEl(n.waste) : '0', n.waste ? `占总用量 ${pctText((n.waste / n.total) * 100)} · 共 ${n.wasteCount} 次` : '没有失败或重来', '来自已失败、已中断的任务，以及进度监控超时自动重试'),

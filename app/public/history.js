@@ -18,7 +18,7 @@
     ['adopt,discard', '采纳和放弃'],
     ['task', '任务图'],
     ['ask,answered,permission', '待处理与批准'],
-    ['start,prompt,stop,idle,end,compact', '主控对话'],
+    ['start,prompt,stop,idle,end,compact', '和项目经理的对话'],
     ['watchdog', '进度监控'],
     ['report', '报表'],
   ];
@@ -159,7 +159,7 @@
   // 筛选与统计仍用原职位。单条调用、技能使用和上下文显示实际干活的人。
   const callJob = (c) => ({ role: typeof c.role === 'string' ? { id: c.role } : c.role, kind: c.engine, mode: c.mode, coveringFor: c.coveringFor });
   const callRole = (c) => (c.kind === 'turn' ? mainRole() : jobWorker(callJob(c)));
-  const callName = (c) => (c.kind === 'turn' ? `主控 · 第 ${c.turn} 轮` : jobWorkerName(callJob(c)) + coverSuffix(callJob(c)));
+  const callName = (c) => (c.kind === 'turn' ? `${pmName()} · 第 ${c.turn} 轮` : jobWorkerName(callJob(c)) + coverSuffix(callJob(c)));
   const kindText = (c) => KIND_TEXT[`${c.engine}:${c.mode}`] || MODE_TEXT[c.mode] || c.mode || '';
   function callStatus(c) {
     if (c.kind === 'turn') return c.ended ? { cls: 'done', text: '已完成' } : { cls: 'running', text: '进行中' };
@@ -374,7 +374,7 @@
           'div',
           { class: 'su-who' },
           avatar(r),
-          h('span', { text: isTurn ? '主控' : callName(u) }),
+          h('span', { text: isTurn ? pmName() : callName(u) }),
           h('span', { class: 'hc-meta', text: u.project || '未归属项目' }),
           u.callId ? h('button', { class: 'link', type: 'button', text: '查看该次调用', title: `编号：${u.callId}，点击查看详情`, onclick: () => gotoCall(u.callId) }) : null,
         ),
@@ -584,7 +584,7 @@
     const names = S.projects.map((p) => p.name);
     if (f.project && f.project !== '__none__' && !names.includes(f.project)) names.push(f.project);
     fill(ui.project, h('option', { value: '', text: '全部项目' }), names.map((n) => h('option', { value: n, text: n })), h('option', { value: '__none__', text: '未归属项目' }));
-    fill(ui.role, h('option', { value: '', text: '全部职位' }), S.roles.map((r) => h('option', { value: r.id, text: r.main ? `${r.name}（主控）` : r.name })));
+    fill(ui.role, h('option', { value: '', text: '全部职位' }), S.roles.map((r) => h('option', { value: r.id, text: r.main && r.name !== '项目经理' ? `${r.name}（项目经理）` : r.name })));
   }
   function syncFilters() {
     const f = st.f;
@@ -686,7 +686,7 @@
   function linkRow(label, ref, extra) {
     const c = findCall(ref.id);
     const r = ref.kind === 'turn' ? mainRole() : c ? callRole(c) : null;
-    const name = ref.kind === 'turn' ? `主控 · 第 ${ref.turn} 轮` : c ? `${callName(c)} · ${kindText(c)}` : '外派任务';
+    const name = ref.kind === 'turn' ? `${pmName()} · 第 ${ref.turn} 轮` : c ? `${callName(c)} · ${kindText(c)}` : '外派任务';
     return h(
       'button',
       { class: 'hd-link', type: 'button', title: '在这里打开这一条', onclick: () => go(ref) },
@@ -798,7 +798,7 @@
     const ref = dr.stack.at(-1);
     const c = dr.d?.call || findCall(ref.id);
     const r = ref.kind === 'turn' ? mainRole() : c ? callRole(c) : null;
-    const title = ref.kind === 'turn' ? `主控 · 第 ${ref.turn} 轮` : c ? `${callName(c)} · ${kindText(c)}` : ref.id;
+    const title = ref.kind === 'turn' ? `${pmName()} · 第 ${ref.turn} 轮` : c ? `${callName(c)} · ${kindText(c)}` : ref.id;
     const sub = c ? [c.kind === 'job' ? c.id : `对话 ${String(c.session || ref.session).slice(0, 8)}`, c.project || '未归属项目', c.taskId].filter(Boolean).join(' · ') : '';
     const prevScroll = box.querySelector('.hd-body')?.scrollTop || 0;
     const head = h(
@@ -816,7 +816,7 @@
     else {
       const d = dr.d;
       const cc = d.call;
-      const acts = [h('button', { class: 'btn small primary', type: 'button', text: '复制排错信息', title: '复制排错信息，可直接粘贴发给主控', onclick: () => copy(d.copyText || '', '已复制排错信息，可直接粘贴发给主控') })];
+      const acts = [h('button', { class: 'btn small primary', type: 'button', text: '复制排错信息', title: '复制排错信息，可直接粘贴发给项目经理', onclick: () => copy(d.copyText || '', '已复制排错信息，可直接粘贴发给项目经理') })];
       if (cc.kind === 'job') {
         if (d.hasDiff) acts.push(h('button', { class: 'btn small', type: 'button', text: '看改动', onclick: () => showDiff({ id: cc.id, kind: cc.engine, mode: cc.mode, role: cc.role, coveringFor: cc.coveringFor }) }));
         acts.push(h('button', { class: 'btn small', type: 'button', text: cc.status === 'running' ? '看实时记录' : '看运行记录', title: '在右边面板打开这项外派任务的运行记录', onclick: () => openJob(cc.id) }));
@@ -918,7 +918,7 @@
           'div',
           {},
           h('b', { text: x.project || '未归属项目' }),
-          h('small', { text: [job ? `${callName(x)}的外派任务` : '主控对话', x.t ? `${ago(x.t)} 更新` : null].filter(Boolean).join(' · ') }),
+          h('small', { text: [job ? `${callName(x)}的外派任务` : '和项目经理的对话', x.t ? `${ago(x.t)} 更新` : null].filter(Boolean).join(' · ') }),
         ),
       ),
       h(

@@ -40,7 +40,7 @@
       // 没给对话号的 mainDoing 按当前项目判断开着几个对话，这里可能是别的项目，所以按这个项目自己的对话数直接挑
       const task = (s.session && mainDoing(tasks, s.session)) || (single ? pickDoing(tasks) : null);
       return {
-        title: s.session ? sessionLabel(s) : '主控对话', status: sessionStateText(s),
+        title: s.session ? sessionLabel(s) : '当前对话', status: sessionStateText(s),
         taskId: task?.id, taskTitle: task?.title, since: s.state === 'working' ? s.since : null,
         action: s.state === 'working' ? s.action?.text : '', approval: s.approval?.message, used: s.context?.used,
       };
@@ -108,7 +108,7 @@
     if (networkNote(j)) return ['wait', j.statusNote];
     if (j.substitutedBy) return ['wait', `已换${standIn(jobById(j.substitutedBy)?.kind)}接着做`];
     if (['failed', 'lost', 'stopped'].includes(j.status)) return [j.status === 'stopped' ? '' : 'bad', JOB_ST[j.status]];
-    return j.mode === 'write' ? ['wait', '等主控验收'] : ['done', '已提交'];
+    return j.mode === 'write' ? ['wait', `等${pmName()}验收`] : ['done', '已提交'];
   }
 
   // all：全局页，外派和任务来自全部项目（任务号各项目可能重名，按项目对上），标题前面写项目名

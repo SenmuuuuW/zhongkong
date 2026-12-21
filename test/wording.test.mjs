@@ -70,5 +70,19 @@ test('按对话分开显示的文字里写职位名，不写 Claude Code、Codex
   }
   assert.ok(seen >= 4, '页面上应该有按对话分开显示的文字');
   const now = fs.readFileSync(path.join(PUBLIC, 'now.js'), 'utf8');
-  assert.match(now, /\$\{main\?\.name \|\| '主控'\}开着 \$\{ss\.length\} 个对话/, '「现在」页第一句用主控的职位名');
+  assert.match(now, /\$\{main\?\.name \|\| '项目经理'\}开着 \$\{ss\.length\} 个对话/, '「现在」页第一句用项目经理的职位名');
+});
+
+// 跟用户对话的那位，页面上只叫「项目经理」（改过名字的写职位名）。代码注释里还叫主控，不查
+test('页面文字不再出现「主控」', () => {
+  const hits = [];
+  for (const file of fs.readdirSync(PUBLIC).filter((f) => /\.(js|html)$/.test(f)).sort()) {
+    stripComments(fs.readFileSync(path.join(PUBLIC, file), 'utf8')).split('\n').forEach((line, i) => {
+      if (line.includes('主控')) hits.push(`  ${file}:${i + 1} ${line.trim().slice(0, 80)}`);
+    });
+  }
+  assert.deepEqual(hits, [], '写「项目经理」；有职位名可用的地方写职位名（monitor.js 的 pmName）：\n' + hits.join('\n'));
+  const read = (file) => fs.readFileSync(path.join(PUBLIC, file), 'utf8');
+  assert.match(read('team-switch.js'), /self: '项目经理兼任'/, '工作方式的叫法和后台一样');
+  assert.match(read('roles.js'), /self: '项目经理兼任/);
 });

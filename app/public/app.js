@@ -482,7 +482,7 @@ const PROJECT_STATE = { off: '未运行', idle: '空闲', working: '工作中' }
 // 主控在等你批准：不改项目状态，旁边单独挂一个「待批准」（批准以后后台就不再列出）
 function approvalTag(p) {
   const n = p.approvals?.length || 0;
-  return n ? h('span', { class: 'appr-tag', title: firstLine(p.approvals[0].message, 80) || `项目经理${inMainApp('里')}等你批准`, text: n > 1 ? `待批准 ${n}` : '待批准' }) : null;
+  return n ? h('span', { class: 'appr-tag', title: firstLine(p.approvals[0].message, 80) || `${pmName()}${inMainApp('里')}等你批准`, text: n > 1 ? `待批准 ${n}` : '待批准' }) : null;
 }
 // 同一个项目开着的几个主控对话（后台的 projects[].sessions）：两个及以上才按对话分开显示，只有一个时照旧用项目级的字段
 const projectSessions = (p) => p?.sessions || [];
@@ -918,7 +918,7 @@ function syncRecTabs() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', String(on));
   });
-  $('recSub').textContent = tab === 'decisions' ? '主控对话替你做出的决定，随时可以查找和撤回。' : '';
+  $('recSub').textContent = tab === 'decisions' ? '项目经理替你做的决定，随时可以查找和撤回。' : '';
   $('decActs').hidden = tab !== 'decisions';
 }
 
@@ -1241,7 +1241,7 @@ function renderHead() {
           { class: 'empty-card' },
           h('div', { class: 'empty-faces' }, teamFaces()),
           h('h2', { text: '先创建一个项目' }),
-          h('p', { text: '每个项目对应一个独立文件夹，由主控统筹安排，并分发任务给其他职位。' }),
+          h('p', { text: '每个项目对应一个独立文件夹。你只跟项目经理说，它来安排，把活派给其他职位。' }),
           h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '新建项目', onclick: () => openNewProject() })),
         ),
     );
@@ -1558,7 +1558,7 @@ function memberStatus(r, p, all = false) {
   // 额度快用完：已经安排了顶班就写小时工在顶；还没安排就提醒（主控兼任的 Claude Code 职位换不了人，不写）
   const hhmm = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   const cov = S.covers?.[r.id];
-  if (cov && !S.pauses?.[cov.engine]?.paused) return { cls: '', text: `${standIn(cov.engine)}顶班中 · 约 ${hhmm(cov.until)} 换回来` };
+  if (cov && !S.pauses?.[cov.engine]?.paused) return { cls: '', cover: true, text: `${standIn(cov.engine)}顶班中 · 约 ${hhmm(cov.until)} 换回来` };
   if (pause?.paused && !r.main) {
     return {
       cls: 'needs',
@@ -1589,7 +1589,65 @@ function memberStatus(r, p, all = false) {
 }
 // 成员按分组列出（职位上的 group，分组的先后按组里第一个成员的位置）；没建过分组就是一整列。
 // 「整理」：拖动成员调顺序、拖进别的分组，建分组、改名、解散；改完整张职位表一起存（团队页也按这个顺序）
-const team = { edit: false, drag: null, extra: [], fold: new Set(JSON.parse(localStorage.getItem('zk.teamFold') || '[]')) };
+const team = {
+  edit: false, drag: null, extra: [], fold: new Set(JSON.parse(localStorage.getItem('zk.teamFold') || '[]')),
+  open: new Set(JSON.parse(localStorage.getItem('zk.teamIdle') || '[]')), // 哪几组把空闲的人展开了（按分组名记，没分组是空字符串）
+  scope: undefined, seen: new Map(), out: new Set(), // 现在按哪个项目算、每个人最后一次有活的时间、现在露在外面的人
+};
+// 右栏平时只露这几位，按职位 id 认，改过名字也对；其余的人有活才出来，做完过一分钟再收回去
+const TEAM_CORE = new Set(['pm', 'backend', 'frontend', 'reviewer']);
+const IDLE_LINGER = 60000;
+const TROUBLE_KEEP = 86400000;
+// 上一件外派出了错、还没人接着处理的那一件：重试过、换人接着做、采纳或放弃过的不算；已失败、已中断的只算最近一天
+function memberTrouble(r, p, all) {
+  const j = S.jobs.find((x) => (all || x.project === p?.name) && seatRole(x)?.id === r.id);
+  if (!j || j.outcome || j.retriedBy || j.substitutedBy || j.status === 'running' || j.status === 'queued') return null;
+  if (j.retrying && j.netRetryAt) return j;
+  if (j.needsHuman && openInbox().some((i) => i.jobId === j.id)) return j; // 那件待处理还没处理；处理完就按下面的算
+  if (!networkNote(j) && j.status !== 'failed' && j.status !== 'lost') return null;
+  return Date.now() - new Date(j.ended || j.started).getTime() < TROUBLE_KEEP ? j : null;
+}
+// 这会儿该不该露在外面：在干活或排队、顶班中、上一件出了错，或者手上有任务、额度却停了
+function memberActive(r, st, p, all) {
+  if (st.cls === 'busy' || st.working || st.job || st.cover) return true;
+  const holding = !all && !!p && T.project === p.name && T.tasks.some((t) => t.who === r.id && t.status === 'doing');
+  return (holding && (st.cls === 'needs' || r.mode === 'self')) || !!memberTrouble(r, p, all);
+}
+// 每组最后那一行「还有 N 位空闲」：节点一直是同一个，人数或头像变了才改里面的字，焦点和悬停不会断
+function idleRow(name) {
+  const faces = h('span', { class: 'ti-faces', 'aria-hidden': 'true' });
+  const text = h('span', { class: 'ti-text' });
+  const btn = h('button', {
+    class: 'ti-btn',
+    type: 'button',
+    'aria-expanded': 'false',
+    'aria-controls': 'team',
+    onclick: () => {
+      const opening = !team.open.has(name);
+      if (opening) team.open.add(name);
+      else team.open.delete(name);
+      localStorage.setItem('zk.teamIdle', JSON.stringify([...team.open]));
+      renderTeam();
+      // 收起后上面少了好几行，别让这个按钮跑出眼前
+      if (!opening) btn.scrollIntoView?.({ block: 'nearest' });
+    },
+  }, faces, text, icon('chev', 'i ti-chev'));
+  const li = h('li', { class: 'team-idle', hidden: true }, btn);
+  let sig = '';
+  const sync = (idle) => {
+    const open = team.open.has(name);
+    const next = JSON.stringify([open, idle.map((r) => [r.id, r.name, r.faceUrl, r.crop?.face, r.color])]);
+    if (next === sig) return;
+    sig = next;
+    if (!idle.length && document.activeElement === btn) li.previousElementSibling?.focus?.({ preventScroll: true });
+    li.hidden = !idle.length;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.title = idle.map((r) => r.name).join('、');
+    text.textContent = open ? `收起空闲的 ${idle.length} 位` : `还有 ${idle.length} 位空闲`;
+    fill(faces, open ? [] : idle.slice(0, 4).map((r) => avatar(r)));
+  };
+  return { name, li, btn, sync };
+}
 function teamGroups(roles) {
   const groups = [];
   for (const r of roles) {
@@ -1716,8 +1774,33 @@ function renderTeam(force) {
   const layout = team.edit ? null : JSON.stringify([mainEng, S.roles.map((r) => [r.id, r.group, r.name, !!r.main, prettyModel(r.model), r.faceUrl, r.crop?.face, r.color])]);
   const reuse = !team.edit && !force && layout === renderTeam.layout;
   renderTeam.layout = layout;
+  // 换了项目、去了全局页就重新算谁露在外面，不沿用上一处的
+  const scopeKey = all ? null : p?.name || '';
+  if (team.scope !== scopeKey) {
+    team.scope = scopeKey;
+    team.seen.clear();
+    team.out.clear();
+  }
+  // 鼠标停在名单上、弹窗开着、焦点在那一行时先不收，挪开了再收，免得手底下的人忽然换了位置
+  const hovering = !!list.matches?.(':hover');
+  const held = new Set([document.activeElement?.closest?.('#team .member.clickable')?.dataset.role, list.querySelector('.member.on')?.dataset.role]);
+  function show(li, r, st) {
+    const now = Date.now();
+    const active = memberActive(r, st, p, all);
+    if (active) team.seen.set(r.id, now);
+    const justDone = () =>
+      now - (team.seen.get(r.id) ?? -Infinity) < IDLE_LINGER ||
+      S.jobs.some((j) => j.ended && now - new Date(j.ended).getTime() < IDLE_LINGER && (all || j.project === p?.name) && seatRole(j)?.id === r.id);
+    const out = r.main || TEAM_CORE.has(r.id) || active || justDone() || (team.out.has(r.id) && (hovering || held.has(r.id)));
+    if (out) team.out.add(r.id);
+    else team.out.delete(r.id);
+    const hide = !out && !team.open.has(r.group || '');
+    if (li.hidden && !hide) li.classList.add('member-in');
+    li.hidden = hide;
+  }
   function update(li, r) {
     const st = memberStatus(r, p, all);
+    if (!team.edit) show(li, r, st);
     if (st.cls === 'busy' || st.working) busy.push(r);
     const state = st.cls || 'idle';
     if (li.dataset.state !== state) {
@@ -1733,7 +1816,9 @@ function renderTeam(force) {
       if (sub) face.append(avatar(sub, 'handed-badge'));
       li.dataset.badge = badge;
     }
-    li.querySelector('.ms').textContent = st.text;
+    // 因为上一件出了错才露出来的，写明是怎么了，不只写「空闲」
+    const bad = st.text === '空闲' && memberTrouble(r, p, all);
+    li.querySelector('.ms').textContent = bad ? `空闲 · ${networkNote(bad) || `上一件${jobStatus(bad).text}`}` : st.text;
     li.title = team.edit ? '拖动调整位置' : [st.title, '点开看进度'].filter(Boolean).join('\n');
   }
   const member = (r) => {
@@ -1797,13 +1882,21 @@ function renderTeam(force) {
   };
   if (reuse) {
     for (const li of list.querySelectorAll('.member')) update(li, roleById(li.dataset.role));
+    syncIdle();
   } else {
     const groups = teamGroups(S.roles);
     const grouped = team.edit || groups.some((g) => g.name);
     const items = [];
+    const idleFocus = (renderTeam.idle || []).find((x) => x.btn === document.activeElement)?.name;
+    renderTeam.idle = [];
     for (const g of groups) {
       if (grouped) items.push(groupHeader(g));
       if (!team.fold.has(g.name) || team.edit) items.push(...g.roles.map(member));
+      if (!team.fold.has(g.name) && !team.edit) {
+        const row = idleRow(g.name);
+        renderTeam.idle.push(row);
+        items.push(row.li);
+      }
       if (team.edit && !g.roles.length) {
         const empty = h('li', { class: 'team-empty', text: '把成员拖到这里' });
         dropZone(empty, () => ({ group: g.name, target: null }));
@@ -1826,6 +1919,11 @@ function renderTeam(force) {
     const focused = document.activeElement?.closest?.('#team .member.clickable')?.dataset.role;
     fill(list, items);
     if (focused && !team.edit) list.querySelector(`[data-role="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    syncIdle();
+    if (idleFocus !== undefined) renderTeam.idle.find((x) => x.name === idleFocus && !x.li.hidden)?.btn.focus({ preventScroll: true });
+  }
+  function syncIdle() {
+    for (const row of renderTeam.idle) row.sync(S.roles.filter((r) => (r.group || '') === row.name && !team.out.has(r.id)));
   }
   $('teamNote').textContent = team.edit ? '' : busy.length ? `${busy.length} 人工作中` : '全部空闲';
   $('teamNote').title = team.edit ? '' : all ? '按全部项目算' : `只算「${p?.name || ''}」这个项目`;
@@ -1975,7 +2073,7 @@ function flyPlanes() {
   events.slice(0, 6).forEach((e, i) => setTimeout(() => plane(e.j, e.back), e.delay ?? i * 260));
 }
 function memberEl(roleId) {
-  return document.querySelector(`#team [data-role="${CSS.escape(roleId)}"] .av`);
+  return document.querySelector(`#team [data-role="${CSS.escape(roleId)}"]:not([hidden]) .av`);
 }
 function plane(j, back) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;

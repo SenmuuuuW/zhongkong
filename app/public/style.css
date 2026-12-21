@@ -595,6 +595,22 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .member.needs .ms { color: var(--st-review); }
 .member.busy .av { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px color-mix(in srgb, var(--st-doing) 70%, transparent); }
 .member.needs .av { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--st-review); }
+/* 空闲的人收成一行：几个小头像叠着，点一下展开、再点收起 */
+.team-idle { display: flex; }
+.ti-btn { flex: 1; min-width: 0; min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 11px; background: none; color: var(--ink3); font-size: 12px; text-align: left; }
+.ti-btn:hover { background: var(--hover); color: var(--ink2); }
+.ti-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ti-faces { flex: none; display: flex; }
+.ti-faces:empty { display: none; }
+.ti-faces .av { width: 22px; height: 22px; box-shadow: 0 0 0 1.5px var(--card); }
+.ti-faces .av + .av { margin-left: -9px; }
+.ti-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ti-chev { flex: none; width: 12px; height: 12px; transform: rotate(90deg); transition: transform 0.15s; }
+.ti-btn[aria-expanded="true"] .ti-chev { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .member.member-in { animation: member-in 180ms ease-out; }
+}
+@keyframes member-in { from { opacity: 0; transform: translateY(-4px); } }
 
 .jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .job-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 0 8px; align-items: center; padding: 6px; border-radius: 10px; cursor: pointer; }

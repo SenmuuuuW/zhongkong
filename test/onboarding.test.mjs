@@ -449,6 +449,7 @@ test('没有 S.setup 时整块引导不出现，页面照旧能用', async () =>
   await flush();
   assert.equal($('nowBody').querySelector('.ob-open-claude'), null);
   assert.match(textOf($('nowBody')), /下一步：/);
+  assert.equal($('nowBody').querySelectorAll('[data-block]').length, 0, '从没开过工：只有「下一步」那一块');
   // 页面小提示不出现
   run("showPage('roles'); showPage('meeting'); showPage('report');");
   assert.equal(doc.querySelectorAll('.ob-page-tip').length, 0);
@@ -753,6 +754,17 @@ test('项目页「去跟项目经理说」：打开成功提示、打开失败�
   assert.match(textOf($('nowBody')), /去跟项目经理说/);
   assert.match(textOf($('nowBody')), /第一句可以这样说/);
   assert.match(textOf($('nowBody')), /按我写的想法开始/);
+  // 从没开过工：整页只有这一块引导，没有别的块，也不重复；只有「已自动接入项目」这种动态不算开过工
+  const onlyGuide = () => {
+    const text = textOf($('nowBody'));
+    assert.equal($('nowBody').querySelectorAll('[data-block]').length, 0);
+    assert.equal(text.split('去跟项目经理说').length - 1, 1);
+    assert.equal(text.split('第一句可以这样说').length - 1, 1);
+    assert.doesNotMatch(text, /暂无|没有等你处理的事|任务图还是空的|下一步：/);
+  };
+  onlyGuide();
+  run("MON.events = [{ t: Date.now(), event: 'project', action: 'register', text: '已自动接入项目：记账小网页' }]; views.now.rerender();");
+  onlyGuide();
   $('nowBody').querySelector('.ob-prompt-box button').fire('click');
   await flush();
   assert.match(copied[0], /按我写的想法开始/);
@@ -795,6 +807,7 @@ test('项目页「去跟项目经理说」：打开成功提示、打开失败�
   await flush();
   assert.ok($('nowBody').querySelector('.ob-open-claude'));
   assert.equal($('nowBody').querySelector('.ob-prompt-box'), null, '已聊过的项目不显示第一句提示');
+  assert.deepEqual($('nowBody').querySelectorAll('[data-block]').map((el) => el.dataset.block), ['main'], '开过工的项目照旧有项目经理那张卡');
   shouldFail = false;
   $('nowBody').querySelector('.ob-open-claude').fire('click');
   await flush();

@@ -118,6 +118,12 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
+/* 窄窗：状态标签靠上，让工具名在下面那行写全 */
+@media (max-width: 1300px) {
+  .box2 .who:has(.msw-card-eng) .pill2 { align-self: flex-start; }
+  .msw-card-eng { max-width: none; }
+}
+
 /* 成员弹窗里项目经理的「换一家」入口 */
 .msw-pop-row {
   display: flex;

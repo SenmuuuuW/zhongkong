@@ -10,6 +10,7 @@ async function loadFeed(force) {
   if (MON.project !== p.name) {
     MON.project = p.name;
     MON.events = [];
+    MON.context = [];
     MON.fetched = 0;
     MON.sel = null;
   }
@@ -71,14 +72,16 @@ function queueText(j) {
   if (!j?.queueReason && j?.status === 'queued' && j.statusNote) return j.statusNote;
   return '排队中：额度暂停';
 }
-const byText = (by) => (by === 'user' ? '你' : by === 'zk' || by === 'claude' || !by ? '主控' : whoLabel(by));
+// 跟你对话的那位在页面上怎么称呼：用职位名（用户可能改过名），读不到就写「项目经理」。now.js、member.js、history.js、roles.js 也用
+const pmName = () => mainRole()?.name || '项目经理';
+const byText = (by) => (by === 'user' ? '你' : by === 'zk' || by === 'claude' || !by ? pmName() : whoLabel(by));
 // 回复待处理时发问的对话怎样（answered 事件的 delivery，lib/secretary.mjs 的 DELIVERY）
-const ANSWER_DELIVERY = {
-  working: '主控这一轮做完就收到',
-  idle: '主控下次说话时收到',
+const answerDelivery = (how) => ({
+  working: `${pmName()}做完这一轮就收到`,
+  idle: `${pmName()}下次说话时收到`,
   quiet: '发问的对话很久没动静了，还开着的话下次说话时收到',
   offline: '发问的对话已经关了，没送到',
-};
+})[how];
 
 // 句子里已经写了任务号（比如派活单开头就是「t82：…」）：句尾不再重复写「（t82）」
 const hasTaskId = (text, id) => !!id && new RegExp(`(^|[^A-Za-z0-9])${id}(?![0-9])`).test(String(text || ''));
@@ -185,7 +188,7 @@ function eventLineRaw(e, mainRecent) {
       // 回复了的（页面上回的 by: 'user'，总秘书代回的 by: 'chief-secretary'）：写上回复和当时能不能送到
       if (e.answer) {
         const who = e.by === 'chief-secretary' ? roleById('chief-secretary') || { name: '总秘书' } : 'user';
-        const sent = ANSWER_DELIVERY[e.delivery];
+        const sent = answerDelivery(e.delivery);
         return { who, text: `回复了「${firstLine(e.title || '', 40)}」：${firstLine(e.answer, 60)}${sent ? `（${sent}）` : ''}`, cls: e.delivery === 'offline' ? 'bad' : 'good' };
       }
       return { who: 'user', text: `处理了：${firstLine(e.title || '', 60)}`, cls: 'good' };
@@ -242,7 +245,7 @@ function feedItems(events, n, include, describe = eventLine) {
   return out;
 }
 const whoAv = (who, cls = '') => (who === 'user' ? avatar('user', cls) : avatar(who, cls));
-const whoName = (who) => (who === 'user' ? '你' : who?.main ? '主控' : who?.name || '');
+const whoName = (who) => (who === 'user' ? '你' : who?.name || (who?.main ? '项目经理' : ''));
 const hhmm = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 function feedList(items, { empty = '暂无动态' } = {}) {
@@ -267,7 +270,7 @@ function taskJobs(t) {
   const ids = new Set(t.jobs || []);
   return S.jobs.filter((j) => j.project === T.project && (j.taskId === t.id || ids.has(j.id))).sort((a, b) => String(a.started).localeCompare(String(b.started)));
 }
-// 主控兼任的 Claude Code 职位（工作方式是「主控处理」）；后台顾问（比如大贤者）是派出去跑的，不算
+// 主控兼任的 Claude Code 职位（工作方式是「项目经理兼任」）；后台顾问（比如大贤者）是派出去跑的，不算
 const isClaudeWho = (who) => who !== 'user' && roleForWho(who)?.mode === 'self';
 // 小时工、秘书、总秘书也跑在 Claude Code 上，但不是主控本人：他们手上的活单独算
 const HELPER_ROLES = new Set(['temp', 'secretary', 'chief-secretary']);
@@ -363,7 +366,7 @@ function snowIcon(cls = 'snow') {
 }
 // 卡片、面板上的冻结标记：图标加文字，不只靠颜色
 function freezeTag(t) {
-  if (isFrozen(t)) return h('span', { class: 'fz', title: '主控不会开始，点开卡片可解冻' }, snowIcon(), '已冻结');
+  if (isFrozen(t)) return h('span', { class: 'fz', title: '项目经理先不会开始，点开卡片可解冻' }, snowIcon(), '已冻结');
   const w = thawWait(t);
   return w ? h('span', { class: 'fz wait', title: thawText(w) }, snowIcon(), thawText(w)) : null;
 }
@@ -410,7 +413,6 @@ function refreshTails(scope) {
 // ---------- 一件任务的进程 ----------
 function processSteps(t) {
   const steps = [];
-  const main = mainRole();
   for (const j of taskJobs(t)) {
     const name = jobWorkerName(j);
     const start = new Date(j.started).getTime();
@@ -444,7 +446,7 @@ function processSteps(t) {
     });
     if (j.outcome) {
       const ev = MON.events.find((e) => (e.event === 'adopt' || e.event === 'discard') && e.job === j.id);
-      steps.push({ t: ev ? evTime(ev) : null, cls: j.outcome === 'adopted' ? 'done' : '', what: j.outcome === 'adopted' ? `${main?.name || '主控'}采纳了改动` : `${main?.name || '主控'}放弃了这份改动` });
+      steps.push({ t: ev ? evTime(ev) : null, cls: j.outcome === 'adopted' ? 'done' : '', what: j.outcome === 'adopted' ? `${pmName()}采纳了改动` : `${pmName()}放弃了这份改动` });
     }
   }
   // 任务图上的状态变化（谁标的）、冻结和解冻
@@ -465,7 +467,7 @@ function processSteps(t) {
   if (t.status !== 'done') {
     const wait = (t.after || []).filter((d) => T.tasks.find((x) => x.id === d)?.status !== 'done');
     if (t.status === 'review') steps.push({ cls: 'next', what: '待验收' });
-    else if (t.status === 'todo' && isFrozen(t)) steps.push({ cls: 'next frozen', what: '已冻结：主控不会开始，只有你能在任务图里解冻' });
+    else if (t.status === 'todo' && isFrozen(t)) steps.push({ cls: 'next frozen', what: '已冻结：项目经理先不会开始，只有你能在任务图里解冻' });
     else if (t.status === 'todo' && thawWait(t)) steps.push({ cls: 'next frozen', what: thawText(thawWait(t)) });
     else if (t.status === 'todo') steps.push({ cls: 'next', what: wait.length ? `等 ${wait.join('、')} 做完` : '可以开始了' });
     else if (t.status === 'doing' && isClaudeWho(t.who)) {
