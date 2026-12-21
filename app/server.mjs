@@ -30,6 +30,7 @@ import { ensureHealthSince, resolveFixedHealthInbox, runHealthCheck, setupHealth
 import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErrorStale, setupCheckDue, updateTips } from '../lib/setup.mjs';
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
+import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(APP, 'public');
@@ -808,6 +809,28 @@ async function handleApi(req, res, url) {
       return send(res, 200, { ok: true });
     }
     if (parts[2] === 'trash' && body.id) return send(res, 200, C.trashSkill(String(body.id)));
+  }
+  // 原生技能列表与打开文件夹：只查缓存并在后台刷新 Codex，不拖慢 /api/state；open 只认扫描结果里有的键
+  if (parts[1] === 'skills' && parts[2] === 'native') {
+    if (method === 'GET' && parts.length === 3) {
+      const projectName = url.searchParams.get('project') || '';
+      let project = null;
+      if (projectName) {
+        project = findProject(projectName);
+        if (!project) return send(res, 404, { error: '没有这个项目' });
+      }
+      const refresh = url.searchParams.get('refresh') === '1';
+      return send(res, 200, nativeSkills({ project, refresh }));
+    }
+    if (method === 'POST' && parts[3] === 'open' && parts.length === 4) {
+      const key = typeof body?.key === 'string' ? body.key.trim() : '';
+      if (isNameOnlySkill(key)) return send(res, 400, { error: '这个技能没有本地文件夹可打开' });
+      const dir = nativeSkillDir(key);
+      if (!dir) return send(res, 400, { error: '只认这次扫描结果里的技能，不能打开其他路径' });
+      if (!fs.existsSync(dir)) return send(res, 404, { error: '这个技能的文件夹已经不在了' });
+      openPath(dir, undefined, undefined, { reveal: true });
+      return send(res, 200, { ok: true });
+    }
   }
 
   // 归档里的项目：恢复、彻底删除（移到废纸篓）。只认归档列表里名字完全一样的文件夹
