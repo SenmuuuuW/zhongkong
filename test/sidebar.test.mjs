@@ -1,5 +1,5 @@
 // 侧边栏数据、接口与通知直达链接：额度颜色分级、消耗速度、待处理时间与链接、接替显示小时工、pageLink 带 flash=1；
-// 额度小字的说法（burn-rate.js）、后台重启后自动重新载入（reload-guard.js），以及在 vm 里跑真的侧边栏页面：403 重载、草稿放回、连不上时的旧数据
+// 额度小字的说法（burn-rate.js）、额度数是什么时候查的和新旧（quota-age.js）、后台重启后自动重新载入（reload-guard.js），以及在 vm 里跑真的侧边栏页面：403 重载、草稿放回、连不上时的旧数据
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -195,6 +195,7 @@ test('待处理带等待时间文案和直达链接；接替的外派任务显�
       ['gemini', 90, 'red', null], // Antigravity 只有当前 1 条点，记录不够不显示
     ],
   );
+  assert.deepEqual(data.quotas.map((q) => q.auto), [true, false, true]);
 
   // 在干活的：只含 3 个运行中外派任务 + 1 个工作中的主控对话，不含已完成与空闲的
   assert.equal(data.working.length, 4);
@@ -287,6 +288,28 @@ test('sidebar.enabled 默认 true，可在 config.json 关闭；GET /api/sidebar
   assert.equal(C.loadConfig().sidebar.enabled, false);
   const disabled = await request('/api/sidebar');
   assert.equal(disabled.body.enabled, false);
+});
+
+test('侧边栏 quotas 每家带 auto：Claude Code、Antigravity 为 true，Codex 跟随 usage.codex.auto', async (t) => {
+  const f = await fixture(t);
+  const { buildSidebar } = await import(pathToFileURL(path.join(f.home, 'lib/sidebar.mjs')));
+  const data = buildSidebar({
+    now: NOW,
+    usage: {
+      claude: null,
+      codex: { updated: NOW, short: { used: 30, resetsAt: NOW + HOUR }, shortLabel: '5 小时', auto: true },
+      gemini: null,
+    },
+    jobs: [],
+    inbox: [],
+    projects: [],
+    sessions: [],
+  });
+  assert.deepEqual(data.quotas.map((q) => [q.engine, q.auto]), [
+    ['claude', true],
+    ['codex', true],
+    ['gemini', true],
+  ]);
 });
 
 test('侧边栏样式、闪烁样式和 Electron 配置符合无障碍与安全规范', () => {
@@ -644,6 +667,48 @@ test('额度小字：照这速度在重置前会用完写「照这速度约 N �
   assert.equal(text({ used: null, burnRate: 40, resetsAt: NOW + HOUR }), '');
 });
 
+// 额度新旧的几条测试固定在这一刻（本机时区），几点几分好核对
+const QUOTA_AT = new Date(2026, 11, 21, 15, 30).getTime();
+
+test('额度是什么时候查的：30 分钟内是新的，满 30 分钟是旧数据，满 2 小时是已过期；昨天、更早、没有时间、时间在未来都有说法', async () => {
+  await import('../app/public/quota-age.js');
+  const { quotaAge, refreshHow } = globalThis.zkQuotaAge;
+  const at = (ms, now = QUOTA_AT) => {
+    const { state, tag, text } = quotaAge({ updated: now - ms, has: true }, now);
+    return [state, tag, text];
+  };
+
+  assert.deepEqual(at(0), ['fresh', '', '刚刚查的']);
+  assert.deepEqual(at(MIN - 1), ['fresh', '', '刚刚查的']);
+  assert.deepEqual(at(MIN), ['fresh', '', '1 分钟前查的']);
+  assert.deepEqual(at(8 * MIN + 30_000), ['fresh', '', '8 分钟前查的']);
+  // 30 分钟的边界
+  assert.deepEqual(at(30 * MIN - 1), ['fresh', '', '29 分钟前查的']);
+  assert.deepEqual(at(30 * MIN), ['old', '旧数据', '15:00 查的']);
+  // 2 小时的边界
+  assert.deepEqual(at(2 * HOUR - 1), ['old', '旧数据', '13:30 查的']);
+  assert.deepEqual(at(2 * HOUR), ['expired', '已过期', '13:30 查的']);
+  // 昨天的写「昨天」，更早写日期；刚过半夜时，40 分钟前也是昨天
+  assert.deepEqual(at(24 * HOUR), ['expired', '已过期', '昨天 15:30 查的']);
+  assert.deepEqual(at(48 * HOUR), ['expired', '已过期', '12月19日 15:30 查的']);
+  assert.deepEqual(at(40 * MIN, new Date(2026, 11, 21, 0, 10).getTime()), ['old', '旧数据', '昨天 23:30 查的']);
+  // 电脑时钟调过、查询时间比现在还晚：按刚查的算
+  assert.deepEqual(at(-5 * MIN), ['fresh', '', '刚刚查的']);
+  // 没查到过；有数但没记时间的不当成新的
+  assert.deepEqual(quotaAge({ updated: null, has: false }, QUOTA_AT), { state: 'none', tag: '', text: '还没有数据' });
+  assert.deepEqual(quotaAge({ updated: QUOTA_AT, has: false }, QUOTA_AT), { state: 'none', tag: '', text: '还没有数据' });
+  for (const updated of [null, undefined, 0, NaN, '']) {
+    assert.deepEqual(quotaAge({ updated, has: true }, QUOTA_AT), { state: 'old', tag: '旧数据', text: '不知道什么时候查的' }, String(updated));
+  }
+
+  // 多久更新一次：Codex 看 auto，没有这个字段按不能自动查算
+  assert.equal(refreshHow('claude'), '活跃时每 5 分钟自动更新');
+  assert.equal(refreshHow('gemini'), '每 10 分钟自动查一次');
+  assert.equal(refreshHow('codex', true), '每 10 分钟自动查一次');
+  assert.equal(refreshHow('codex', false), '用一次 Codex 才更新');
+  assert.equal(refreshHow('codex'), '用一次 Codex 才更新');
+});
+
 test('通行码过期自动重新载入：403 后 /healthz 活着才重载，30 秒内不重复，几处同时 403 只问一次，有没保存的字先不重载', async () => {
   await import('../app/public/reload-guard.js');
   const { createReloadGuard } = globalThis.zkReloadGuard;
@@ -967,7 +1032,7 @@ function sidebarPage({ storage, respond, clock = { now: NOW } }) {
     console,
   });
   vm.runInContext('globalThis.window = globalThis;', ctx);
-  for (const file of ['sidebar-state.js', 'reload-guard.js', 'burn-rate.js', 'sidebar.js']) {
+  for (const file of ['sidebar-state.js', 'reload-guard.js', 'burn-rate.js', 'quota-age.js', 'sidebar.js']) {
     vm.runInContext(fs.readFileSync(path.join(REPO, 'app/public', file), 'utf8'), ctx, { filename: file });
   }
   return Object.assign(page, { $: (id) => doc.getElementById(id), doc, refresh: () => page.intervals[0]() });
@@ -1123,6 +1188,90 @@ test('侧边栏用时与文案：1 分钟内写「刚开始」、按分钟/小�
   page.$('sbWaiting').querySelector('.sb-chip').fire('click');
   const toast = page.$('sbCard').querySelector('.sb-toast');
   assert.ok(await until(() => toast.textContent === '连不上中控后台，请确认中控正在运行后重试'));
+});
+
+test('侧边栏额度：写明「已用」和什么时候查的；旧数据、已过期的不写消耗速度，过期的圆点和细条是灰的；没查到过的写怎么才会有', async () => {
+  const html = fs.readFileSync(path.join(REPO, 'app/public/sidebar.html'), 'utf8');
+  assert.ok(html.indexOf('src="/quota-age.js"') > 0 && html.indexOf('src="/quota-age.js"') < html.indexOf('src="/sidebar.js"'));
+
+  const clock = { now: QUOTA_AT };
+  const quota = (engine, label, used, level, ageMin, more = {}) => ({
+    engine, label, used, level, burnRate: 120, shortLabel: '5 小时', resetsAt: QUOTA_AT + 2 * HOUR, longUsed: 20, longLabel: '7 天', reset: false,
+    updated: QUOTA_AT - ageMin * MIN, error: null, off: false, ...more,
+  });
+  const empty = { used: null, level: 'gray', burnRate: null, resetsAt: null, longUsed: null, updated: null };
+  let quotas = [
+    quota('claude', 'Claude Code', 40, 'green', 8),
+    quota('codex', 'Codex', 75, 'yellow', 45),
+    quota('gemini', 'Antigravity', 100, 'red', 180, { error: '读额度超时，稍后自动重试' }),
+  ];
+  const page = sidebarPage({ storage: memoryStorage(), clock, respond: () => reply(200, { ...SIDE_DATA, quotas }) });
+  assert.ok(await until(() => page.$('sbQuotas').children.length === 3));
+  const row = (i) => page.$('sbQuotas').children[i];
+  const text = (i, cls) => row(i).querySelector(`.${cls}`)?.textContent ?? null;
+  const dot = (i) => page.$('sbDots').children[i];
+
+  // 新的：照现在的颜色，左边查询时间、右边消耗速度
+  assert.deepEqual(['sb-q-pct', 'sb-q-tag', 'sb-q-time', 'sb-q-rate'].map((c) => text(0, c)), ['已用 40%', null, '8 分钟前查的', '照这速度约 30 分钟用完']);
+  assert.ok(row(0).querySelector('.sb-q-pct').classList.contains('green'));
+  assert.ok(dot(0).classList.contains('green'));
+  assert.equal(dot(0).getAttribute('title'), 'Claude Code：已用 40%（充足），8 分钟前查的');
+
+  // 旧数据：颜色还在、减淡一档（.q-old），不写消耗速度
+  assert.deepEqual(['sb-q-pct', 'sb-q-tag', 'sb-q-time', 'sb-q-rate'].map((c) => text(1, c)), ['已用 75%', '旧数据', '14:45 查的', null]);
+  assert.ok(row(1).classList.contains('q-old'));
+  assert.ok(row(1).querySelector('.sb-q-pct').classList.contains('yellow'));
+  assert.doesNotMatch(row(1).getAttribute('title'), /每小时约用掉/);
+
+  // 已过期：数字、细条、圆点都是灰的；读取失败可以同时出现，悬停看原因
+  assert.deepEqual(['sb-q-pct', 'sb-q-tag', 'sb-q-time', 'sb-q-rate', 'sb-q-err'].map((c) => text(2, c)), ['已用 100%', '已过期', '12:30 查的', null, '读取失败']);
+  assert.ok(row(2).querySelector('.sb-q-pct').classList.contains('gray'));
+  assert.equal(row(2).querySelector('.sb-q-bar').children[0].className, 'gray');
+  assert.equal(row(2).querySelector('.sb-q-err').getAttribute('title'), '读额度超时，稍后自动重试');
+  assert.ok(dot(2).classList.contains('gray') && !dot(2).classList.contains('red'));
+  assert.equal(dot(2).getAttribute('title'), 'Antigravity：已用 100%，已过期，12:30 查的');
+
+  // 没查到过：不写百分比，写怎么才会有；Codex 看 auto，没有这个字段按不能自动查算
+  quotas = [quota('claude', 'Claude Code', 0, 'green', 0, empty), quota('codex', 'Codex', 0, 'green', 0, { ...empty, auto: true }), quota('codex', 'Codex', 0, 'green', 0, empty)];
+  await page.refresh();
+  assert.deepEqual([0, 1, 2].map((i) => text(i, 'sb-q-pct')), ['还没有数据', '还没有数据', '还没有数据']);
+  assert.deepEqual([0, 1, 2].map((i) => text(i, 'sb-q-time')), ['活跃时每 5 分钟自动更新', '每 10 分钟自动查一次', '用一次 Codex 才更新']);
+  assert.ok(dot(0).classList.contains('gray'));
+
+  // 账号只有 7 天窗口：写 7 天的，写明是哪个窗口，颜色和细条也按它
+  quotas = [quota('codex', 'Codex', null, 'gray', 1, { longUsed: 82, longLevel: 'yellow', resetsAt: null, burnRate: null })];
+  await page.refresh();
+  assert.equal(text(0, 'sb-q-pct'), '7 天已用 82%');
+  assert.ok(row(0).querySelector('.sb-q-pct').classList.contains('yellow') && dot(0).classList.contains('yellow'));
+  assert.equal(row(0).querySelector('.sb-q-bar').children[0].style['--v'], '0.82');
+  assert.equal(dot(0).getAttribute('title'), 'Codex：7 天已用 82%（偏高），1 分钟前查的');
+});
+
+test('侧边栏额度：显示的内容没变就不重画，后台重查过也一样；「8 分钟前」走到「9 分钟前」、从新变旧时重画', async () => {
+  const clock = { now: QUOTA_AT };
+  const codex = { engine: 'codex', label: 'Codex', used: 40, level: 'green', burnRate: null, shortLabel: '5 小时', resetsAt: QUOTA_AT + 4 * HOUR, longUsed: 20, reset: false, updated: QUOTA_AT - 8 * MIN, off: false };
+  const page = sidebarPage({ storage: memoryStorage(), clock, respond: () => reply(200, { ...SIDE_DATA, quotas: [{ ...codex }] }) });
+  assert.ok(await until(() => page.$('sbQuotas').children.length === 1));
+  const row = () => page.$('sbQuotas').children[0];
+  const time = () => row().querySelector('.sb-q-time').textContent;
+
+  const first = row();
+  clock.now += 15_000;
+  await page.refresh();
+  codex.updated += 5_000;
+  await page.refresh();
+  assert.equal(time(), '8 分钟前查的');
+  assert.strictEqual(row(), first, '看得到的没变：不换节点');
+
+  clock.now = QUOTA_AT + MIN + 10_000;
+  await page.refresh();
+  assert.equal(time(), '9 分钟前查的');
+  assert.notStrictEqual(row(), first);
+
+  clock.now = QUOTA_AT + 30 * MIN;
+  await page.refresh();
+  assert.equal(row().querySelector('.sb-q-tag').textContent, '旧数据');
+  assert.equal(time(), '15:22 查的');
 });
 
 // ---------- 在 vm 里跑真的主页面 app.js（同 worker-names.test.mjs）：只测重新载入前后用到的那几个函数 ----------

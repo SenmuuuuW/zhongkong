@@ -16,7 +16,7 @@ import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../li
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
 import { span } from '../lib/voices.mjs';
 import { ensureFreshModels, modelCatalog, modelLabels } from '../lib/models.mjs';
-import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshGeminiUsage } from '../lib/usage.mjs';
+import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
@@ -603,7 +603,8 @@ async function handleApi(req, res, url) {
         case 'skills': return send(res, 200, history.skillsPage(query));
         case 'contexts': return send(res, 200, history.historyContexts());
         case 'health': {
-          const report = history.healthChecks({ Claude: claudeUsage()?.updated, Codex: codexUsage()?.updated });
+          const codex = codexUsage();
+          const report = history.healthChecks({ Claude: claudeUsage()?.updated, Codex: codex?.updated }, Date.now(), { auto: { Codex: codex?.auto && !C.enginesOff().codex } });
           const setup = setupHealth();
           // 异常项已由 /api/state 的 health 列出，清单只补充正常项和提示。
           if (setup.ok) report.checks.unshift(setup);
@@ -1144,6 +1145,30 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       refreshClaudeUsage({ cfg: curCfg }).then(() => pauseTick()).catch((e) => console.error(`读 ${C.ENGINE_NAME.claude} 额度失败`, e.message));
     } catch (e) { console.error(`读 ${C.ENGINE_NAME.claude} 额度失败`, e.message); }
   }
+  // Codex 的额度：codex app-server 的 account/rateLimits/read（只读、不发模型请求），写进 state/usage-codex.json。
+  // 启动时读一次；之后满 10 分钟读一次；有 Codex 外派任务结束后的下一次定时里再读一次。
+  // Codex 被停用时不读；老版本或用 API key 查不了（unsupported）时改成 6 小时查一次。同一时间只跑一个（refreshCodexUsage 自己管）
+  let codexAt = 0;
+  let codexUnsupported = false;
+  let codexRunningJobs = new Set();
+  function codexTick(force = false) {
+    let ended = false;
+    try {
+      const running = new Set(C.listJobs(200).filter((j) => j.kind === 'codex' && j.status === 'running').map((j) => j.id));
+      ended = [...codexRunningJobs].some((id) => !running.has(id));
+      codexRunningJobs = running;
+    } catch {}
+    if (C.enginesOff().codex) return;
+    const interval = codexUnsupported ? 6 * 3600000 : 10 * 60000;
+    if (!force && (codexUnsupported ? Date.now() - codexAt < interval : (!ended && Date.now() - codexAt < interval))) return;
+    codexAt = Date.now();
+    refreshCodexUsage({ cfg: C.loadConfig() })
+      .then((r) => {
+        codexUnsupported = !!r?.unsupported;
+        pauseTick();
+      })
+      .catch((e) => console.error(`读 ${C.ENGINE_NAME.codex} 额度失败`, e.message));
+  }
   // Gemini 的额度：agy usage 要跑几秒，放在后台读，写进 state/usage-gemini.json。
   // 启动时读一次；之后满 10 分钟读一次；有 Gemini 外派任务结束后的下一次定时里再读一次。同一时间只跑一个（refreshGeminiUsage 自己管）
   let geminiAt = 0;
@@ -1262,6 +1287,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
   if (primary) setInterval(() => {
     financeTick();
     claudeTick();
+    codexTick();
     geminiTick();
     healthTick();
     ledgerTick();
@@ -1292,6 +1318,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       claudeTick(true);
       setImmediate(() => {
         checkSetupInBackground();
+        codexTick(true);
         geminiTick(true); // 和登录检查共用这次 agy usage
       });
       pauseTick();

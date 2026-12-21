@@ -522,6 +522,47 @@
       card('各项目占比', null, projects.length ? hbars(projects, (it) => it.name || '未归属项目') : h('p', { class: 'rp-none', text: '暂无项目用量记录' }), caption(r, 'by_project')),
     );
   }
+  // 花在哪些任务上：最贵的几件，点了到任务图看它；最后两行是其他任务、没归到任务的，各行加起来等于这一期总用量。
+  // 旧报表没有 byTask，不出这张卡。横条用 monitor.js 的 costParts，长短按最贵的那件比
+  function taskCard(r) {
+    if (!Array.isArray(r.byTask)) return null;
+    const tasks = r.byTask.filter((x) => x.total > 0);
+    const rest = [['其他任务', r.taskOther?.rest], ['没归到任务的', r.taskOther?.none]].filter(([, n]) => n > 0);
+    if (!tasks.length && !rest.length) return null;
+    const max = Math.max(...tasks.map((x) => x.total));
+    const head = (name, where, n) =>
+      h(
+        'span',
+        { class: 'rp-task-h' },
+        h('span', { class: 'rp-task-n', text: name, title: name }),
+        where ? h('span', { class: 'rp-task-p', text: where }) : null,
+        h('span', { class: 'rp-task-v' }, h('b', { text: fmt(n) }), h('small', { text: pctText((n / r.numbers.total) * 100) })),
+      );
+    return card(
+      '花在哪些任务上',
+      null,
+      h(
+        'ul',
+        { class: 'rp-tasks' },
+        tasks.map((it) => {
+          const style = { '--w': `${((it.total / max) * 100).toFixed(1)}%` };
+          // 已经删掉的任务没有地方可跳，只列出来
+          return h('li', {}, it.title
+            ? h('button', { class: 'rp-task', type: 'button', style, title: `到「${it.project}」的任务图看这个任务`, onclick: () => gotoTask(it) }, head(it.title, `${it.project} · ${it.task}`, it.total), costParts(it.parts, fmt))
+            : h('div', { class: 'rp-task', style }, head(`已删的任务 ${it.task}`, it.project, it.total), costParts(it.parts, fmt)));
+        }),
+        rest.map(([name, n]) => h('li', {}, h('div', { class: 'rp-task other' }, head(name, '', n)))),
+      ),
+    );
+  }
+  // openTaskIn 不切页面，先切到任务图。项目不在列表里时留在报表，由它提示
+  function gotoTask({ project, task }) {
+    if (S.projects.some((p) => p.name === project)) {
+      showPage('project');
+      showView('flow');
+    }
+    return openTaskIn(project, task);
+  }
   function quotaCard(r) {
     const shortLines = quotaWindowLines(r, 'short');
     const longLines = quotaWindowLines(r, 'long');
@@ -632,7 +673,7 @@
       // 中控关着那几天补出来的旧期次：只有数字和图
       r.status === 'numbers-only' ? h('div', { class: 'rp-note', text: '中控那几天没开着，这一期只补了数字和图表，没有文字解读。' }) : null,
       headCard(r),
-      hasNums ? [tiles(r), timeCard(r), shareCards(r), quotaCard(r)] : null,
+      hasNums ? [tiles(r), timeCard(r), shareCards(r), taskCard(r), quotaCard(r)] : null,
       tipsCard(r),
     ].flat();
   }
