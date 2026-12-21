@@ -1515,6 +1515,8 @@ test('高危命令：动态里一行写清命令、原因、是先问还是拦�
   assert.deepEqual(line({ command: 'rm -rf **build** `x`', reason: '删项目外的文件夹', decision: 'ask' }), ['老王', '要跑高危命令，先问你：rm -rf **build** `x`（删项目外的文件夹）', 'ask']);
   assert.deepEqual(line({ command: 'git push --force', reason: '强推', decision: 'deny' }), ['老王', '要跑高危命令，已拦下：git push --force（强推）', 'bad']);
   assert.equal(line({})[1], '要跑高危命令，先问你', '字段缺了也不报错');
+  run("globalThis.L = eventLine({ event: 'setup-install', t: Date.now(), tool: 'claude', ok: true, text: '装好了 Claude Code' })");
+  assert.deepEqual([run('L.who.name'), run('L.text'), run('L.cls')], ['中控', '装好了 Claude Code', 'good']);
   assert.equal(run("importantEvent({ event: 'guard' })"), true);
   assert.match(fs.readFileSync(path.join(PUBLIC, 'history.js'), 'utf8'), /\['ask,answered,permission,guard', '待处理与批准'\]/);
 });

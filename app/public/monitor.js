@@ -381,6 +381,8 @@ function eventLineRaw(e, mainRecent) {
       const denied = ['deny', 'denied', 'block', 'blocked'].includes(e.decision || e.action);
       return { who: main, text: `要跑高危命令，${denied ? '已拦下' : '先问你'}${cmd ? `：${cmd}` : ''}${why ? `（${why}）` : ''}`, cls: denied ? 'bad' : 'ask' };
     }
+    case 'setup-install':
+      return e.text ? { who: { name: '中控' }, text: e.text, cls: e.ok ? 'good' : 'bad' } : null;
     case 'project':
       if (e.action === 'register') return { who: { name: '中控' }, text: e.text || `已自动接入项目：${e.project || ''}`, cls: 'good' };
       return null;

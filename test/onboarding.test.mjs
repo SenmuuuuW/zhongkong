@@ -1,5 +1,5 @@
 // 新手引导：无 setup 降级、总览三步上手与 4 格演示、没装/没登录展示、例子带入新建弹窗、先不看与设置重看、
-// 项目页「去跟项目经理说」（成功与失败手动三步）、老用户静默、每页小提示一次一条且看过不再出。
+// 项目页「去跟项目经理说」（成功与失败手动三步）、老用户静默、每页小提示一次一条且看过不再出、点一下就装和登录。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,6 +26,7 @@ function createHarness({
   local = {},
   session = {},
   reducedMotion = false,
+  platform = '',
 } = {}) {
   const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   const ids = new Map();
@@ -183,13 +184,24 @@ function createHarness({
       }
     }
     replaceChildren(...kids) {
-      for (const k of this.children) if (k instanceof El) k.parentNode = null;
+      for (const k of this.children) {
+        if (!(k instanceof El)) continue;
+        k.dropFocus();
+        k.parentNode = null;
+      }
       this.children = [];
       this.append(...kids);
     }
     remove() {
-      if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      if (this.parentNode) {
+        this.dropFocus();
+        this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      }
       this.parentNode = null;
+    }
+    // 浏览器里节点一离开页面（搬家也算）就丢焦点
+    dropFocus() {
+      if (doc.activeElement && this.contains(doc.activeElement)) doc.activeElement = null;
     }
     all() {
       return this.children.flatMap((c) => (c instanceof El ? [c, ...c.all()] : []));
@@ -277,6 +289,7 @@ function createHarness({
   const body = new El('body');
   body._root = true;
   const docEl = new El('html');
+  if (platform) docEl.dataset.platform = platform;
   const allDocNodes = () => {
     const seen = new Set();
     const out = [];
@@ -332,6 +345,12 @@ function createHarness({
     nowMs = target;
   };
 
+  // 每秒走一次的那种（计时）：不自己跑，测试里用 tick() 走一秒
+  const intervals = [];
+  const tick = () => {
+    for (const x of intervals) if (x.ms === 1000) x.fn();
+  };
+
   const copied = [];
   const localStore = memoryStorage(local);
   const sessionStore = memoryStorage(session);
@@ -361,7 +380,7 @@ function createHarness({
     MutationObserver: class MutationObserver { observe() {} },
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
-    setInterval: () => 0,
+    setInterval: (fn, ms) => intervals.push({ fn, ms }),
     clearInterval() {},
     requestAnimationFrame: (fn) => (fn(), 0),
     cancelAnimationFrame() {},
@@ -385,6 +404,7 @@ function createHarness({
     sessionStore,
     copied,
     advanceTimers,
+    tick,
     $: ensureId,
     textOf,
     run: (code) => vm.runInContext(code, ctx),
@@ -1394,4 +1414,383 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   const old = await open(sampleCfg);
   assert.doesNotMatch(old.textOf(old.$('settingsPrefs')), /没验过不许合并|高危命令/);
   assert.equal(old.run('views.settings.dirty()'), false);
+});
+
+// ---------- 点一下就装、点一下就登录 ----------
+const lacking = (command, state = 'missing') => ({ state, version: '', checkedAt: 5, fix: { text: '还没装，在命令行里装', command, url: '' } });
+const READY = { state: 'ready', version: '1.0', checkedAt: 5, fix: null };
+// 什么都没装、Git 有的新电脑；带 install 字段就是后台会替用户装
+const bare = (over = {}) => ({
+  engines: { claude: lacking('claude 的安装命令'), codex: lacking('codex 的安装命令'), gemini: lacking('antigravity 的安装命令') },
+  git: READY,
+  steps: { claude: false, project: false, talk: false },
+  done: false,
+  dismissed: false,
+  tips: [],
+  install: null,
+  login: null,
+  ...over,
+});
+const secondsAgo = (n) => new Date(Date.now() - n * 1000).toISOString();
+const installOf = (tool, status, more = {}) => ({ tool, status, startedAt: secondsAgo(32), endedAt: status === 'running' ? null : secondsAgo(0), line: '', why: '', manual: null, ...more });
+
+// 用户看得到的字：收起的、只给读屏用的不算
+const seen = (el) => {
+  const walk = (x) => {
+    if (typeof x === 'string') return x;
+    if (x.nodeType === 3) return x.textContent;
+    return x.hidden || x.className.includes('ob-sr-only') ? '' : [x.textContent, ...x.children.map(walk)].join(' ');
+  };
+  return walk(el).replace(/\s+/g, ' ').trim();
+};
+const btn = (root, text) =>
+  root.querySelectorAll('button').find((b) => {
+    for (let x = b; x; x = x.parentNode) if (x.hidden) return false;
+    return seen(b) === text;
+  });
+
+// reply(地址, 内容)：POST 的回应，{ error, status } 是没成
+async function setupHarness(setup, { reply = () => ({ ok: true }), ...opts } = {}) {
+  const posts = [];
+  const fetchImpl = async (url, o = {}) => {
+    const u = String(url);
+    let data = u === '/api/config' ? { config: sampleCfg, defaults: sampleCfg } : { now: Date.now(), tasks: { blocked: [], doing: [], done: [] }, events: [], context: [], checks: [], items: [] };
+    if (o.method === 'POST') {
+      const body = o.body ? JSON.parse(o.body) : null;
+      posts.push({ url: u, body });
+      data = await reply(u, body);
+    }
+    return { ok: !data.error, status: data.error ? data.status || 400 : 200, json: async () => data };
+  };
+  const h = createHarness({ ...opts, fetchImpl });
+  // 和每 2 秒的刷新一样：换上新的状态，引导先跟上，再画总览
+  const put = (next) => h.run(`S.setup = ${JSON.stringify(next)}; window.onboarding.sync(); views.overview.update();`);
+  h.run(`refresh = async () => true; S.roles = [${JSON.stringify(PM)}]; S.projects = []; page = 'overview';`);
+  put(setup);
+  await flush();
+  return { ...h, posts, put, step1: () => h.$('ovBody').querySelector('[data-ob-step="claude"]'), step2: () => h.$('ovBody').querySelector('[data-ob-step="project"]') };
+}
+
+test('点一下就装：从没装到可以用全程只点按钮；连点只发一次，每个状态都写明在干什么、接着点哪里', async () => {
+  let now = bare();
+  const reply = (u, body) => {
+    if (u === '/api/setup/install') now = { ...now, install: installOf(body.tool, 'running', { line: 'Downloading 1/3' }) };
+    if (u === '/api/setup/login') now = { ...now, login: { tool: body.tool, startedAt: secondsAgo(0) } };
+    return now;
+  };
+  const { posts, put, step1, step2, run, tick, $ } = await setupHarness(now, { reply });
+  const sent = (url) => posts.filter((p) => p.url === url);
+  const plain = () => assert.doesNotMatch(seen(step1()), /命令行|CLI|PATH|进程|Gemini|复制命令/, '不用碰命令，也没有看不懂的词');
+
+  // 没装：连点两下，再点一下换上来的那个，只发一次
+  const install = btn(step1(), '安装 Claude Code');
+  assert.ok(install.classList.contains('primary'));
+  assert.match(seen(step1()), /用官方安装命令，一两分钟/);
+  plain();
+  install.fire('click');
+  install.fire('click');
+  const starting = step1().querySelector('[data-ob-act="install"]');
+  assert.equal(starting.disabled, true);
+  assert.equal(seen(starting), '正在开始…');
+  starting.fire('click');
+  await flush();
+  assert.deepEqual(sent('/api/setup/install'), [{ url: '/api/setup/install', body: { tool: 'claude' } }]);
+
+  // 正在装：秒数、最后一行输出、停止；没有百分比
+  const box = step1().querySelector('.ob-run');
+  assert.match(seen(box), /^正在装 Claude Code · 已经 3\d 秒 停止 Downloading 1\/3$/);
+  assert.doesNotMatch(seen(step1()), /%/);
+  plain();
+  // 输出换了、秒数走了，都只改字，这一块还是原来的节点；读屏只读「正在装」，不读秒数
+  now = { ...now, install: { ...now.install, line: 'Downloading 3/3' } };
+  put(now);
+  run("dur = () => '47 秒'");
+  tick();
+  assert.ok(step1().querySelector('.ob-run') === box, '不整块重画');
+  assert.match(seen(box), /^正在装 Claude Code · 已经 47 秒 停止 Downloading 3\/3$/);
+  assert.equal(box.querySelector('.ob-run-time').closest('[aria-live]'), null);
+  assert.equal(step1().querySelector('[data-ob-setup="claude"]').querySelector('.ob-sr-only').textContent, '正在装 Claude Code');
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'onboarding.css'), 'utf8'), /\.ob-run-line \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/, '输出太长时省略，只占一行');
+
+  // 装好了、还没查过：旧的「没装」不当真，不又冒出安装按钮
+  now = { ...now, install: installOf('claude', 'done') };
+  put(now);
+  assert.match(seen(step1()), /装好了，正在确认能不能用…/);
+  assert.equal(btn(step1(), '安装 Claude Code'), undefined);
+
+  // 没登录：点登录，连点只发一次，然后等着自己打勾
+  now = { ...now, engines: { ...now.engines, claude: { ...lacking('claude 的登录命令', 'signed-out'), checkedAt: Date.now() } } };
+  put(now);
+  assert.match(seen(step1()), /会打开终端和浏览器，照着登录就行/);
+  plain();
+  const login = btn(step1(), '登录');
+  assert.ok(login.classList.contains('primary'));
+  login.fire('click');
+  login.fire('click');
+  await flush();
+  assert.deepEqual(sent('/api/setup/login'), [{ url: '/api/setup/login', body: { tool: 'claude' } }]);
+  assert.match(seen(step1()), /登录好了这里会自己打勾/);
+  assert.ok(btn(step1(), '重新打开'));
+  assert.ok(btn(step1(), '重新检查'));
+  plain();
+
+  // 后台隔一会儿查一次，各家都会变成「正在检查」：页面不跟着闪
+  const waiting = step1().querySelector('.ob-setup-wait');
+  put({ ...now, engines: Object.fromEntries(Object.keys(now.engines).map((e) => [e, { state: 'checking', version: '', checkedAt: 5, fix: { text: '正在检查', command: 'zk setup --check' } }])) });
+  assert.ok(step1().querySelector('.ob-setup-wait') === waiting, '检查途中不重画');
+  assert.match(seen(step1()), /以后再装：Codex、Antigravity/);
+
+  // 能用了：自己打勾，收成一行，进第二步
+  now = { ...now, engines: { ...now.engines, claude: { ...READY, checkedAt: Date.now() } }, steps: { claude: true, project: false, talk: false }, install: null, login: null };
+  put(now);
+  assert.ok(step1().classList.contains('is-done'));
+  assert.equal(seen(step1()), '连上 Claude Code 已连上');
+  assert.ok(step2().classList.contains('is-active'));
+  assert.equal(run('window.onboarding._state.announceEl.textContent'), 'Claude Code 可以用了');
+  assert.equal($('toasts').children.length, 0, '全程没有报错');
+});
+
+test('没装上：写明原因、能再试；「自己动手装」默认收起，展开、焦点、选中的字刷新后都还在；后台来的字只当文字', async () => {
+  const html = '<img src=x onerror=alert(1)>';
+  const failed = bare({
+    install: installOf('claude', 'failed', { why: `网断了 ${html}`, line: html, manual: { text: `也可以自己装 ${html}`, command: `curl ${html} | bash`, url: 'javascript:alert(1)' } }),
+  });
+  const reply = (_u, body) => ({ ...failed, install: installOf(body.tool, 'running', { line: html }) });
+  const { posts, put, step1, run, doc, copied, $ } = await setupHarness(failed, { reply });
+
+  assert.ok(seen(step1()).includes(`网断了 ${html}`));
+  assert.ok(btn(step1(), '再试一次'));
+  const fold = btn(step1(), '自己动手装');
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  assert.doesNotMatch(seen(step1()), /curl/, '命令默认收着');
+  fold.fire('click');
+  assert.equal(fold.getAttribute('aria-expanded'), 'true');
+  assert.ok(seen(step1()).includes(`也可以自己装 ${html}`));
+  assert.ok(seen(step1()).includes(`curl ${html} | bash`));
+  assert.match(seen(step1()), /搜「终端」打开/);
+  assert.equal(step1().querySelector('img'), null);
+  assert.equal(step1().querySelector('a'), null, '不是网址的不做成链接');
+
+  const copy = btn(step1(), '复制命令');
+  copy.focus();
+  copy.fire('click');
+  await flush();
+  assert.deepEqual(copied, [`curl ${html} | bash`]);
+
+  // 数据刷新、整张卡片重画：展开着的、焦点、选中的字都还在
+  const code = step1().querySelector('.ob-cmd-code');
+  let back = null;
+  doc.getSelection = () => ({ rangeCount: 1, isCollapsed: false, anchorNode: code, anchorOffset: 2, focusNode: code, focusOffset: 9, setBaseAndExtent: (...a) => (back = a) });
+  put(failed);
+  const card = $('ovBody').querySelector('.ob-card');
+  run('views.overview.rerender()');
+  assert.ok($('ovBody').querySelector('.ob-card') !== card, '这次确实整块重画了');
+  assert.ok(doc.activeElement === copy, '焦点还在「复制命令」上');
+  assert.ok(back?.[0] === code && back[2] === code, '选中的还是那段命令');
+  assert.deepEqual([back[1], back[3]], [2, 9]);
+  assert.equal(btn(step1(), '自己动手装').getAttribute('aria-expanded'), 'true');
+  assert.match(seen(step1()), /curl/);
+
+  btn(step1(), '再试一次').fire('click');
+  await flush();
+  assert.deepEqual(posts, [{ url: '/api/setup/install', body: { tool: 'claude' } }]);
+  assert.equal(step1().querySelector('.ob-run-line').textContent, html);
+  assert.equal(step1().querySelector('img'), null);
+  assert.equal(btn(step1(), '自己动手装'), undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, 'onboarding.js'), 'utf8'), /\.innerHTML|insertAdjacentHTML/);
+});
+
+test('停止、请求没成：原因写在按钮下面，不弹提示，按钮和焦点都回来，还能再点', async () => {
+  const running = bare({ install: installOf('claude', 'running') });
+  let answer = { ...running, install: installOf('claude', 'stopped') };
+  const { posts, put, step1, doc, $ } = await setupHarness(running, { reply: () => answer });
+  assert.equal(step1().querySelector('.ob-run-line').hidden, true, '还没有输出时不留空行');
+  btn(step1(), '停止').fire('click');
+  await flush();
+  assert.deepEqual(posts, [{ url: '/api/setup/install/stop', body: {} }]);
+  assert.match(seen(step1()), /已经停下，随时可以再装/);
+
+  answer = { error: '正在装 Codex，装好再装这个', status: 409 };
+  const again = btn(step1(), '安装 Claude Code');
+  again.focus();
+  again.fire('click');
+  assert.ok(step1().contains(doc.activeElement), '按钮暂时不能点时，焦点不丢到页面顶上');
+  await flush();
+  const err = step1().querySelector('.ob-setup-err');
+  assert.equal(err.textContent, '正在装 Codex，装好再装这个');
+  assert.equal(err.getAttribute('role'), 'alert');
+  const retry = btn(step1(), '安装 Claude Code');
+  assert.equal(retry.disabled, false);
+  assert.ok(doc.activeElement === retry);
+  // 按钮点不成时，自己动手的办法还在
+  btn(step1(), '自己动手装').fire('click');
+  assert.match(seen(step1()), /claude 的安装命令/);
+
+  answer = running;
+  retry.fire('click');
+  await flush();
+  assert.ok(step1().querySelector('.ob-run'));
+  assert.equal(step1().querySelector('.ob-setup-err'), null);
+
+  put(bare());
+  answer = { error: '没查成，请稍后再试' };
+  btn(step1(), '重新检查').fire('click');
+  await flush();
+  assert.equal(step1().querySelector('.ob-setup-err').textContent, '没查成，请稍后再试');
+  assert.equal(btn(step1(), '重新检查').disabled, false);
+  assert.equal($('toasts').children.length, 0);
+});
+
+test('缺 Git：第一步多一行，不缺就不出现；别的正在装时不能点并写明原因；装好打勾后收走', async () => {
+  assert.doesNotMatch(seen((await setupHarness(bare())).step1()), /Git/);
+
+  let now = bare({ git: lacking('git 的安装命令') });
+  const reply = (_u, body) => (now = { ...now, install: installOf(body.tool, 'done') });
+  const { posts, put, step1, step2, advanceTimers } = await setupHarness(now, { reply });
+  const git = () => step1().querySelector('[data-ob-setup="git"]');
+  assert.match(seen(git()), /^还差 Git 安装 Git 用来存每次改动/);
+
+  // 同一时间只能装一个
+  put({ ...now, install: installOf('claude', 'running') });
+  const off = btn(git(), '安装 Git');
+  assert.equal(off.disabled, true);
+  assert.equal(off.getAttribute('title'), '正在装 Claude Code，装好再装这个');
+  assert.match(seen(git()), /正在装 Claude Code，装好再装这个/);
+  assert.equal(step1().querySelector('[data-ob-setup="codex"]').querySelector('[data-ob-act="install"]').disabled, true);
+  off.fire('click');
+  await flush();
+  assert.deepEqual(posts, []);
+
+  // Mac：命令只是弹出系统窗口，接着去窗口里点
+  put(now);
+  btn(git(), '安装 Git').fire('click');
+  await flush();
+  assert.deepEqual(posts, [{ url: '/api/setup/install', body: { tool: 'git' } }]);
+  assert.match(seen(git()), /在弹出的系统窗口里点「安装」，装好这里会自己打勾/);
+  assert.ok(btn(git(), '重新打开'));
+
+  // Claude Code 先连上了：照样进第二步，Git 那一行还在
+  now = { ...now, engines: { ...now.engines, claude: READY }, steps: { claude: true, project: false, talk: false } };
+  put(now);
+  assert.ok(step1().classList.contains('is-done'));
+  assert.ok(step2().classList.contains('is-active'));
+  assert.match(seen(git()), /系统窗口/);
+
+  put({ ...now, git: READY, install: null });
+  assert.match(seen(git()), /^Git 装好了$/);
+  advanceTimers(4100);
+  assert.doesNotMatch(seen(step1()), /Git/);
+
+  // Windows 没有那个系统窗口
+  const gitRunning = bare({ git: lacking('git 的安装命令'), install: installOf('git', 'running') });
+  assert.match(seen((await setupHarness(gitRunning)).step1()), /正在装 Git.*在弹出的系统窗口里点「安装」/);
+  const win = seen((await setupHarness(gitRunning, { platform: 'win' })).step1());
+  assert.match(win, /正在装 Git/);
+  assert.doesNotMatch(win, /系统窗口/);
+});
+
+test('以后再装：默认收起，写明是哪两家；展开和焦点刷新后还在；接上的先打勾再收走，都能用就整行不出现', async () => {
+  let now = bare();
+  const { posts, put, step1, run, doc, advanceTimers } = await setupHarness(now);
+  const later = () => step1().querySelector('.ob-later');
+  const fold = later().querySelector('.ob-fold');
+  assert.equal(seen(later()), '以后再装：Codex、Antigravity');
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  fold.fire('click');
+  assert.match(seen(later()), /Codex 没装 安装 Codex 用官方安装命令，一两分钟 重新检查 Antigravity 没装 安装 Antigravity/);
+
+  const one = btn(later(), '安装 Antigravity');
+  one.focus();
+  run('views.overview.rerender()');
+  put(now);
+  assert.ok(doc.activeElement === one, '焦点还在原来那个按钮上');
+  assert.equal(later().querySelector('.ob-fold').getAttribute('aria-expanded'), 'true');
+  one.fire('click');
+  await flush();
+  assert.deepEqual(posts, [{ url: '/api/setup/install', body: { tool: 'gemini' } }]);
+
+  now = { ...now, engines: { ...now.engines, codex: READY } };
+  put(now);
+  assert.match(seen(later()), /Codex 可以用/);
+  advanceTimers(4100);
+  assert.match(seen(later()), /^以后再装：Antigravity /);
+  assert.doesNotMatch(seen(later()), /Codex/);
+
+  const both = await setupHarness(bare({ engines: { claude: lacking('x'), codex: READY, gemini: READY } }));
+  assert.doesNotMatch(seen(both.step1()), /以后再装/);
+});
+
+test('后台还不会替用户装（没有 install 字段）：引导、小窗、系统检查照旧，显示命令和复制按钮', async () => {
+  const old = bare({ git: lacking('git 的安装命令') });
+  delete old.install;
+  delete old.login;
+  const { run, $, step1 } = await setupHarness(old);
+  assert.match(seen(step1()), /claude 的安装命令 复制命令/);
+  assert.match(seen(step1()), /Codex、Antigravity 可以以后再接，接上后写代码和查资料会分给它们/);
+  assert.ok(btn(step1(), '重新检查').classList.contains('primary'));
+  assert.doesNotMatch(seen(step1()), /安装 Claude Code|Git|以后再装/);
+  assert.equal(step1().querySelector('[data-ob-setup]'), null);
+  assert.equal(run('window.onboarding.setupCheck()'), null, '系统检查照旧写文字');
+  run("page = 'roles'; teamSwitch.renderBar($('teamSwitchBar'));");
+  $('teamSwitchBar').querySelector('[data-engine="codex"]').querySelector('.ob-eng-how').fire('click');
+  assert.match(seen($('teamSwitchPop')), /codex 的安装命令 复制命令/);
+  assert.equal($('teamSwitchPop').querySelector('[data-ob-setup]'), null);
+});
+
+test('团队页「怎么接上」小窗和设置的系统检查用同一套按钮：一处点了两处都跟着变，接上后小窗自己收起', async () => {
+  let now = bare();
+  const { run, $, put, posts, textOf } = await setupHarness(now, {
+    files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'team-switch.js', 'onboarding.js', 'overview.js', 'history.js', 'settings.js'],
+    reply: (_u, body) => (now = { ...now, install: installOf(body.tool, 'running') }),
+  });
+  run("S.health = [{ id: 'setup', title: '三家能不能用', detail: '后台写的文字' }]; page = 'roles'; teamSwitch.renderBar($('teamSwitchBar'));");
+  $('teamSwitchBar').querySelector('[data-engine="codex"]').querySelector('.ob-eng-how').fire('click');
+  const pop = $('teamSwitchPop');
+  await run("openSettings('check')");
+  await flush();
+  const all = seen($('settingsCheck'));
+  assert.match(all, /三家能不能用 需留意 Claude Code 没装 安装 Claude Code/);
+  assert.equal(all.split('三家能不能用').length, 2, '同一项不列两遍');
+  assert.doesNotMatch(all, /后台写的文字|还差 Git/);
+
+  const sys = () => $('settingsCheck').querySelector('.ob-tools');
+  btn(pop, '安装 Codex').fire('click');
+  await flush();
+  assert.deepEqual(posts.filter((p) => p.url.startsWith('/api/setup/install')), [{ url: '/api/setup/install', body: { tool: 'codex' } }]);
+  assert.match(seen(pop), /正在装 Codex · 已经/);
+  assert.match(seen(sys()), /正在装 Codex · 已经/);
+  assert.equal(btn(sys(), '安装 Claude Code').disabled, true);
+
+  now = { ...now, engines: { ...now.engines, codex: lacking('codex 的登录命令', 'signed-out') }, install: null };
+  put(now);
+  assert.match(seen(pop), /登录 会打开终端和浏览器，照着登录就行/);
+  assert.match(seen(sys()), /Codex 没登录 登录/);
+
+  put({ ...now, engines: { ...now.engines, codex: READY } });
+  assert.equal(pop.hidden, true);
+  assert.match(textOf($('toasts')), /Codex 可以用了/);
+  assert.match(seen(sys()), /Codex 可以用/);
+});
+
+test('右侧额度面板的「没装」点一下就弹出安装小窗，不用先去团队页；装好登录后小窗自己收起', async () => {
+  let now = bare();
+  const { run, $, put, posts, textOf } = await setupHarness(now, {
+    files: ['app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'team-switch.js', 'onboarding.js', 'overview.js'],
+    reply: (_u, body) => (now = { ...now, install: installOf(body.tool, 'running') }),
+  });
+  run("page = 'overview'; S.enginesOff = { codex: { auto: 'missing', at: 1 }, gemini: { at: 1 } };");
+  const badge = run("enginePauseNote('codex')");
+  assert.equal(textOf(badge).replace(/\s+/g, ''), '没装安装');
+  assert.equal(badge.getAttribute('aria-label'), 'Codex 没装，点一下安装');
+  assert.equal(run("enginePauseNote('gemini')").tagName.toLowerCase(), 'div', '自己停用的不给安装入口');
+  run('document').body.append(badge);
+  badge.fire('click');
+  const pop = $('teamSwitchPop');
+  assert.equal(pop.hidden, false);
+  btn(pop, '安装 Codex').fire('click');
+  await flush();
+  assert.deepEqual(posts.filter((p) => p.url.startsWith('/api/setup/install')), [{ url: '/api/setup/install', body: { tool: 'codex' } }]);
+  assert.match(seen(pop), /正在装 Codex · 已经/);
+  put({ ...now, install: null, engines: { ...now.engines, codex: READY } });
+  assert.equal(pop.hidden, true);
 });
