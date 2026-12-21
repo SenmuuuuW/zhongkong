@@ -2379,8 +2379,9 @@ test('花了多少：在「进程」上面默认收成一行，展开看重复�
   assert.equal(box.tagName, 'DETAILS');
   assert.equal(box.hidden, false);
   assert.equal(box.open, false, '默认折叠成一行');
-  assert.equal($('flowPanel').children.indexOf(box), 1, '紧跟在标题后面、进程前面');
-  assert.ok($('flowPanel').children.indexOf($('flowPanel').querySelector('.proc-wrap')) > 1, '排在进程上面');
+  assert.equal($('flowPanel').children.indexOf($('flowPanel').querySelector('details.parts')), 1, '标题后面先是「分工」（这件任务还没人动过，不占地方）');
+  assert.equal($('flowPanel').children.indexOf(box), 2, '「花了多少」在「分工」下面、进程前面');
+  assert.ok($('flowPanel').children.indexOf($('flowPanel').querySelector('.proc-wrap')) > 2, '排在进程上面');
   assert.equal(textOf(box.querySelector('summary')), '花了多少 454 万');
   assert.equal(textOf(box.querySelector('.cost-body').children[0]), '另有重复读取 5,120 万', '展开内容第一行保留重复读取');
   assert.doesNotMatch(textOf(box.querySelector('.cost-body')), /合计/, '展开后不再重复写合计');
@@ -2524,7 +2525,7 @@ test('花了多少：「当前进展」里点开的面板也有，排在进程�
   // 任务图面板共用同一份账，点开后更新重画也保持展开
   await pick('t1');
   const f1 = cost('flowPanel');
-  assert.equal($('flowPanel').children.indexOf(f1), 1, '任务图面板里排在进程上面');
+  assert.equal($('flowPanel').children.indexOf(f1), 2, '任务图面板里排在「分工」下面、进程上面');
   assert.equal(textOf(f1.querySelector('summary')), '花了多少 312 万');
   assert.equal(asked.length, 2);
   f1.querySelector('summary').fire('click');
@@ -2558,6 +2559,457 @@ test('花了多少的样式：五段各用一个现有的颜色变量，段和�
   assert.match(block, /\.cost-bar \{[^}]*gap: 2px/);
   assert.match(block, /\.cost-bar i \{[^}]*min-width: 3px/);
   assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b/);
+});
+
+// ---------- 分工：任务卡上的清单、已完成卡上的一排头像、面板里一人一块（数据来自 /parts） ----------
+const PT0 = Date.UTC(2026, 11, 21, 2, 0, 0);
+const PART_WHO = { main: '项目经理', backend: '后端大师', frontend: '前端大师', reviewer: '审查官', temp: '小时工', user: '你' };
+// 一段：默认是一项做完的外派（key 就是外派的编号）；项目经理和用户的动作段自己传 jobId 这些
+const partSeg = (key, who, part, extra = {}) => ({
+  key, who, name: PART_WHO[who] || who, engine: who === 'main' || who === 'temp' ? 'claude' : 'codex', model: who === 'main' ? null : 'gpt-6.3-astra',
+  part, mode: who === 'main' ? null : part === 'review' ? 'review' : 'write', round: 1, jobId: key, coveringFor: null, coveringName: null,
+  status: 'done', started: PT0, ended: PT0 + 60000, ms: 60000, changes: 0, mustFix: null, suggestions: 0, outcome: null, needsHuman: false,
+  summary: '', tokens: null, toolCount: 0, errorCount: 0, skills: [], ...extra,
+});
+// 派活单上的例子：后端大师写完，审查官审了两轮（第一轮 2 项必改，第二轮没有必改、3 条建议），后端大师返工一次，第二次返工正在做（3 分多钟了）
+const exampleParts = () => [
+  partSeg('w1', 'backend', 'write', { changes: 5, toolCount: 20, errorCount: 1, tokens: 21000, summary: '改好了' }),
+  partSeg('r1', 'reviewer', 'review', { started: PT0 + 100000, mustFix: 2 }),
+  partSeg('w2', 'backend', 'rework', { started: PT0 + 200000, changes: 2 }),
+  partSeg('r2', 'reviewer', 'review', { started: PT0 + 300000, round: 2, mustFix: 0, suggestions: 3 }),
+  partSeg('w3', 'backend', 'rework', { started: Date.now() - 185000, round: 2, status: 'running', ended: null, ms: 185000 }),
+];
+const examplePeople = [
+  { who: 'backend', name: '后端大师', engine: 'codex', parts: ['write', 'rework'], ms: 305000, approxMs: 0, tokens: 21000, jobs: 3 },
+  { who: 'reviewer', name: '审查官', engine: 'codex', parts: ['review'], ms: 120000, approxMs: 0, tokens: null, jobs: 2 },
+];
+// 一件做完的：后端大师写、审查官审、项目经理验收（跑了两次）和合并、用户标成已完成
+const doneParts = () => [
+  partSeg('d1', 'backend', 'write', { changes: 5, outcome: 'adopted', toolCount: 3, tokens: 21000, summary: '改好了\n第二行' }),
+  partSeg('d2', 'reviewer', 'review', { started: PT0 + 100000, mustFix: 0, suggestions: 1 }),
+  partSeg('main:check:d1', 'main', 'check', { jobId: 'd1', started: PT0 + 200000, ended: PT0 + 230000, ms: 30000, runs: 2, failed: 1 }),
+  partSeg('main:merge:d1', 'main', 'merge', { jobId: 'd1', started: PT0 + 300000, ended: PT0 + 300000, ms: 0, outcome: 'adopted' }),
+  partSeg(`user:accept:${PT0 + 400000}`, 'user', 'accept', { jobId: null, engine: null, model: null, mode: null, started: PT0 + 400000, ended: PT0 + 400000, ms: 0, summary: '已完成' }),
+];
+const donePeople = [
+  { who: 'main', name: '项目经理', engine: 'claude', parts: ['check', 'merge'], ms: 0, approxMs: 0, tokens: 12000, jobs: 0 },
+  { who: 'backend', name: '后端大师', engine: 'codex', parts: ['write'], ms: 60000, approxMs: 0, tokens: 21000, jobs: 1 },
+  { who: 'reviewer', name: '审查官', engine: 'codex', parts: ['review'], ms: 60000, approxMs: 0, tokens: null, jobs: 1 },
+  { who: 'user', name: '你', engine: null, parts: ['accept'], ms: 0, approxMs: 0, tokens: null, jobs: 0 },
+];
+// list()：/parts 这次回什么；detail(任务号)：/parts/<任务号> 回什么（没有就回 404）。asked 记下问过的地址，clock 是页面上的钟
+function partsHarness({ list, detail = () => null, options = {} }) {
+  const asked = [];
+  const h = flowHarness({
+    ...options,
+    fetchImpl: async (url) => {
+      const u = decodeURIComponent(String(url));
+      const one = /\/parts\/([^/]+)$/.exec(u);
+      if (!one && !u.endsWith('/parts')) return okJson({ items: [], events: [], context: [], tasks: [] });
+      asked.push(u);
+      const body = one ? detail(one[1]) : list();
+      return body ? okJson(body) : { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
+    },
+  });
+  h.$('flowCanvas').setPointerCapture = () => {};
+  h.run('globalThis.clock = Date.now(); Date.now = () => clock;');
+  const panel = h.$('flowPanel');
+  const node = (id) => h.$('flowNodes').querySelector(`[data-id="${id}"]`);
+  return Object.assign(h, {
+    asked,
+    panel,
+    node,
+    // 面板里某个人的那一块；used(谁)：他那块里的「用了什么」
+    block: (who) => panel.querySelector(`.pp[data-pp="${who}"]`),
+    used: (who) => panel.querySelector(`.pp[data-pp="${who}"]`).querySelector('.pp-used'),
+    // 在卡片上按一下没拖动（target：按在卡片里的哪个东西上）
+    press: (id, target) => {
+      const pointer = { clientX: 200, clientY: 90, button: 0, pointerId: 1 };
+      node(id).fire('pointerdown', target ? { ...pointer, target } : pointer);
+      h.$('flowCanvas').fire('pointerup', pointer);
+    },
+  });
+}
+
+test('分工：一段是哪种活换成字，同一个人的几段并成一句', () => {
+  const { run } = flowHarness();
+  const text = (p) => run(`partText(${JSON.stringify(p)})`);
+  const many = (...list) => run(`partsText(${JSON.stringify(list)})`);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(Object.keys(PART_TEXT))')),
+    ['write', 'rework', 'resume', 'cover', 'retry', 'review', 'read', 'plan', 'copy', 'consult', 'ask', 'check', 'merge', 'discard', 'direct', 'accept'], '后台会给的每一种都有字');
+  assert.equal(run('Object.values(PART_TEXT).every((s) => s && /^[^a-z]+$/.test(s))'), true);
+  assert.deepEqual(['write', 'review', 'read', 'plan', 'copy', 'consult', 'ask', 'check', 'merge', 'discard', 'direct'].map((part) => text({ part, mode: part })),
+    ['写代码', '审查', '调研', '出方案', '看文案', '出建议', '咨询', '验收', '合并', '放弃改动', '自己动手']);
+  // 返工、审查带第几次；第一次不写
+  assert.deepEqual([1, 2, 3].map((round) => text({ part: 'review', mode: 'review', round })), ['审查', '第 2 轮审查', '第 3 轮审查']);
+  assert.deepEqual([1, 2].map((round) => text({ part: 'rework', mode: 'write', round })), ['返工', '第 2 次返工']);
+  // 接替、重来、接着做：写接过来干的是什么
+  assert.deepEqual([text({ part: 'cover', mode: 'write' }), text({ part: 'cover', mode: 'review' }), text({ part: 'cover' })], ['写代码', '审查', '接替']);
+  assert.deepEqual([text({ part: 'retry', mode: 'review' }), text({ part: 'retry' })], ['审查重来', '重来']);
+  assert.deepEqual([text({ part: 'resume', mode: 'write' }), text({ part: 'resume', mode: 'read' }), text({ part: 'resume' })], ['接着写', '接着调研', '接着做']);
+  assert.deepEqual([text({ part: 'accept', summary: '已完成' }), text({ part: 'accept' })], ['改为「已完成」', '改了状态']);
+  // 几段并成一句：同一种只写一次、带次数；只有一段时照单段的写法
+  const [w, k1, k2] = [{ part: 'write', mode: 'write' }, { part: 'rework', mode: 'write', round: 1 }, { part: 'rework', mode: 'write', round: 2 }];
+  assert.equal(many(w, k1), '写代码、返工');
+  assert.equal(many(w, k1, k2), '写代码、返工 2 次');
+  assert.equal(many({ part: 'review', round: 1 }, { part: 'review', round: 2 }), '审查 2 轮');
+  assert.equal(many({ part: 'review', round: 2 }), '第 2 轮审查');
+  assert.equal(many({ part: 'check' }, { part: 'merge' }), '验收、合并');
+  assert.equal(many({ part: 'check' }, { part: 'check' }, { part: 'discard' }), '验收 2 次、放弃改动');
+});
+
+test('分工清单怎么排：一人一行、正在做的单独一行；超过 4 行每人只留一行，还放不下收成「还有 N 人」', () => {
+  const { run, textOf } = flowHarness();
+  const rows = (parts, max = 4) => JSON.parse(run(`(() => {
+    const r = partRows(${JSON.stringify(parts)}, ${max});
+    return JSON.stringify({ rows: r.rows.map((x) => [x.who, x.parts.map((p) => p.key).join('+'), x.live ? x.live.key : '']), more: r.more, rest: r.rest.map((x) => x.who) });
+  })()`));
+  const example = exampleParts();
+  // 同一个人做完的几段并成一行，正在做的那一段单独一行，按出场先后
+  assert.deepEqual(rows(example), { rows: [['backend', 'w1+w2', ''], ['reviewer', 'r1+r2', ''], ['backend', 'w3', 'w3']], more: 0, rest: [] });
+  // 正好 4 行：照样分开
+  const check = partSeg('main:check:w2', 'main', 'check', { jobId: 'w2', started: PT0 + 250000 });
+  const four = [...example.slice(0, 3), check, ...example.slice(3)];
+  assert.deepEqual(rows(four).rows, [['backend', 'w1+w2', ''], ['reviewer', 'r1+r2', ''], ['main', 'main:check:w2', ''], ['backend', 'w3', 'w3']]);
+  // 5 行放不下：正在做的并回那个人的那一行，这一行照样算正在做
+  const five = [...four.slice(0, 4), partSeg('f1', 'frontend', 'write', { started: PT0 + 260000 }), ...four.slice(4)];
+  assert.deepEqual(rows(five), { rows: [['backend', 'w1+w2+w3', 'w3'], ['reviewer', 'r1+r2', ''], ['main', 'main:check:w2', ''], ['frontend', 'f1', '']], more: 0, rest: [] });
+  assert.deepEqual(rows(example, 2).rows, [['backend', 'w1+w2+w3', 'w3'], ['reviewer', 'r1+r2', '']]);
+  // 6 个人：留 3 行（手上有活的先留，其余按出场先后），剩下 3 个人收成一行
+  const crowd = [1, 2, 3, 4, 5, 6].map((n) => partSeg('c' + n, 'p' + n, 'write', n === 5 ? { status: 'running', ended: null } : {}));
+  assert.deepEqual(rows(crowd), { rows: [['p1', 'c1', ''], ['p2', 'c2', ''], ['p5', 'c5', 'c5']], more: 3, rest: ['p3', 'p4', 'p6'] });
+  assert.deepEqual(rows([]), { rows: [], more: 0, rest: [] });
+
+  // 画出来：没有分工不画；多的那一行写「还有 N 人」，停上去看是谁
+  assert.equal(run('partsList([])'), null);
+  const list = run(`partsList(${JSON.stringify(crowd)})`);
+  assert.equal(list.querySelectorAll('.pl-row').length, 3);
+  assert.equal(textOf(list.querySelector('.pl-more')), '还有 3 人');
+  assert.equal(list.querySelector('.pl-more').getAttribute('title'), 'p3：写代码\np4：写代码\np6：写代码');
+  assert.equal(list.querySelectorAll('button').length, 0, '行不是按钮（任务卡本身是一个按钮）');
+});
+
+test('分工清单一行的状态：做完打勾（可以带一句结果）、在做带用时、排队、没做成写原因的头几个字', () => {
+  const { run } = flowHarness();
+  const state = (...parts) => JSON.parse(run(`JSON.stringify(partRowState(partRows(${JSON.stringify(parts)}).rows[0]))`));
+  assert.deepEqual(state(partSeg('a', 'backend', 'write')), { cls: 'ok', text: '' });
+  assert.deepEqual(state(partSeg('a', 'reviewer', 'review', { mustFix: 0, suggestions: 3 })), { cls: 'ok', text: '3 条建议' });
+  assert.deepEqual(state(partSeg('a', 'reviewer', 'review', { mustFix: 2, suggestions: 1 })), { cls: 'warn', text: '2 项必改' });
+  // 审了两轮：看第二轮的结论
+  assert.deepEqual(state(partSeg('a', 'reviewer', 'review', { mustFix: 2 }), partSeg('b', 'reviewer', 'review', { round: 2, mustFix: 0 })), { cls: 'ok', text: '' });
+  assert.deepEqual(state(partSeg('main:merge:a', 'main', 'merge', { jobId: 'a', unchecked: true })), { cls: 'warn', text: '没验就合了' });
+  assert.deepEqual(state(partSeg('a', 'backend', 'write', { status: 'running', started: PT0, ended: null })), { cls: 'live', clock: PT0, approx: false });
+  assert.deepEqual(state(partSeg('a', 'backend', 'write', { status: 'queued', started: null, ended: null })), { cls: 'queued', text: '排队中' });
+  assert.deepEqual(state(partSeg('a', 'backend', 'write', { status: 'failed', summary: '额度用完了，换人接着做' })), { cls: 'bad', text: '额度用完了，换人…' });
+  assert.deepEqual(state(partSeg('a', 'backend', 'write', { status: 'lost' })), { cls: 'bad', text: '已中断' });
+  assert.deepEqual(state(partSeg('a', 'backend', 'write', { status: 'failed', needsHuman: true, summary: '要你来定' })), { cls: 'bad', text: '需要人工干预' });
+  assert.deepEqual(state(partSeg('main:check:a', 'main', 'check', { jobId: 'a', status: 'failed', runs: 2 })), { cls: 'bad', text: '没过' });
+});
+
+test('已完成的卡上那一排：参与的人按出场先后最多 4 个头像，多了写 +N；一句最短的话；停上去看每个人干了什么', () => {
+  const { run, textOf } = flowHarness();
+  const faces = (parts, max = 4) => JSON.parse(run(`(() => {
+    const f = partFaces(${JSON.stringify(parts)}, ${max});
+    return JSON.stringify({ who: f.faces.map((x) => x.who), more: f.more, text: f.text, tip: f.tip });
+  })()`));
+  assert.deepEqual(faces(doneParts()), { who: ['backend', 'reviewer', 'main', 'user'], more: 0, text: '4 人 · 写、审', tip: '后端大师：写代码\n审查官：审查\n项目经理：验收、合并\n你：改为「已完成」' });
+  assert.deepEqual(faces(exampleParts()), { who: ['backend', 'reviewer'], more: 0, text: '2 人 · 写、审、返工 2 次', tip: '后端大师：写代码、返工 2 次\n审查官：审查 2 轮' });
+  const crowd = [1, 2, 3, 4, 5, 6].map((n) => partSeg('c' + n, 'p' + n, 'write'));
+  assert.deepEqual([faces(crowd).who, faces(crowd).more, faces(crowd).text], [['p1', 'p2', 'p3', 'p4'], 2, '6 人 · 写']);
+  // 只有项目经理的动作、接替、自己动手
+  assert.equal(faces([partSeg('main:check:a', 'main', 'check', { jobId: 'a' }), partSeg('main:merge:a', 'main', 'merge', { jobId: 'a' })]).text, '1 人 · 验收、合并');
+  const cover = faces([partSeg('c1', 'temp', 'cover', { coveringFor: 'backend', coveringName: '后端大师' })]);
+  assert.deepEqual([cover.text, cover.tip], ['1 人 · 写', '小时工接替后端大师：写代码'], '接替的统称小时工，写明接替谁');
+  assert.equal(faces([partSeg('main:direct:1', 'main', 'direct', { jobId: null, approx: true })]).text, '1 人 · 自己做');
+  assert.deepEqual(faces([]), { who: [], more: 0, text: '', tip: '' });
+
+  assert.equal(run('partFacesEl([])'), null);
+  const el = run(`partFacesEl(${JSON.stringify(crowd)})`);
+  assert.equal(el.querySelectorAll('.av').length, 4);
+  assert.equal(textOf(el), '+2 6 人 · 写');
+  assert.equal(el.querySelector('.spin'), null);
+});
+
+test('用了什么怎么算：工具按次数排、同一个来源的并成一行；没有运行记录是 null（页面上写「没有记录」），不是空的；合计里没有的不写', () => {
+  const { run } = flowHarness();
+  const j = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const tools = [{ tool: 'Bash', n: 5, errors: 1 }, { tool: 'mcp__demo__get', n: 2 }, { tool: 'mcp__demo__put', n: 4 }, { tool: 'mcp__solo__run', n: 1 }, { tool: 'Read', n: 9 }];
+  assert.deepEqual(j(`toolRows(${JSON.stringify(tools)})`), [
+    { name: 'Read', source: '', n: 9, errors: 0 },
+    { name: '', source: 'demo', n: 6, errors: 0, items: [{ name: 'put', source: 'demo', n: 4, errors: 0 }, { name: 'get', source: 'demo', n: 2, errors: 0 }] },
+    { name: 'Bash', source: '', n: 5, errors: 1 },
+    { name: 'run', source: 'solo', n: 1, errors: 0 },
+  ]);
+  assert.deepEqual(j('toolRows(null)'), []);
+
+  const check = { kind: 'run', cmd: 'node --test', ok: true, t: PT0 };
+  const skill = { id: 's1', name: '技能甲', source: 'library', status: 'used-assigned' };
+  const detail = {
+    w1: { tools: [{ tool: 'Bash', n: 2, errors: 1 }, { tool: 'Read', n: 3, errors: 0 }], steps: 5, files: ['a.js', 'b.js'], checks: [check], skills: [skill] },
+    w2: { tools: [{ tool: 'Bash', n: 1, errors: 0 }], steps: 1, files: ['b.js', 'c.js'], checks: [], skills: [] },
+    old: { tools: null, steps: 0, files: [], checks: [], skills: [] },
+    'main:check:w1': { tools: null, steps: 0, files: [], checks: [check], skills: [] },
+  };
+  const used = (segs, main) => j(`partUsed(${JSON.stringify(segs)}, ${JSON.stringify(detail)}${main ? `, ${JSON.stringify(main)}` : ''})`);
+  // 写代码的人：两段的工具加起来、文件不重复；跑的检查算在验收的那一段上，不在他这里再列一遍
+  assert.deepEqual(used([partSeg('w1', 'backend', 'write'), partSeg('w2', 'backend', 'rework')]),
+    { tools: [{ tool: 'Bash', n: 3, errors: 1 }, { tool: 'Read', n: 3, errors: 0 }], bare: 0, recorded: true, skills: [skill], files: ['a.js', 'b.js', 'c.js'], checks: [], since: null });
+  // 老的外派没有运行记录
+  assert.deepEqual(used([partSeg('old', 'backend', 'write')]), { tools: null, bare: 1, recorded: false, skills: [], files: [], checks: [], since: null });
+  assert.deepEqual(used([partSeg('w1', 'backend', 'write'), partSeg('old', 'backend', 'rework')]).bare, 1, '有记录的照列，另外说明有 1 项没有');
+  // 项目经理：工具和技能是他自己的那一份，检查取他验收的那一项
+  const mainSeg = partSeg('main:check:w1', 'main', 'check', { jobId: 'w1' });
+  assert.deepEqual(used([mainSeg], { tools: [{ tool: 'Bash', n: 2 }, { tool: 'mcp__demo__get', n: 1 }], skills: [{ name: '技能甲', source: 'library' }], toolsSince: 123 }), {
+    tools: [{ tool: 'Bash', n: 2, errors: 0 }, { tool: 'mcp__demo__get', n: 1, errors: 0 }], bare: 0, recorded: true,
+    skills: [{ name: '技能甲', source: 'library' }], files: [], checks: [check], since: 123,
+  });
+  assert.deepEqual(used([mainSeg], { tools: null, skills: null, toolsSince: null }), { tools: null, bare: 0, recorded: false, skills: [], files: [], checks: [check], since: null });
+
+  // 一句话合计：没有的不写，不写 0；只有估的时间写「约」
+  assert.equal(j(`partsTotal(${JSON.stringify({ people: examplePeople })})`), '2 人 · 5 项外派 · 共 7 分 5 秒 · 用量 2.1 万');
+  assert.equal(j(`partsTotal(${JSON.stringify({ people: [donePeople[3]] })})`), '1 人');
+  assert.equal(j(`partsTotal(${JSON.stringify({ people: [{ ...donePeople[0], tokens: null, approxMs: 600000 }] })})`), '1 人 · 约 10 分 0 秒');
+  // 收着时的一行：谁在做什么
+  const queued = partSeg('c1', 'temp', 'cover', { status: 'queued', started: null, ended: null, coveringFor: 'backend', coveringName: '后端大师' });
+  assert.equal(j(`partsNow(${JSON.stringify([...exampleParts(), queued])})`), '后端大师在第 2 次返工，小时工接替后端大师排队中');
+  assert.equal(j(`partsNow(${JSON.stringify(doneParts())})`), '');
+});
+
+test('任务卡上的分工清单：一人一行写谁干了哪一部分，正在做的单独一行、带转圈和用时；还没人动过的只有负责人；人多了收成「还有 N 人」', async () => {
+  const parts = exampleParts();
+  const crowd = ['backend', 'reviewer', 'frontend', 'p4', 'p5', 'p6'].map((who, i) => partSeg('c' + i, who, 'write', { started: PT0 + i * 1000 }));
+  const { run, textOf, node, asked } = partsHarness({ list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t1: { parts, people: examplePeople }, t3: { parts: crowd, people: [] } } }) });
+  await run("T.tasks = [task(1, 'doing'), task(2, 'todo', [1]), task(3, 'review')]; views.flow.show(); views.flow.update()");
+  const rows = node('t1').querySelectorAll('.pl-row');
+  assert.deepEqual(rows.map((el) => [el.className, el.dataset.plWho]), [['pl-row is-ok', 'backend'], ['pl-row is-ok', 'reviewer'], ['pl-row is-live', 'backend']], '头一回画就有（等分工读回来再画，卡片不会先矮后高）');
+  assert.deepEqual(rows.slice(0, 2).map((el) => textOf(el)), ['后端大师 写代码、返工', '审查官 审查 2 轮 3 条建议']);
+  assert.match(textOf(rows[2]), /^后端大师 第 2 次返工 3 分 \d+ 秒$/);
+  assert.ok(rows[2].querySelector('.spin') && rows[2].querySelector('[data-clock]'), '正在做的那一行自己带转圈和用时');
+  assert.equal(node('t1').querySelector('.nm').querySelector('.spin'), null, '名字旁边不再转一个');
+  assert.match(rows[1].getAttribute('title'), /^审查官 · 审查 2 轮\n审查：.*2 项必改 · 编号：r1\n第 2 轮审查：.*没有必改项 · 3 条建议 · 编号：r2$/s, '停上去看每一段：什么时候、多久、结果、是哪项外派');
+  assert.equal(node('t1').querySelectorAll('button').length, 0, '卡片本身是按钮，里面的行不是按钮');
+  assert.equal(node('t1').querySelector('svg'), null, '记号用样式画，不放图标（正在做的卡里的图标会跟着转）');
+  // 还没人动过：不画清单，只有负责人
+  assert.equal(node('t2').querySelector('.pl'), null);
+  assert.equal(textOf(node('t2').querySelector('.owner')), '后端大师');
+  // 6 个人：留 3 行，剩下的收成一行
+  assert.equal(node('t3').querySelectorAll('.pl-row').length, 3);
+  assert.equal(textOf(node('t3').querySelector('.pl-more')), '还有 3 人');
+  assert.deepEqual(asked, ['/api/projects/甲/parts'], '整个项目的清单一次读回来，不是一张卡问一次');
+});
+
+test('点清单里某个人的那一行：面板打开、「分工」展开并标出那个人，点开看用了什么；正在改字时面板不重画，分工自己刷新', async () => {
+  let parts = exampleParts();
+  let people = examplePeople;
+  const none = { tools: null, steps: 0, files: [], checks: [], skills: [] };
+  const files = Array.from({ length: 10 }, (_, i) => `app/public/some/long/dir/file${i}.js`);
+  const detail = () => ({
+    taskId: 't1', parts, people, cost: null, main: { tokens: 0, inferred: 0, turns: 0, tools: null, skills: null, toolsSince: null },
+    detail: {
+      w1: {
+        tools: [{ tool: 'Bash', n: 5, errors: 1 }, { tool: 'Read', n: 9, errors: 0 }, { tool: 'mcp__demo__get', n: 2, errors: 0 }, { tool: 'mcp__demo__put', n: 4, errors: 0 }], steps: 20, files,
+        checks: [{ kind: 'run', cmd: 'node --test', ok: true, t: PT0 }], skills: [{ id: 'sk1', name: '技能甲', source: 'library', status: 'used-assigned', evidence: '读了 SKILL.md' }],
+      },
+      w2: { tools: [{ tool: 'Bash', n: 1, errors: 0 }], steps: 1, files: [files[0]], checks: [], skills: [] },
+      w3: { tools: [], steps: 0, files: [], checks: [], skills: [] },
+      r1: none,
+      r2: none,
+    },
+  });
+  const { run, doc, textOf, node, panel, block, used, press, asked } = partsHarness({ list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t1: { parts, people } } }), detail });
+  await run("T.tasks = [task(1, 'doing')]; views.flow.show(); views.flow.update()");
+  press('t1', node('t1').querySelectorAll('.pl-row')[1]);
+  assert.deepEqual([panel.hidden, panel.dataset.id], [false, 't1']);
+  const box = panel.querySelector('details.parts');
+  assert.deepEqual([panel.children.indexOf(box), box.hidden, box.open], [1, false, true], '从清单点过来：「分工」在最上面，展开着');
+  assert.deepEqual(panel.querySelectorAll('.pp').map((el) => [el.dataset.pp, el.className]), [['backend', 'pp'], ['reviewer', 'pp on']], '点的是审查官那一行，标出他那一块');
+  assert.equal(textOf(box.querySelector('summary')), '分工 后端大师在第 2 次返工');
+  assert.equal(textOf(box.querySelector('.parts-total')), '2 人 · 5 项外派 · 共 7 分 5 秒 · 用量 2.1 万');
+  // 一人一块：名字、哪家哪个模型、他的合计；每一段干了什么、结果，能点开那一项外派
+  assert.equal(textOf(block('backend').querySelector('.pp-h')), '后端大师 Codex · GPT-6.3 Astra 5 分 5 秒 · 用量 2.1 万');
+  assert.deepEqual(block('backend').querySelectorAll('.pp-seg').map((el) => [el.className, textOf(el.querySelector('.pp-what'))]),
+    [['pp-seg is-ok', '写代码'], ['pp-seg is-ok', '返工'], ['pp-seg is-live', '第 2 次返工']]);
+  assert.equal(textOf(block('backend').querySelector('.pp-res')), '改了 5 个文件 · 用量 2.1 万');
+  assert.equal(textOf(block('backend').querySelector('.pp-said')), '改好了');
+  assert.deepEqual(block('backend').querySelectorAll('button.link').map((b) => [textOf(b), b.getAttribute('title')]),
+    [['看改动和结果', '编号：w1'], ['看改动和结果', '编号：w2'], ['看实时记录', '编号：w3']], '原来小标签上能点开的那项外派，这里照样点得开');
+  assert.deepEqual(block('reviewer').querySelectorAll('.pp-seg').map((el) => [el.className, textOf(el.querySelector('.pp-res'))]),
+    [['pp-seg is-warn', '2 项必改'], ['pp-seg is-ok', '没有必改项 · 3 条建议']]);
+  // 面板里能点的都带 data-fold：焦点停在上面不挡自动刷新
+  assert.ok(box.querySelectorAll('button, summary').every((el) => el.dataset.fold));
+
+  // 用了什么：明细还没读回来先写「读取中」，读回来就地补上
+  assert.equal(textOf(used('backend').querySelector('.fold-h')), '用了什么 工具 20 次 · 1 次出错');
+  used('backend').querySelector('.fold-h').fire('click');
+  assert.equal(textOf(used('backend').querySelector('.fold-body')), '读取中…');
+  await settle();
+  assert.equal(panel.querySelector('details.parts'), box);
+  const rows = used('backend').querySelectorAll('.pu');
+  assert.deepEqual(rows.map((el) => textOf(el.querySelector('.pu-k'))), ['工具', '技能', '改的文件'], '跑的检查列在验收的人那里');
+  assert.deepEqual(rows[0].querySelectorAll('.tool-chip').map((el) => [el.className, textOf(el)]), [['tool-chip', 'Read 9'], ['tool-chip is-bad', 'Bash 6 1 次出错']], '按次数从多到少，出过错的标次数');
+  const src = rows[0].querySelector('.tool-src');
+  assert.equal(textOf(src.querySelector('.fold-h')), 'demo 的工具 6 次', '同一个来源的并成一行');
+  src.querySelector('.fold-h').fire('click');
+  assert.deepEqual(rows[0].querySelector('.tool-src').querySelectorAll('.tool-chip').map((el) => textOf(el)), ['put 4', 'get 2']);
+  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => [el.className, textOf(el), el.getAttribute('title')]), [['pu-skill is-ok', '技能甲 中控技能库 · 已使用（已分配）', '读了 SKILL.md']]);
+  assert.equal(rows[2].querySelectorAll('.pu-file').length, 8, '文件先列 8 个');
+  assert.deepEqual([textOf(rows[2].querySelector('.pu-file')), rows[2].querySelector('.pu-file').getAttribute('title')], ['app/public/some/long/dir/ file0.js', files[0]], '路径长了省略目录那一段，完整的停上去看');
+  assert.equal(textOf(rows[2].querySelector('.pu-rest').querySelector('.fold-h')), '还有 2 个');
+  rows[2].querySelector('.pu-rest').querySelector('.fold-h').fire('click');
+  assert.equal(rows[2].querySelectorAll('.pu-file').length, 10);
+  // 审查官那两项没有运行记录
+  used('reviewer').querySelector('.fold-h').fire('click');
+  assert.deepEqual(used('reviewer').querySelectorAll('.pu').map((el) => textOf(el)), ['工具 没有记录', '技能 没有记录']);
+
+  // 正在改任务描述：面板别处不重画。后端大师这时做完了，分工自己换成新的，点开的照样开着；卡片上的清单也跟着变
+  const desc = panel.querySelector('textarea');
+  const head = panel.querySelector('h3');
+  desc.value = '改到一半';
+  desc.focus();
+  parts = [...parts.slice(0, 4), { ...parts[4], status: 'done', ended: parts[4].started + 200000, ms: 200000, changes: 1 }];
+  people = [{ ...examplePeople[0], ms: 320000 }, examplePeople[1]];
+  run("S.projects[0].state = 'working'; clock += 6000");
+  await run('views.flow.update()');
+  await settle();
+  assert.deepEqual([panel.querySelector('h3') === head, panel.querySelector('textarea') === desc, desc.value, doc.activeElement === desc], [true, true, '改到一半', true], '面板没有整块重画，字和光标都在');
+  assert.equal(panel.querySelector('details.parts'), box);
+  assert.deepEqual(block('backend').querySelectorAll('.pp-seg').map((el) => el.className), ['pp-seg is-ok', 'pp-seg is-ok', 'pp-seg is-ok']);
+  assert.equal(textOf(box.querySelector('summary')), '分工 2 人 · 5 项外派 · 共 7 分 20 秒 · 用量 2.1 万', '没有人在做了：收着时那一行写合计');
+  assert.equal(box.open, true);
+  assert.ok(used('backend').classList.contains('open') && used('backend').querySelectorAll('.pu').length === 3, '点开的「用了什么」还开着');
+  assert.equal(panel.querySelector('.pp.on').dataset.pp, 'reviewer');
+  assert.deepEqual(node('t1').querySelectorAll('.pl-row').map((el) => textOf(el)), ['后端大师 写代码、返工 2 次', '审查官 审查 2 轮 3 条建议']);
+  assert.deepEqual(asked.map((u) => u.split('/').at(-1)), ['parts', 't1', 'parts', 't1'], '清单和这件任务的明细各读了两次');
+});
+
+test('做完的任务点开：最上面是分工、默认展开，项目经理排第一；进程和编辑任务收成一行；老任务写「没有记录」；没完成的照旧', async () => {
+  const parts = doneParts();
+  const none = { tools: null, steps: 0, files: [], checks: [], skills: [] };
+  const longCmd = 'node --test test/*.test.mjs --test-name-pattern 名字很长很长很长很长很长很长很长的一条命令';
+  const detail = (id) => (id !== 't2' ? null : {
+    taskId: 't2', parts, people: donePeople, cost: null,
+    main: { tokens: 12000, inferred: 0, turns: 3, tools: [{ tool: 'Bash', n: 4 }, { tool: 'Read', n: 2 }], skills: [{ name: '技能甲', source: 'library' }, { name: 'helper', source: 'builtin' }], toolsSince: PT0 + 150000 },
+    detail: {
+      d1: { tools: [{ tool: 'Edit', n: 3, errors: 0 }], steps: 3, files: ['app/public/flow.js'], checks: [], skills: [] },
+      d2: none,
+      'main:check:d1': { ...none, checks: [{ kind: 'run', cmd: longCmd, ok: false, t: PT0 }, { kind: 'run', cmd: 'node --test test/*.test.mjs', ok: true, t: PT0 + 1 }] },
+      'main:merge:d1': none,
+    },
+  });
+  const { run, textOf, node, panel, block, used, press } = partsHarness({
+    options: { local: { 'zk.flowDone': 'open' } },
+    list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t2: { parts, people: donePeople } } }),
+    detail,
+  });
+  await run(`const fin = (n) => ({ ...task(n, 'done'), statusSince: new Date(2026, 11, 19, 12, n).toISOString() });
+    T.tasks = [task(1, 'doing', [2]), fin(2), fin(3)]; views.flow.show(); views.flow.update()`);
+  // 已完成的卡：不画清单，一排参与的人的小头像加一句话；停上去看每个人干了什么
+  const faces = node('t2').querySelector('.pl-faces');
+  assert.equal(textOf(faces.querySelector('.pl-say')), '4 人 · 写、审');
+  assert.deepEqual(faces.querySelectorAll('.av').map((el) => el.dataset.plWho), ['backend', 'reviewer', 'main', 'user']);
+  assert.equal(faces.getAttribute('title'), '后端大师：写代码\n审查官：审查\n项目经理：验收、合并\n你：改为「已完成」');
+  assert.equal(node('t2').querySelector('.pl'), null);
+  assert.match(textOf(node('t2')), /^任务2 后端大师 /);
+  for (const sel of ['.port', '.spin', '.st-chip', '.id', 'button']) assert.equal(node('t2').querySelector(sel), null, sel);
+  assert.equal(node('t3').querySelector('.pl-faces'), null, '没有分工记录的老任务：卡上只有负责人');
+
+  // 回车点开：最上面是分工，默认展开；花了多少、进程、编辑任务照旧在，收着
+  node('t2').fire('keydown', { key: 'Enter' });
+  assert.deepEqual([panel.hidden, panel.dataset.id], [false, 't2']);
+  assert.deepEqual(panel.children.map((el) => el.className), ['', 'parts', 'cost', 'fold-sect proc-fold', 'fold-sect edit-box']);
+  const box = panel.querySelector('details.parts');
+  assert.deepEqual([box.hidden, box.open], [false, true]);
+  assert.equal(textOf(box.querySelector('summary')), '分工 4 人 · 2 项外派 · 共 2 分 0 秒 · 用量 3.3 万');
+  assert.deepEqual(panel.querySelectorAll('.pp').map((el) => el.dataset.pp), ['main', 'backend', 'reviewer', 'user'], '项目经理排第一，其余按出场先后');
+  assert.equal(panel.querySelector('.pp.on'), null, '不是从某个人点过来的，不标');
+  const [procFold, editFold] = panel.querySelectorAll('details.fold-sect');
+  assert.deepEqual([textOf(procFold.querySelector('summary')), procFold.open, !!procFold.querySelector('.proc-wrap')], ['进程', false, true]);
+  assert.deepEqual([textOf(editFold.querySelector('summary')), editFold.open], ['编辑任务', false]);
+  assert.ok(editFold.querySelector('input') && editFold.querySelector('textarea') && editFold.querySelector('.panel-acts .primary'), '编辑的那几栏都还在，只是收着');
+  procFold.querySelector('summary').fire('click');
+  assert.equal(procFold.open, true);
+
+  // 每个人负责了什么
+  assert.equal(textOf(block('main').querySelector('.pp-h')), '项目经理 Claude Code 用量 1.2 万');
+  assert.deepEqual(block('main').querySelectorAll('.pp-what').map((el) => textOf(el)), ['验收', '合并']);
+  assert.equal(textOf(block('main').querySelector('.pp-res')), '跑了 2 次，最后通过');
+  assert.equal(block('main').querySelector('button.link'), null, '验收、合并不是外派，没有可点开的');
+  assert.equal(textOf(block('backend').querySelector('.pp-res')), '改了 5 个文件 · 已采纳 · 用量 2.1 万');
+  assert.equal(textOf(block('backend').querySelector('.pp-said')), '改好了', '结果只写第一句');
+  assert.equal(textOf(block('reviewer').querySelector('.pp-res')), '没有必改项 · 1 条建议');
+  assert.equal(textOf(block('user').querySelector('.pp-what')), '改为「已完成」');
+  assert.equal(block('user').querySelector('.pp-used'), null, '用户那一块没有「用了什么」');
+
+  // 项目经理用了什么：他自己的工具和技能、他验收时跑的检查；这件任务开工比开始记的时候早，写一句
+  await settle();
+  assert.equal(textOf(used('main').querySelector('.fold-h')), '用了什么 工具 6 次 · 技能 2 个');
+  used('main').querySelector('.fold-h').fire('click');
+  const rows = used('main').querySelectorAll('.pu');
+  assert.deepEqual(rows.map((el) => textOf(el.querySelector('.pu-k'))), ['工具', '技能', '跑的检查']);
+  assert.deepEqual(rows[0].querySelectorAll('.tool-chip').map((el) => textOf(el)), ['Bash 4', 'Read 2']);
+  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => textOf(el)), ['技能甲 中控技能库', 'helper 工具自带']);
+  assert.deepEqual(rows[2].querySelectorAll('.pu-check').map((el) => [el.querySelector('.pl-mk').className, textOf(el), el.getAttribute('title')]),
+    [['pl-mk is-bad', `${longCmd} 没过`, longCmd], ['pl-mk is-ok', 'node --test test/*.test.mjs 通过', 'node --test test/*.test.mjs']], '命令长了省略，完整的停上去看');
+  assert.equal(textOf(used('main').querySelector('.parts-note')), '更早的没有记录');
+  used('backend').querySelector('.fold-h').fire('click');
+  assert.deepEqual(used('backend').querySelectorAll('.pu').map((el) => textOf(el)), ['工具 Edit 3', '技能 没有用到', '改的文件 app/public/ flow.js']);
+
+  // 点已完成卡上某个人的头像：标出他那一块
+  press('t2', faces.querySelectorAll('.av')[1]);
+  assert.equal(panel.querySelector('.pp.on').dataset.pp, 'reviewer');
+  // 自己把分工合上：面板重画后还合着
+  const opened = panel.querySelector('details.parts');
+  opened.querySelector('summary').fire('click');
+  assert.equal(opened.open, false);
+  run("T.tasks[0].note = '有变化'");
+  await run('views.flow.update()');
+  assert.notEqual(panel.querySelector('details.parts'), opened, '面板整块重画了');
+  assert.equal(panel.querySelector('details.parts').open, false);
+
+  // 老任务（做完了、没有分工记录）：写「没有记录」，点了不展开
+  node('t3').fire('keydown', { key: 'Enter' });
+  const old = panel.querySelector('details.parts');
+  assert.deepEqual([old.hidden, old.open, textOf(old)], [false, false, '分工 没有记录']);
+  old.querySelector('summary').fire('click');
+  assert.equal(old.open, false);
+  // 没完成、还没人动过的：和以前一样的顺序，「分工」不占地方
+  node('t1').fire('keydown', { key: 'Enter' });
+  assert.deepEqual(panel.children.slice(0, 5).map((el) => el.className), ['', 'parts', 'cost', 'proc-wrap', 'edit-fold']);
+  assert.deepEqual([panel.querySelector('details.parts').hidden, textOf(panel.querySelector('details.parts'))], [true, '']);
+});
+
+test('分工：旧后台没有接口、读失败时卡片和面板都和没有分工一样，不报错，1 分钟内不再问', async () => {
+  const { run, $, textOf, node, panel, asked } = partsHarness({ list: () => null });
+  await run("T.tasks = [task(1, 'doing')]; views.flow.show(); views.flow.update()");
+  assert.equal(node('t1').querySelector('.pl'), null);
+  assert.ok(node('t1').querySelector('.nm').querySelector('.spin'), '没有清单时名字旁边照旧转圈');
+  node('t1').fire('keydown', { key: 'Enter' });
+  assert.deepEqual([panel.querySelector('details.parts').hidden, textOf(panel.querySelector('details.parts'))], [true, '']);
+  run('clock += 30000');
+  await run('views.flow.update()');
+  assert.equal(asked.length, 1);
+  run('clock += 31000');
+  await run('views.flow.update()');
+  await settle();
+  assert.equal(asked.length, 2, '过了 1 分钟再问一次');
+  assert.equal(textOf($('toasts')), '');
+});
+
+test('分工的样式：共用的在 style.css，只用现有的颜色变量、不加动效；外派小标签的样式和画法删干净', () => {
+  const read = (file) => fs.readFileSync(path.join(PUBLIC, file), 'utf8');
+  const css = read('style.css');
+  const block = css.slice(css.indexOf('/* 一件任务的分工'));
+  assert.match(block, /^\/\* 一件任务的分工/);
+  assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(|animation|transition|backdrop-filter/);
+  assert.match(block, /\.pl-row \{[^}]*height: 20px/, '清单一行固定高，卡片多高只看有几行');
+  assert.match(block, /\.pl-faces \{[^}]*height: 18px/, '已完成卡上那一排固定一行高');
+  assert.match(block, /\.pl-row\.is-live::before \{[^}]*var\(--accent-soft\)/, '正在做的那一行有底色');
+  assert.match(block, /\.pl-who \{[^}]*text-overflow: ellipsis/);
+  assert.match(block, /\.pu-cmd, \.pu-seen \{[^}]*text-overflow: ellipsis/);
+  assert.match(block, /@container proj \(max-width: 600px\) \{\s*\.pp \{/);
+  for (const file of ['style.css', 'flow.css', 'monitor.css', 'pause.css']) assert.doesNotMatch(read(file), /jobchip|\.node \.jobs\b/, file);
+  assert.doesNotMatch(read('flow.js'), /jobChip|jobchip|NO_LIVE|class: 'jobs'/);
+  assert.match(read('flow.css'), /\.node\.past \.pl-faces \{/);
 });
 
 // ---------- 对话在甲里、活记在乙名下：两边都看得到；等外派时不写「空闲」 ----------

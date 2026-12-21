@@ -182,42 +182,15 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       : `${text}。项目经理当前空闲，请${inMainApp('中')}发送「继续」。`, null, 12000);
   }
 
-  // 卡片上的实时信息：派出去的活（最近 3 个）、项目经理正在做的那一步（live：liveActions 给的，每个对话在做的那张卡写它自己的）、
+  // 卡片上的实时信息：项目经理正在做的那一步（live：liveActions 给的，每个对话在做的那张卡写它自己的）、
   // 开着两个及以上对话时被哪个对话认领了（sess）
-  const NO_LIVE = new Map(); // 已完成的卡没有「正在干的那一步」
-  function extrasOf(t, live) {
-    const jobs = taskJobs(t);
-    const chips = jobs.filter((j) => !j.netRetryAt || !j.retriedBy).slice(-3);
-    return { chips, live: live.get(t.id) || '', sess: taskSession(t) };
-  }
-  function jobChip(j) {
-    const r = jobWorker(j);
-    const name = jobWorkerName(j);
-    let cls = '';
-    let text = jobKindText(j);
-    const prior = j.status === 'running' && j.parent && jobById(j.parent);
-    const note = networkNote(j) || (prior?.netRetryAt && prior.statusNote);
-    if (note) return h('span', { class: 'jobchip net-retry', title: `${name} · ${note}`, text: note });
-    if (j.status === 'queued') {
-      const qt = queueText(j);
-      return h('span', { class: 'jobchip queued', title: `${name} · ${qt}` }, avatar(r), h('span', { text: qt }));
-    }
-    if (j.status === 'running') {
-      cls = 'running';
-      return h('span', { class: 'jobchip running', title: `${name}在${text}` }, avatar(r), h('span', { class: 'spin' }), h('span', { 'data-clock': j.started, text: dur(j.started) }));
-    }
-    if (j.mustFix) {
-      cls = 'bad';
-      text += ` · ${j.mustFix} 项必改`;
-    } else if (j.outcome === 'adopted' || j.mustFix === 0) cls = 'ok';
-    else if (j.needsHuman || j.status === 'failed' || j.status === 'lost') {
-      cls = 'bad';
-      text += j.needsHuman ? ' · 需要人工干预' : j.status === 'lost' ? ' · 已中断' : ' · 已失败';
-    }
-    return h('span', { class: `jobchip ${cls}`, title: `${name} · ${text}` }, avatar(r), h('span', { text }));
-  }
+  const extrasOf = (t, live) => ({ live: live.get(t.id) || '', sess: taskSession(t) });
+  // 这件任务的分工：谁干了哪一部分（monitor.js 的 loadParts）。还没人动过、还没读到的是空的，卡片上就只有负责人
+  const partsFor = (t) => loadParts(T.project).tasks[t.id]?.parts || [];
+  // 按在卡片上时，按的是分工清单里谁的那一行（已完成的卡是谁的头像）；没按在上面给 ''
+  const whoAt = (e) => e.target?.closest?.('[data-pl-who]')?.dataset?.plWho || '';
 
-  // 先按最终宽度排好卡片内容，再一次读完高度。标题、对话和外派任务换行都会计入行高。
+  // 先按最终宽度排好卡片内容，再一次读完高度。标题换行、对话、分工清单有几行都会计入行高。
   // days：已完成的展开到图上时，一天一块（doneColumns 给的，从早到晚），排在「正在做」左边；每一块带着铺开的卡片（day.nodes，
   // 分成 day.cols 那几小列）和这一天没铺开的那张摞卡（day.el，没有就是 null）。没展开时是空的，画法和以前一样
   function layout(tasks, level, nodes, done, days) {
@@ -701,8 +674,13 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     const wait = t.status === 'todo' || isFrozen(t) ? waitLabel(t, byId) : null;
     // 底下一行没有别的可写时，编号提到名字那一行，卡片矮一截
     const foot = !!(wait || ex.sess);
+    const jobs = taskJobs(t);
     // 待验收的：最近那项外派任务验没验过，写一句；每条检查在右边的面板里看
-    const brief = t.status === 'review' ? taskJobs(t).map(checkBrief).filter(Boolean).pop() : null;
+    const brief = t.status === 'review' ? jobs.map(checkBrief).filter(Boolean).pop() : null;
+    // 分工清单：一人一行，谁干了哪一部分。点某一行，右边面板打开并滚到那个人
+    const parts = partsFor(t);
+    // 外派断了网在等重试：单写一行
+    const net = jobs.filter((j) => !j.netRetryAt || !j.retriedBy).slice(-3).map(jobNetNote).filter(Boolean).pop();
     const id = h('span', { class: 'id', text: t.id });
     const node = h('div', {
       class: `node st-${t.status}${isFrozen(t) ? ' frozen' : ''}${thawWait(t) ? ' thaw' : ''}${f.sel === t.id ? ' sel' : ''}${flashing(t.id) ? ' flash' : ''}`,
@@ -710,10 +688,11 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     },
     h('div', { class: 'nt', text: t.title, title: t.title }),
     h('div', { class: 'nm' }, whoAvatar(t.who), h('span', { class: 'owner', text: name, title: name }),
-      // 派出去的活自己带着转圈和用时，名字旁边不再转一个
-      !doing ? stChip(t.status) : ex.chips.some((j) => j.status === 'running') ? null : h('span', { class: 'spin', role: 'img', 'aria-label': ST.doing, title: ST.doing }), foot ? null : id),
+      // 清单里正在做的那一行自己带着转圈和用时，名字旁边不再转一个
+      !doing ? stChip(t.status) : parts.some((p) => p.status === 'running') ? null : h('span', { class: 'spin', role: 'img', 'aria-label': ST.doing, title: ST.doing }), foot ? null : id),
     ex.live ? h('div', { class: 'step', title: ex.live, text: ex.live }) : null,
-    ex.chips.length || brief ? h('div', { class: 'jobs' }, ex.chips.map(jobChip), brief ? h('span', { class: `ck-brief ${brief.cls}`, text: brief.text }) : null) : null,
+    partsList(parts),
+    net || brief ? h('div', { class: 'pl-foot' }, net ? h('span', { class: 'pl-note', text: net, title: net }) : null, brief ? h('span', { class: `ck-brief ${brief.cls}`, text: brief.text }) : null) : null,
     !foot ? null : h('div', { class: 'node-foot' }, wait,
       ex.sess ? h('span', { class: 'sess-tag', text: sessionLabel(ex.sess, 10), title: `${sessionLabel(ex.sess)}在做` }) : null,
       id),
@@ -721,7 +700,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     return bindNode(node, t);
   }
 
-  // 已完成的卡：比没完成的安静、矮，只写标题、负责人、完成时间和外派小标签；只读，没有拉线的小圆点，不能拖去换人
+  // 已完成的卡：比没完成的安静、矮，只写标题、负责人、完成时间，下面一排参与的人的小头像加一句话（谁干了什么停上去看，点开看详细的）；
+  // 只读，没有拉线的小圆点，不能拖去换人
   function doneNode(t) {
     const name = whoLabel(t.who);
     const at = doneTime(t);
@@ -731,19 +711,13 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     const tick = h('span', { class: 'done-at', title: day ? `${ST.done} · ${new Date(at).toLocaleString('zh-CN')}` : ST.done });
     tick.innerHTML = `<svg viewBox="0 0 12 12" role="img" aria-label="${ST.done}">${ST_ICON.done}</svg>`;
     if (when) tick.append(h('time', { text: when }));
-    // 外派小标签照现有的画，但不转圈
-    const chips = extrasOf(t, NO_LIVE).chips.map((j) => {
-      const chip = jobChip(j);
-      chip.querySelector('.spin')?.remove();
-      return chip;
-    });
     const node = h('div', {
       class: `node past st-done${f.sel === t.id ? ' sel' : ''}${flashing(t.id) ? ' flash' : ''}`,
       'data-id': t.id, tabindex: '0', role: 'button', title: t.note || t.title,
     },
     h('div', { class: 'nt', text: t.title, title: t.title }),
     h('div', { class: 'nm' }, whoAvatar(t.who), h('span', { class: 'owner', text: name, title: name }), tick),
-    chips.length ? h('div', { class: 'jobs' }, chips) : null);
+    partFacesEl(partsFor(t)));
     return bindNode(node, t);
   }
 
@@ -1138,7 +1112,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const endPointer = (e) => {
     if (f.link) linkEnd(e.type === 'pointercancel');
     else if (f.pan) {
-      const { moved, edge, open } = f.pan;
+      const { moved, edge, open, who } = f.pan;
       f.pan = null;
       canvas.classList.remove('panning');
       if (moved) {
@@ -1147,9 +1121,9 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
         if (open && a?.dataset?.id === open && nodesEl.contains(a)) a.blur();
         return;
       }
-      // 按在已完成的卡上没拖动：点开这件任务
+      // 按在已完成的卡上没拖动：点开这件任务（按在谁的头像上，面板滚到那个人）
       if (open) {
-        if (e.type !== 'pointercancel') select(open);
+        if (e.type !== 'pointercancel') select(open, who);
       } else if (edge) pickEdge(edge);
       else if (f.sel || f.edge || f.history) select(null);
     } else if (f.drag) dragEnd(e);
@@ -1179,11 +1153,13 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     if (e.button !== 0 || f.link) return;
     e.stopPropagation();
     stopMotion();
+    // 按在分工清单的某一行上：没拖动的话，点开以后面板滚到那个人
+    const who = whoAt(e);
     // 已完成的卡只读，不能拖去换人：按住拖动就是拖画布，没拖动算点开
     if (t.status === 'done') {
-      f.pan = { x: e.clientX, y: e.clientY, tx: f.tx, ty: f.ty, moved: false, edge: null, open: t.id };
+      f.pan = { x: e.clientX, y: e.clientY, tx: f.tx, ty: f.ty, moved: false, edge: null, open: t.id, who };
       canvas.classList.add('panning');
-    } else f.drag = { t, node, x: e.clientX, y: e.clientY, moved: false, lane: laneOf(t) };
+    } else f.drag = { t, node, x: e.clientX, y: e.clientY, moved: false, lane: laneOf(t), who };
     canvas.setPointerCapture(e.pointerId);
   }
   function dragMove(e) {
@@ -1208,7 +1184,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     f.drag = null;
     lanesEl.querySelectorAll('.lane.drop').forEach((el) => el.classList.remove('drop'));
     highlight();
-    if (e.type !== 'pointercancel' && !d.moved) return select(d.t.id);
+    if (e.type !== 'pointercancel' && !d.moved) return select(d.t.id, d.who);
     const l = laneAt(e.clientY);
     d.node.style.transform = '';
     d.node.classList.remove('dragging');
@@ -1366,7 +1342,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   }
 
   // ---------- 编辑面板 ----------
-  function select(id) {
+  // who：从卡片的分工清单点过来的，是点了谁的那一行。面板里「分工」展开、那个人的那一块标出来，滚到看得见的地方
+  function select(id, who = '') {
     const wasHistory = f.history;
     f.history = false;
     f.historySig = '';
@@ -1378,8 +1355,11 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       closeMonPanel();
     }
     nodesEl.querySelectorAll('.node').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
+    pickPart(T.project, id, who);
     renderPanel(true);
     panel.scrollTop = 0;
+    const hot = who ? panel.querySelector('.pp.on') : null;
+    if (hot) panel.scrollTop = Math.max(0, Math.round(hot.getBoundingClientRect().top - panel.getBoundingClientRect().top) - 12);
     if (f.L) renderEdges();
     if (id) reveal(id);
     if (wasHistory) (id ? panel.querySelector('button') : listBtn)?.focus({ preventScroll: true });
@@ -1466,6 +1446,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
           })
         : h('span', { class: 'hud-empty', text: '没有别的任务' }),
     );
+    // 做完的任务：最上面是分工（谁负责了什么，默认展开），「进程」「编辑任务」各收成一行，点开再看
+    const done = t.status === 'done';
     // 进程和冻结按钮：冻结、解冻马上生效，只重画这一块，正在改的字不丢
     const procBox = h('div', { class: 'proc-wrap' });
     const drawProc = (focus) => {
@@ -1475,7 +1457,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
         : cur.status === 'todo'
           ? h('button', { class: 'btn small fz-btn', type: 'button', onclick: () => freezeOne(cur, true) }, snowIcon(), '冻结此任务')
           : null;
-      fill(procBox, h('div', { class: 'block-title', text: '进程' }), processView(cur), btn ? h('div', { class: 'fz-act' }, btn) : null);
+      // 收成一行时标题写在那一行上，这里不再写一遍
+      fill(procBox, done ? null : h('div', { class: 'block-title', text: '进程' }), processView(cur), btn ? h('div', { class: 'fz-act' }, btn) : null);
       if (focus) procBox.querySelector('.fz-btn')?.focus();
     };
     const freezeOne = async (cur, on) => {
@@ -1483,12 +1466,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       if (panel.dataset.id === t.id && !panel.hidden) drawProc(true);
     };
     drawProc();
-    fill(
-      panel,
-      h('h3', {}, `任务 ${t.id}`, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => select(null) })),
-      costBox(t),
-      procBox,
-      h('div', { class: 'edit-fold', text: '编辑任务' }),
+    const fields = [
       h('label', { class: 'field' }, h('span', { text: '任务名称' }), title),
       h('label', { class: 'field' }, h('span', { text: '任务描述' }), desc),
       h('div', { class: 'field' }, h('span', { text: '负责人' }), whoBox),
@@ -1531,6 +1509,17 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
           },
         }),
       ),
+    ];
+    const foldKey = (what) => `${what}:${T.project || ''}:${t.id}`;
+    // 分工（partsBox）自己读、自己刷新：数据晚到、有人做完一段时只重画它那一块，这里正在改的字不动
+    fill(
+      panel,
+      h('h3', {}, `任务 ${t.id}`, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => select(null) })),
+      partsBox(t),
+      costBox(t),
+      done
+        ? [foldBox(foldKey('proc'), 'proc-fold', '进程', procBox), foldBox(foldKey('edit'), 'edit-box', '编辑任务', fields)]
+        : [procBox, h('div', { class: 'edit-fold', text: '编辑任务' }), ...fields],
     );
     return title;
   }
@@ -1802,11 +1791,26 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   async function update() {
     if (!f.visible) return;
     await loadFeed();
+    if (!f.visible) return;
+    // 卡片上的分工清单（谁干了哪一部分）：loadParts 自己掌握多久读一次。这个项目头一回读就等它读回来再画（最多等 0.6 秒），
+    // 免得卡片先矮后高跳一下
+    const parts = loadParts(T.project);
+    if (parts.reading && !parts.loaded) await Promise.race([parts.reading, new Promise((r) => setTimeout(r, 600))]);
+    // 还在读（平时的刷新，或者头一回没等到）：读回来和现在不一样（stamp 变了）就马上再画一次，不等下一轮刷新
+    if (parts.reading && f.partsWait !== parts.reading) {
+      const stamp = parts.stamp;
+      f.partsWait = parts.reading;
+      parts.reading.then(() => {
+        if (parts.stamp !== stamp) update();
+      });
+    }
     if (!f.visible || f.drag || f.link || f.pan) return;
     syncProject();
+    // 面板里的「分工」自己看要不要重画，和面板别处能不能重画无关（正在改字时也照常更新）
+    if (f.sel && !panel.hidden) refreshParts(panel);
     const p = currentProject();
     // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去
-    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now())]);
+    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp]);
     if (sig === f.sig) {
       doneCard.querySelectorAll('small').forEach((el, i) => {
         if (!f.L?.done[i]) return;

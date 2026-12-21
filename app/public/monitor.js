@@ -38,6 +38,25 @@ const TASK_ST = { todo: '待开始', doing: '进行中', review: '待验收', do
 const KIND_TEXT = { 'claude:consult': '出建议', 'codex:write': '写代码', 'codex:review': '审查', 'codex:read': '调研', 'gemini:plan': '出方案', 'gemini:copy': '看文案', 'gemini:ask': '咨询' };
 // 按位子的干活方式说（接替的外派任务是别家坐上来，干的还是这个位子的活）
 const MODE_TEXT = { consult: '出建议', write: '写代码', review: '审查', read: '调研', plan: '出方案', copy: '看文案', ask: '咨询' };
+// 分工里一个人干的一段是哪种活（后台 /parts 的 part）。接替、重来、接着做要带上原本在干什么（mode），返工和审查要带第几次，见 partText
+const PART_TEXT = {
+  write: '写代码', rework: '返工', resume: '接着做', cover: '接替', retry: '重来',
+  review: '审查', read: '调研', plan: '出方案', copy: '看文案', consult: '出建议', ask: '咨询',
+  check: '验收', merge: '合并', discard: '放弃改动', direct: '自己动手', accept: '改了状态',
+};
+// 已完成的卡上那句最短的话：按原本是哪种活（mode）各说一个词
+const PART_SHORT = { write: '写', review: '审', read: '调研', plan: '方案', copy: '文案', consult: '建议', ask: '咨询' };
+// 技能是怎么用上的（后台的 status）→ [说法, 样子]，从哪来的（source）。记录页（history.js）和任务面板的分工共用
+const SKILL_ST = {
+  'used-assigned': ['已使用（已分配）', 'ok'],
+  'used-asked': ['已使用（已指定）', 'ok'],
+  'asked-unused': ['指定但未使用', 'warn'],
+  'read-failed': ['读取失败', 'bad'],
+  unauthorized: ['未分配却使用', 'warn'],
+  builtin: ['工具自带', 'plain'],
+  'old-record': ['早期记录（无法判断）', 'plain'],
+};
+const skillSourceText = (source) => (source === 'builtin' ? '工具自带' : '中控技能库');
 const engineText = (e) => S.engines?.[e]?.label || e || '';
 // 接手、顶班的人统称小时工：用职位表里 id 为 temp 的那个职位的名字（用户可能改过名），找不到就写「小时工」。app.js、roles.js、now.js 也用
 const tempName = () => roleById('temp')?.name || '小时工';
@@ -797,6 +816,670 @@ function paintCost(box, c) {
     fill(box, summary, body);
     box.open = wasOpen;
   });
+}
+
+// ---------- 一件任务的分工：谁干了哪一部分、用了什么 ----------
+// 数据来自后台的 /parts（字段见 开发说明.md 的接口那一节）：parts 一项是一个人干的一段，people 一项是一个人在这件任务里的合计。
+// 任务卡上的短清单（partsList）、已完成卡上的一排头像（partFacesEl）、任务面板里一人一块的详情（partsBox）都在这里，别的页面也能直接用
+const partLive = (p) => p.status === 'running' || p.status === 'queued';
+const partBad = (p) => !!p.needsHuman || p.status === 'failed' || p.status === 'lost' || p.status === 'stopped';
+// 这几段接替的是谁（当时的职位名）；没有接替给 ''
+const partCovering = (list) => [...new Set(list.map((p) => p.coveringName).filter(Boolean))].join('、');
+
+// 一段是哪种活。接替的人名字那里已经写了接替谁，这里写接过来干的是什么
+function partText(p) {
+  const mode = MODE_TEXT[p.mode] || '';
+  if (p.part === 'cover') return mode || PART_TEXT.cover;
+  if (p.part === 'retry') return mode ? `${mode}重来` : PART_TEXT.retry;
+  if (p.part === 'resume') return p.mode === 'write' ? '接着写' : mode ? `接着${mode}` : PART_TEXT.resume;
+  if (p.part === 'review' && p.round > 1) return `第 ${p.round} 轮审查`;
+  if (p.part === 'rework' && p.round > 1) return `第 ${p.round} 次返工`;
+  if (p.part === 'accept' && p.summary) return `改为「${p.summary}」`;
+  return PART_TEXT[p.part] || mode || '处理任务';
+}
+// 一个人的几段并成一句：「写代码、返工 2 次」「审查 2 轮」。同一种活只写一次，后面带次数；只有一段时照 partText 写（带第几轮）
+function partsText(list) {
+  if (list.length === 1) return partText(list[0]);
+  const count = new Map();
+  for (const p of list) {
+    const text = p.part === 'review' || p.part === 'rework' ? PART_TEXT[p.part] : partText(p);
+    count.set(text, (count.get(text) || 0) + 1);
+  }
+  return [...count].map(([text, n]) => (n < 2 ? text : `${text} ${n} ${text === PART_TEXT.review ? '轮' : '次'}`)).join('、');
+}
+
+// 任务卡上的分工清单怎么排（不碰页面，测试直接用）。parts 已经按开始时间排好。
+// 一人一行，按出场先后：同一个人做完的几段并成一行，正在做（排队也算）的那一段单独一行。
+// 超过 max 行：每人只留一行（正在做的也并进去，这一行照样算正在做）；还放不下就留 max - 1 行，
+// 手上有活的人先留、其余按出场先后，剩下的在 rest 里，more 是剩下几个人（画成「还有 N 人」）
+function partRows(parts, max = 4) {
+  const list = (parts || []).filter(Boolean);
+  const build = (split) => {
+    const rows = [];
+    const mine = new Map();
+    for (const p of list) {
+      const live = partLive(p);
+      if (live && split) {
+        rows.push({ who: p.who, parts: [p], live: p });
+        continue;
+      }
+      if (!mine.has(p.who)) {
+        mine.set(p.who, { who: p.who, parts: [], live: null });
+        rows.push(mine.get(p.who));
+      }
+      const row = mine.get(p.who);
+      row.parts.push(p);
+      if (live) row.live = p;
+    }
+    return rows;
+  };
+  let rows = build(true);
+  if (rows.length <= max) return { rows, more: 0, rest: [] };
+  rows = build(false);
+  if (rows.length <= max) return { rows, more: 0, rest: [] };
+  const keep = new Set(rows.filter((r) => r.live).slice(0, max - 1));
+  for (const r of rows) if (keep.size < max - 1) keep.add(r);
+  const rest = rows.filter((r) => !keep.has(r));
+  return { rows: rows.filter((r) => keep.has(r)), more: rest.length, rest };
+}
+
+// 这一段（或这个人的合计）是谁：头像用哪个、名字怎么写。项目经理用现成的取法（改过名字的写改过的），接替的统称小时工，
+// 别的职位写当时的名字；职位已经删掉的只剩名字
+function partPerson(p) {
+  if (p.who === 'user') return { av: 'user', name: '你' };
+  if (p.who === 'main') return { av: mainRole(), name: pmName() };
+  if (p.who === 'temp') return { av: roleOnEngine(roleById('temp') || { id: 'temp', name: tempName() }, p.engine), name: tempName() };
+  const r = roleById(p.who);
+  return { av: r ? roleOnEngine(r, p.engine) : { name: p.name || '' }, name: p.name || r?.name || ENGINE_NAME[p.engine] || '' };
+}
+// 清单一行是谁：「后端大师」「小时工接替后端大师」
+const partRowName = (row) => partPerson(row.live || row.parts[0]).name + (partCovering(row.parts) ? `接替${partCovering(row.parts)}` : '');
+
+const partFailText = (p) => (p.needsHuman ? '需要人工干预' : p.part === 'check' ? '没过' : p.status === 'lost' ? '已中断' : p.status === 'stopped' ? '已停止' : '已失败');
+// 没做成的原因，卡片上只写头几个字：额度的问题写额度，别的写结果的第一句，都没有就写状态
+function partWhy(p) {
+  if (p.needsHuman || p.part === 'check' || p.status === 'stopped') return partFailText(p);
+  return jobById(p.jobId)?.quota?.reason || firstLine(plainText(p.summary || ''), 8) || partFailText(p);
+}
+// 清单一行最后的状态：做完的打勾（后面可以带一句结果），在做的转圈加用时，排队的写排队，没做成的打叉、写原因的头几个字。
+// 一行里几段时看最后那一段（审了两轮，看第二轮的结论）
+function partRowState(row) {
+  const p = row.live || row.parts[row.parts.length - 1];
+  if (row.live) {
+    if (p.status !== 'queued') return { cls: 'live', clock: p.started, approx: !!p.approx };
+    const j = jobById(p.jobId);
+    return { cls: 'queued', text: j ? queueText(j) : '排队中' };
+  }
+  if (partBad(p)) return { cls: 'bad', text: partWhy(p) };
+  if (p.mustFix) return { cls: 'warn', text: `${p.mustFix} 项必改` };
+  if (p.unchecked) return { cls: 'warn', text: '没验就合了' };
+  return { cls: 'ok', text: p.suggestions ? `${p.suggestions} 条建议` : '' };
+}
+// 一段的结果，一条一句：验收跑了几次、改了几个文件、几项必改几条建议、采纳了还是放弃了
+function partResult(p) {
+  const bits = [];
+  if (p.part === 'check' && p.runs) {
+    const ok = p.status === 'done';
+    bits.push(p.runs > 1 ? `跑了 ${p.runs} 次，${ok ? '最后通过' : '最后没过'}` : `跑了 1 次，${ok ? '通过' : '没过'}`);
+  } else if (partBad(p)) bits.push(partFailText(p));
+  if (p.changes) bits.push(`改了 ${p.changes} 个文件`);
+  if (p.mustFix != null) bits.push(p.mustFix ? `${p.mustFix} 项必改` : '没有必改项');
+  if (p.suggestions) bits.push(`${p.suggestions} 条建议`);
+  if (p.unchecked) bits.push('没验就合了');
+  else if (p.outcome === 'adopted' && p.part !== 'merge') bits.push('已采纳');
+  if (p.outcome === 'discarded' && p.part !== 'discard') bits.push('已放弃');
+  return bits;
+}
+// 用了多久（毫秒 → 字），和别处的用时一个写法
+const partTook = (ms) => (ms < 1000 ? '不到 1 秒' : dur(new Date(0), new Date(ms)));
+// 什么时候：今天的只写几点，别的日子带上日期；没有时间给 ''
+function partWhen(t, now = Date.now()) {
+  const d = new Date(t ?? NaN);
+  if (!Number.isFinite(d.getTime())) return '';
+  const day = (x) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  return day(d) === day(new Date(now)) ? hhmm(d) : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${hhmm(d)}`;
+}
+// 做完的一段用了多久。合并、放弃、改状态是一下子的事，不写；自己动手的时间是估的，写「约」
+const partSpan = (p, label = '') => (['merge', 'discard', 'accept'].includes(p.part) || !(p.ms >= 0) ? '' : `${p.approx ? '约 ' : label}${partTook(p.ms)}`);
+const APPROX_NOTE = '从任务标成进行中到状态变了的时间，不是实际干了这么久';
+// 一行的完整说明（鼠标停上去看）：谁、干了什么，每一段什么时候、多久、结果、是哪项外派
+function partRowTip(row) {
+  const lines = [`${partRowName(row)} · ${partsText(row.parts)}`];
+  for (const p of row.parts) {
+    const took = partLive(p) ? (p.status === 'queued' ? '排队中' : '正在做') : partSpan(p, '用时 ');
+    const bits = [partWhen(p.started), took, ...partResult(p), p.jobId && p.key === p.jobId ? `编号：${p.jobId}` : ''].filter(Boolean);
+    lines.push(bits.length ? `${partText(p)}：${bits.join(' · ')}` : partText(p));
+  }
+  return lines.join('\n');
+}
+
+// 状态记号：勾、叉、叹号、排队的小圈，用样式画（style.css 的 .pl-mk）。旁边没有字时读屏念这几个词。
+// 状态的类名都带 is-，免得撞上别处的 .warn、.live
+const PART_MARK = { ok: '做完了', warn: '要处理', bad: '没做成', queued: '排队中' };
+const partMark = (cls) => h('i', { class: `pl-mk is-${cls}`, role: 'img', 'aria-label': PART_MARK[cls] || '' });
+const partSpin = () => h('span', { class: 'spin', role: 'img', 'aria-label': '正在做' });
+function partStateEl(st) {
+  if (st.cls === 'live') {
+    const iso = st.clock == null ? null : new Date(st.clock).toISOString();
+    return h('span', { class: 'pl-st' }, partSpin(), st.approx ? '约 ' : null, iso ? h('span', { 'data-clock': iso, text: dur(iso) }) : null);
+  }
+  return h('span', { class: 'pl-st' }, st.cls === 'queued' ? null : partMark(st.cls), st.text ? h('span', { text: st.text }) : null);
+}
+// 清单的一行。不是按钮（任务卡本身是一个按钮，里面不再套按钮）：data-pl-who 记着是谁，卡片按下时认出点的是哪一行
+function partRowEl(row) {
+  const person = partPerson(row.live || row.parts[0]);
+  const covering = partCovering(row.parts);
+  const st = partRowState(row);
+  const tip = partRowTip(row);
+  return h(
+    'div',
+    { class: `pl-row is-${st.cls}`, 'data-pl-who': row.who, title: tip },
+    avatar(person.av, '', tip),
+    h('span', { class: 'pl-who', text: person.name }),
+    // 名字那一列各行对齐；后面这一格里左边写干了哪一部分，右边是状态
+    h('span', { class: 'pl-rest' }, h('span', { class: 'pl-what', text: (covering ? `接替${covering} · ` : '') + partsText(row.parts) }), partStateEl(st)),
+  );
+}
+// 任务卡上的分工清单；还没人动过的任务（没有分工）返回 null
+function partsList(parts, max = 4) {
+  const { rows, more, rest } = partRows(parts, max);
+  if (!rows.length) return null;
+  return h(
+    'div',
+    { class: 'pl' },
+    rows.map(partRowEl),
+    more ? h('div', { class: 'pl-more', text: `还有 ${more} 人`, title: rest.map((r) => `${partRowName(r)}：${partsText(r.parts)}`).join('\n') }) : null,
+  );
+}
+
+// 外派的网络提示：自己断了网在等重试，或者是接着断网的那一项重新做的。任务卡上单写一行（清单里看不出是在等网络）
+function jobNetNote(j) {
+  const prior = j.status === 'running' && j.parent && jobById(j.parent);
+  return networkNote(j) || (prior?.netRetryAt && prior.statusNote) || '';
+}
+
+// 已完成的卡上（不碰页面，测试直接用）：参与的人按出场先后，最多 max 个头像、多的给 more；一句最短的话「3 人 · 写、审、返工 1 次」；
+// tip 是停上去的提示，一人一行写他干了什么
+function partFaces(parts, max = 4) {
+  const list = (parts || []).filter(Boolean);
+  const by = new Map();
+  for (const p of list) {
+    if (!by.has(p.who)) by.set(p.who, []);
+    by.get(p.who).push(p);
+  }
+  const people = [...by.values()].map((segs) => ({ who: segs[0].who, segs, tip: `${partRowName({ parts: segs })}：${partsText(segs)}` }));
+  const words = [];
+  let rework = 0;
+  const say = (w) => words.includes(w) || words.push(w);
+  for (const p of list) {
+    if (p.part === 'rework') {
+      rework++;
+      say(PART_TEXT.rework);
+    } else if (p.part === 'direct') say('自己做');
+    else if (PART_SHORT[p.mode]) say(PART_SHORT[p.mode]);
+  }
+  // 只有验收、合并这类动作的（没有哪种活可说），照清单的说法写
+  const said = words.length ? words.map((w) => (w === PART_TEXT.rework ? `${w} ${rework} 次` : w)).join('、') : list.length ? partsText(list) : '';
+  return { faces: people.slice(0, max), more: Math.max(0, people.length - max), text: people.length ? `${people.length} 人 · ${said}` : '', tip: people.map((x) => x.tip).join('\n') };
+}
+// 已完成的卡上那一排：小头像加一句话；没有分工返回 null
+function partFacesEl(parts, max = 4) {
+  const f = partFaces(parts, max);
+  if (!f.faces.length) return null;
+  return h(
+    'div',
+    { class: 'pl-faces', title: f.tip },
+    h(
+      'span',
+      { class: 'pl-avs' },
+      f.faces.map((x) => {
+        const el = avatar(partPerson(x.segs[0]).av, '', x.tip);
+        el.setAttribute('data-pl-who', x.who);
+        return el;
+      }),
+      f.more ? h('span', { class: 'pl-plus', text: `+${f.more}` }) : null,
+    ),
+    h('span', { class: 'pl-say', text: f.text }),
+  );
+}
+
+// 每个项目的分工清单：项目名 → { at, key, tasks, sigs, stamp, loaded, failAt, reading }。任务卡和面板共用一份。
+// 有人在干活时隔 5 秒读一次；没人干活时任务图或外派有变化才读；页面不在前台不读。没读到时留着上次的，1 分钟内不再问；
+// 一次都没读到过（旧后台没有这个接口）就是空的：卡片上不画清单，面板里不出现这一块。
+// stamp：读回来的和上次不一样就加一，各视图拿它判断要不要重画
+const PARTS_LIVE = 5000;
+const PARTS_GAP = 2000;
+const PARTS_RETRY = 60000;
+const PARTS_DETAIL_LIVE = 10000;
+const partsOf = new Map();
+const partsBusy = (project) =>
+  (S.jobs || []).some((j) => j.project === project && (j.status === 'running' || j.status === 'queued')) || (S.projects || []).some((p) => p.name === project && p.state === 'working');
+// 任务图或外派有没有变（新派、做完、验了、采纳、改了状态、换了人）：变了就该重读
+const partsChangeKey = (project) =>
+  JSON.stringify([
+    T.project === project ? T.tasks.map((t) => [t.id, t.status, t.who, t.updated]) : 0,
+    (S.jobs || []).filter((j) => j.project === project).map((j) => [j.id, j.status, j.outcome, j.mustFix, j.checks?.length, !!j.needsHuman]),
+  ]);
+// 一件任务的分工有没有变（要不要重画）。正在做的那段每次读回来用时都不一样，不算变
+const partSig = (e) =>
+  JSON.stringify([
+    (e?.parts || []).map((p) => [
+      p.key, p.who, p.name, p.engine, p.model, p.part, p.mode, p.round, p.status, p.started, p.ended, partLive(p) ? 0 : p.ms,
+      p.changes, p.mustFix, p.suggestions, p.outcome, p.needsHuman, p.summary, p.tokens, p.coveringName, p.runs, p.failed, p.unchecked,
+      p.approx, p.asName, p.inferred, p.shared, p.toolCount, p.errorCount, p.skills?.length,
+    ]),
+    (e?.people || []).map((x) => [x.who, x.tokens, x.jobs]),
+  ]);
+function loadParts(project) {
+  if (!partsOf.has(project)) partsOf.set(project, { at: 0, key: null, tasks: {}, sigs: new Map(), stamp: 0, loaded: false, failAt: 0, reading: null });
+  const c = partsOf.get(project);
+  if (!project || c.reading || document.hidden) return c;
+  const now = Date.now();
+  if (c.failAt && now - c.failAt < PARTS_RETRY) return c;
+  // 上次没读到的，过了 1 分钟直接再读；读到过的看新旧
+  if (c.at && !c.failAt) {
+    const age = now - c.at;
+    if (age < PARTS_GAP) return c;
+    if (partsBusy(project) ? age < PARTS_LIVE : partsChangeKey(project) === c.key) return c;
+  }
+  c.at = now;
+  c.key = partsChangeKey(project);
+  c.reading = api(`/api/projects/${enc(project)}/parts`)
+    .then((d) => {
+      const tasks = d.tasks && typeof d.tasks === 'object' && !Array.isArray(d.tasks) ? d.tasks : {};
+      const sigs = new Map(Object.entries(tasks).map(([id, e]) => [id, partSig(e)]));
+      const same = sigs.size === c.sigs.size && [...sigs].every(([id, sig]) => c.sigs.get(id) === sig);
+      c.tasks = tasks;
+      c.sigs = sigs;
+      c.loaded = true;
+      c.failAt = 0;
+      if (!same) c.stamp++;
+    })
+    .catch(() => {
+      c.failAt = Date.now();
+    })
+    .then(() => {
+      // 从读完那一刻起算新旧：后台回得慢时不会一条接一条地问
+      c.at = Date.now();
+      c.reading = null;
+    });
+  return c;
+}
+// 一件任务的明细（每一段用了哪些工具、技能，改了哪些文件，跑了哪些检查；项目经理自己的那一份）：贵一些，只在打开面板时读。
+// 做完的读一次就够；还在做的（live）隔 10 秒再读；清单里这件任务变了（ver 对不上）也重读。没读到记 failed，下次点开再读。
+// ver 是这次问的时候清单是哪一版，got 是手上这份明细对应哪一版
+const partsDetail = new Map();
+function loadTaskParts(project, id, { live = false, ver = '' } = {}) {
+  const k = `${project}\n${id}`;
+  if (!partsDetail.has(k)) partsDetail.set(k, { at: 0, ver: null, got: null, data: null, failed: false, reading: null });
+  const c = partsDetail.get(k);
+  if (!project || c.reading || document.hidden) return c;
+  const age = Date.now() - c.at;
+  if (c.at && !(live && age >= PARTS_DETAIL_LIVE) && !(ver !== c.ver && age >= PARTS_GAP)) return c;
+  c.at = Date.now();
+  c.ver = ver;
+  c.reading = api(`/api/projects/${enc(project)}/parts/${enc(id)}`)
+    .then((d) => {
+      if (!Array.isArray(d?.parts)) throw new Error('没有分工');
+      c.data = d;
+      c.got = ver;
+      c.failed = false;
+    })
+    .catch(() => {
+      c.failed = true;
+    })
+    .then(() => {
+      c.at = Date.now();
+      c.reading = null;
+    });
+  return c;
+}
+
+// 工具清单怎么列（不碰页面，测试直接用）：按次数从多到少。接进来的外部工具（名字是 mcp__来源__工具）只写工具名，来源单独给；
+// 同一个来源有两个及以上的并成一行（items 里是每一个），点开再看
+function toolRows(tools) {
+  const rows = [];
+  const bySource = new Map();
+  for (const x of tools || []) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(String(x.tool || ''));
+    const row = { name: m ? m[2] : String(x.tool || ''), source: m ? m[1] : '', n: x.n || 0, errors: x.errors || 0 };
+    if (!m) rows.push(row);
+    else {
+      if (!bySource.has(row.source)) bySource.set(row.source, []);
+      bySource.get(row.source).push(row);
+    }
+  }
+  for (const [source, items] of bySource) {
+    if (items.length < 2) rows.push(items[0]);
+    else rows.push({ name: '', source, n: items.reduce((n, x) => n + x.n, 0), errors: items.reduce((n, x) => n + x.errors, 0), items: items.sort((a, b) => b.n - a.n) });
+  }
+  return rows.sort((a, b) => b.n - a.n);
+}
+// 一个人在这件任务里用了什么（不碰页面，测试直接用）：把他每一段的明细合起来。segs 是他的每一段，detail 是明细接口的 detail；
+// main 只在项目经理那一块传（他自己的工具和技能在 main 里）。tools 是 null 表示没有运行记录；bare 是有几项外派没有运行记录；
+// recorded 是技能有没有记录；检查只算在验收的那一段上，免得写代码的人和验收的人各列一遍
+function partUsed(segs, detail, main) {
+  const tools = new Map();
+  const skills = new Map();
+  const files = [];
+  const checks = [];
+  let logged = 0;
+  let bare = 0;
+  const addTool = (x) => {
+    if (!tools.has(x.tool)) tools.set(x.tool, { tool: x.tool, n: 0, errors: 0 });
+    tools.get(x.tool).n += x.n || 0;
+    tools.get(x.tool).errors += x.errors || 0;
+  };
+  for (const p of segs) {
+    const d = detail?.[p.key];
+    if (!d) continue;
+    // 外派才有运行记录（验收、合并这些动作段没有）：老的外派 tools 是 null
+    if (p.key === p.jobId) {
+      if (d.tools) logged++;
+      else bare++;
+    }
+    for (const x of d.tools || []) addTool(x);
+    for (const s of d.skills || []) skills.set(s.id ?? s.name, s);
+    for (const f of d.files || []) if (!files.includes(f)) files.push(f);
+    if (p.part === 'check') checks.push(...(d.checks || []));
+  }
+  for (const x of main?.tools || []) addTool(x);
+  for (const s of main?.skills || []) skills.set(`${s.source} ${s.name}`, s);
+  const hasTools = main ? Array.isArray(main.tools) : logged > 0;
+  return {
+    tools: hasTools ? [...tools.values()].sort((a, b) => b.n - a.n) : null,
+    bare,
+    recorded: main ? Array.isArray(main.skills) : logged > 0,
+    skills: [...skills.values()],
+    files,
+    checks,
+    since: main?.toolsSince ?? null,
+  };
+}
+// 一句话合计：几个人、几项外派、一共做了多久、用量多少。没有的不写，不写 0
+function partsTotal(data) {
+  const people = data?.people || [];
+  const sum = (k) => people.reduce((n, x) => n + (x[k] || 0), 0);
+  const [jobs, ms, approx, tokens] = [sum('jobs'), sum('ms'), sum('approxMs'), sum('tokens')];
+  return [`${people.length} 人`, jobs ? `${jobs} 项外派` : '', ms ? `共 ${partTook(ms)}` : approx ? `约 ${partTook(approx)}` : '', tokens ? `用量 ${tokenText(tokens)}` : ''].filter(Boolean).join(' · ');
+}
+// 这会儿谁在做什么（面板里这一块收起时的一行摘要）；没有人在做给 ''
+function partsNow(parts) {
+  return (parts || [])
+    .filter(partLive)
+    .map((p) => {
+      const who = partPerson(p).name + (p.coveringName ? `接替${p.coveringName}` : '');
+      return p.status === 'queued' ? `${who}排队中` : `${who}在${partText(p)}`;
+    })
+    .join('，');
+}
+
+// 默认展开的折叠块（做完的任务的分工）：用户自己合上的记在这里，重画后照样合着；默认收起的照旧记在 foldOpen 里
+const foldShut = new Set();
+const partsFoldKey = (project, id) => `parts:${project || ''}:${id}`;
+// 从任务卡的清单点过来时，要标出哪个人的那一块：{ key, who }
+let partsHot = null;
+// 打开一件任务的面板之前调：给了 who，分工这一块展开、那个人的那一块标出来；没给就不标
+function pickPart(project, id, who) {
+  const key = partsFoldKey(project, id);
+  partsHot = id && who ? { key, who } : null;
+  if (!partsHot) return;
+  foldOpen.add(key);
+  foldShut.delete(key);
+}
+
+// 整块收成一行、点标题展开的（任务面板里做完的任务的「进程」「编辑任务」）：原生 details/summary，展开状态记在 foldOpen 里，
+// 面板重画后照样；键盘焦点由 keepFold 放回去
+function foldBox(key, cls, label, ...kids) {
+  const box = h('details', { class: `fold-sect ${cls}`, 'data-fold-key': key }, h('summary', { class: 'fold-h', 'data-fold': key }, h('span', { text: label }), icon('chev', 'i fold-chev')), h('div', { class: 'fs-body' }, ...kids));
+  box.open = foldOpen.has(key);
+  box.addEventListener?.('toggle', () => {
+    if (box.isConnected === false) return;
+    if (box.open) foldOpen.add(key);
+    else foldOpen.delete(key);
+  });
+  return box;
+}
+
+// 任务面板里的「分工」：一句话合计，下面一人一块。手上有清单就马上画好，明细读回来再补上「用了什么」。
+// 做完的任务默认展开，没做完的默认收成一行（写谁在做什么）。这一块自己刷新（syncParts），面板其余的不跟着重画
+function partsBox(t, project = T.project) {
+  const key = partsFoldKey(project, t.id);
+  const box = h('details', { class: 'parts', hidden: true, 'data-parts': t.id, 'data-project': project || '', 'data-fold-key': key });
+  box.addEventListener?.('toggle', () => {
+    if (box.hidden || box.zkEmpty || box.isConnected === false) return;
+    if (box.open) {
+      foldOpen.add(key);
+      foldShut.delete(key);
+    } else {
+      foldOpen.delete(key);
+      foldShut.add(key);
+    }
+  });
+  syncParts(box);
+  return box;
+}
+// 页面每次刷新时调：root 里的分工块各自看一眼要不要重读、重画
+function refreshParts(root) {
+  for (const box of root?.querySelectorAll?.('details[data-parts]') || []) syncParts(box);
+}
+// 数据读回来、清单有变化时只重画这一块：面板别处正在改的字不动，点开的「用了什么」和键盘焦点都留住。没变就不重画
+function syncParts(box) {
+  const id = box.dataset.parts;
+  const project = box.dataset.project || null;
+  const key = partsFoldKey(project, id);
+  const t = T.project === project ? T.tasks.find((x) => x.id === id) : null;
+  const done = t?.status === 'done';
+  const list = loadParts(project);
+  const entry = list.tasks[id]?.parts?.length ? list.tasks[id] : null;
+  const ver = list.sigs.get(id) || '';
+  // 清单里没有这件任务，明细里也不会有，不去问
+  const d = entry ? loadTaskParts(project, id, { live: entry.parts.some(partLive), ver }) : null;
+  // 正在读的：读回来再看一眼。同一次读只挂一回
+  const wait = box.zkWait || (box.zkWait = {});
+  for (const [name, c] of [['list', list], ['detail', d]]) {
+    const reading = c?.reading;
+    if (!reading || wait[name] === reading) continue;
+    wait[name] = reading;
+    reading.then(() => {
+      if (box.isConnected !== false) syncParts(box);
+    });
+  }
+  // 清单比明细新（明细还没跟上）时先照清单画，状态不落后；明细跟上了用明细的
+  const data = d?.data && d.got === ver ? d.data : entry;
+  // 合计的用时每分钟才变一个字，按分钟算进来；正在做的那一段自己每秒走字，不用重画
+  const sig = JSON.stringify([
+    partSig(data), (data?.people || []).map((x) => [Math.floor((x.ms || 0) / 60000), Math.floor((x.approxMs || 0) / 60000)]),
+    d?.data ? [d.data.detail, d.data.main?.tools, d.data.main?.skills, d.data.main?.toolsSince] : 0, !!d?.failed, !!d?.reading && !d.data, done, list.loaded,
+    partsHot?.key === key ? partsHot.who : 0, S.roles.map((r) => [r.id, r.name, r.main, r.faceUrl, r.crop?.face, r.color]),
+  ]);
+  if (box.zkSig === sig) return;
+  box.zkSig = sig;
+  keepFold(box, () => paintParts(box, { key, done, known: list.loaded, data, d }));
+}
+function paintParts(box, { key, done, known, data, d }) {
+  const parts = data?.parts || [];
+  box.zkEmpty = !parts.length;
+  if (!parts.length) {
+    box.open = false;
+    // 做完的任务、后台也读到了，就是没有分工记录：写一句，不空着（点了不展开）。没做完的、还没读到的不占地方
+    box.hidden = !(done && known);
+    if (box.hidden) return fill(box);
+    return fill(box, h('summary', { class: 'fold-h parts-h is-none', 'data-fold': key, tabindex: '-1', onclick: (e) => e.preventDefault() }, h('span', { class: 'parts-lbl', text: '分工' }), h('span', { class: 'parts-sum', text: '没有记录' })));
+  }
+  const people = data.people || [];
+  const total = partsTotal(data);
+  const now = done ? '' : partsNow(parts);
+  const started = Math.min(...parts.map((p) => p.started).filter((n) => n != null));
+  const ctx = { key, d, box, started };
+  const summary = h(
+    'summary',
+    { class: 'fold-h parts-h', 'data-fold': key },
+    h('span', { class: 'parts-lbl', text: '分工' }),
+    h('span', { class: 'parts-sum' + (now ? ' is-live' : ''), text: now || total, title: now ? `${now}\n${total}` : total }),
+    icon('chev', 'i fold-chev'),
+  );
+  const body = h(
+    'div',
+    { class: 'parts-body' },
+    now ? h('div', { class: 'parts-total', text: total }) : null,
+    people.map((person) => partPersonEl(person, parts.filter((p) => p.who === person.who), ctx)),
+  );
+  box.hidden = false;
+  fill(box, summary, body);
+  box.open = foldShut.has(key) ? false : foldOpen.has(key) || done;
+}
+// 一个人的一块：头像、名字、用的是哪家和哪个模型，右边是他的合计；下面是他的每一段；最下面点开看用了什么
+function partPersonEl(person, segs, ctx) {
+  const last = segs[segs.length - 1];
+  const who = partPerson({ who: person.who, name: person.name, engine: last?.engine ?? person.engine });
+  const covering = partCovering(segs);
+  const uniq = (list) => [...new Set(list.filter(Boolean))];
+  const sub = person.who === 'user' ? '' : [uniq(segs.map((p) => ENGINE_NAME[p.engine] || p.engine)).join('、'), uniq(segs.map((p) => prettyModel(p.model))).join('、')].filter(Boolean).join(' · ');
+  const sums = [person.ms ? partTook(person.ms) : '', person.approxMs ? `约 ${partTook(person.approxMs)}` : '', person.tokens > 0 ? `用量 ${tokenText(person.tokens)}` : ''].filter(Boolean).join(' · ');
+  const hot = partsHot?.key === ctx.key && partsHot.who === person.who;
+  return h(
+    'section',
+    { class: 'pp' + (hot ? ' on' : ''), 'data-pp': person.who },
+    h(
+      'div',
+      { class: 'pp-h' },
+      avatar(who.av),
+      h('div', { class: 'pp-id' }, h('b', { text: who.name + (covering ? `接替${covering}` : ''), title: who.name + (covering ? `接替${covering}` : '') }), sub ? h('small', { text: sub, title: sub }) : null),
+      sums ? h('span', { class: 'pp-sum', text: sums, title: person.approxMs ? APPROX_NOTE : null }) : null,
+    ),
+    h('ul', { class: 'pp-segs' }, segs.map(partSegEl)),
+    person.who === 'user' ? null : partUsedFold(person, segs, ctx),
+  );
+}
+// 一段：干了什么、什么时候、多久，下面是结果和用量，再下面是结果的第一句和「看结果」
+function partSegEl(p) {
+  const cls = partLive(p) ? (p.status === 'queued' ? 'queued' : 'live') : partBad(p) ? 'bad' : p.mustFix || p.unchecked ? 'warn' : 'ok';
+  const iso = p.started == null ? null : new Date(p.started).toISOString();
+  const when = partWhen(p.started);
+  const took = cls === 'live' ? (iso ? h('span', {}, p.approx ? '约 ' : null, h('span', { 'data-clock': iso, text: dur(iso) })) : null) : cls === 'queued' ? '排队中' : partSpan(p) || null;
+  const what = partText(p) + (p.part === 'direct' && p.asName && p.asName !== pmName() ? `（以${p.asName}的身份）` : '');
+  const res = [
+    ...partResult(p),
+    p.tokens > 0 ? `用量 ${tokenText(p.tokens)}` : '',
+    p.shared?.length ? `和 ${p.shared.join('、')} 一起` : '',
+    p.inferred ? '派活时没挂任务号，按账本归到这件任务' : '',
+  ].filter(Boolean);
+  // 结果只写第一句（改状态那一段的 summary 是状态字样，已经写在「改为…」里了）
+  const said = p.part === 'accept' ? '' : firstLine(plainText(p.summary || ''), 120);
+  const isJob = !!p.jobId && p.key === p.jobId;
+  return h(
+    'li',
+    { class: `pp-seg is-${cls}`, 'data-part': p.key },
+    cls === 'live' ? partSpin() : partMark(cls),
+    h(
+      'div',
+      { class: 'pp-main' },
+      h('div', { class: 'pp-l1' }, h('span', { class: 'pp-what', text: what }), h('span', { class: 'pp-when', title: p.approx ? APPROX_NOTE : null }, when, when && took ? ' · ' : null, took)),
+      res.length ? h('div', { class: 'pp-res', text: res.join(' · '), title: p.shared?.length ? '用时是整项外派的，用量是分到这件任务的那一份' : null }) : null,
+      said ? h('div', { class: 'pp-said', text: said, title: said }) : null,
+      isJob
+        ? h('button', {
+            class: 'link',
+            type: 'button',
+            'data-fold': `job:${p.jobId}`,
+            text: cls === 'live' ? '看实时记录' : cls === 'queued' ? '看详情' : p.changes ? '看改动和结果' : '看结果',
+            title: `编号：${p.jobId}`,
+            onclick: () => openJob(p.jobId),
+          })
+        : null,
+    ),
+  );
+}
+// 「用了什么」：收着时一行摘要（清单里就有的：工具用了几次、出错几次、几个技能），点开看工具、技能、改的文件、跑的检查
+function partUsedFold(person, segs, ctx) {
+  const usedKey = `${ctx.key}:used:${person.who}`;
+  const full = ctx.d?.data || null;
+  const main = person.who === 'main';
+  const count = (k) => segs.reduce((n, p) => n + (p[k] || 0), 0);
+  const tools = main ? (full?.main?.tools || []).reduce((n, x) => n + (x.n || 0), 0) : count('toolCount');
+  const errors = main ? 0 : count('errorCount');
+  const skills = main ? (full?.main?.skills || []).length : new Set(segs.flatMap((p) => (p.skills || []).map((s) => s.id ?? s.name))).size;
+  const brief = [tools ? `工具 ${tools} 次` : '', errors ? `${errors} 次出错` : '', skills ? `技能 ${skills} 个` : ''].filter(Boolean).join(' · ');
+  const fold = foldRow(usedKey, 'pp-used', [h('span', { text: '用了什么' }), brief ? h('span', { class: 'pp-brief', text: brief }) : null], () => partUsedBody(person, segs, ctx, usedKey));
+  // 上次没读到明细：再点开时重读一次
+  fold.querySelector?.('.fold-h')?.addEventListener('click', () => {
+    const d = ctx.d;
+    if (!foldOpen.has(usedKey) || !d?.failed || d.reading) return;
+    d.at = 0;
+    syncParts(ctx.box);
+  });
+  return fold;
+}
+function toolChip(r) {
+  const tip = `${r.source ? `${r.source} 的 ` : ''}${r.name}：${r.n} 次${r.errors ? `，其中 ${r.errors} 次出错` : ''}`;
+  return h('span', { class: 'tool-chip' + (r.errors ? ' is-bad' : ''), title: tip }, h('span', { text: r.name }), r.source ? h('small', { text: r.source }) : null, h('b', { text: String(r.n) }), r.errors ? h('i', { text: `${r.errors} 次出错` }) : null);
+}
+function partUsedBody(person, segs, ctx, usedKey) {
+  const d = ctx.d;
+  const full = d?.data;
+  if (!full) return [h('div', { class: 'pu-none', text: d?.failed && !d.reading ? '没读到，收起再点开试试' : '读取中…' })];
+  const main = person.who === 'main' ? full.main || {} : null;
+  const u = partUsed(segs, full.detail, main);
+  const none = (text = '没有记录') => h('span', { class: 'pu-none', text });
+  const row = (label, ...kids) => h('div', { class: 'pu' }, h('span', { class: 'pu-k', text: label }), h('div', { class: 'pu-v' }, ...kids));
+  const rows = toolRows(u.tools);
+  const plain = rows.filter((r) => !r.items);
+  const out = [
+    row(
+      '工具',
+      !u.tools ? none() : !rows.length ? none('没有调用工具') : null,
+      plain.length ? h('div', { class: 'tool-chips' }, plain.map(toolChip)) : null,
+      rows
+        .filter((r) => r.items)
+        .map((r) =>
+          foldRow(
+            `${usedKey}:src:${r.source}`,
+            'tool-src',
+            [h('span', { class: 'tool-name', text: `${r.source} 的工具`, title: r.items.map((x) => `${x.name} ${x.n} 次`).join('、') }), h('b', { text: `${r.n} 次` }), r.errors ? h('i', { text: `${r.errors} 次出错` }) : null],
+            () => [h('div', { class: 'tool-chips' }, r.items.map((x) => toolChip({ ...x, source: '' })))],
+          ),
+        ),
+      !main && u.tools && u.bare ? none(`另有 ${u.bare} 项外派没有运行记录`) : null,
+    ),
+    row(
+      '技能',
+      u.skills.length
+        ? u.skills.map((s) => {
+            const [text, cls] = SKILL_ST[s.status] || ['', 'plain'];
+            const from = skillSourceText(s.source);
+            return h('div', { class: `pu-skill is-${cls}`, title: s.evidence || null }, h('b', { text: s.name }), h('small', { text: [from, text === from ? '' : text].filter(Boolean).join(' · ') }));
+          })
+        : none(u.recorded ? '没有用到' : '没有记录'),
+    ),
+  ];
+  if (u.files.length || segs.some((p) => p.mode === 'write')) {
+    // 路径长了从目录那一段省略，文件名留着；完整的停上去看
+    const file = (f) => {
+      const cut = String(f).lastIndexOf('/') + 1;
+      return h('div', { class: 'pu-file', title: f }, cut ? h('span', { class: 'pu-dir', text: f.slice(0, cut) }) : null, h('span', { class: 'pu-base', text: f.slice(cut) }));
+    };
+    out.push(
+      row(
+        '改的文件',
+        u.files.length ? u.files.slice(0, 8).map(file) : none(),
+        u.files.length > 8 ? foldRow(`${usedKey}:files`, 'pu-rest', [h('span', { text: `还有 ${u.files.length - 8} 个` })], () => u.files.slice(8).map(file)) : null,
+      ),
+    );
+  }
+  if (segs.some((p) => p.part === 'check')) {
+    out.push(
+      row(
+        '跑的检查',
+        u.checks.length
+          ? u.checks.map((c) => h('div', { class: 'pu-check', title: c.cmd || '' }, partMark(c.ok ? 'ok' : 'bad'), h('span', { class: c.kind === 'seen' ? 'pu-seen' : 'pu-cmd', text: c.cmd || '' }), h('small', { text: c.kind === 'seen' ? '人工看过' : c.ok ? '通过' : '没过' })))
+          : none(),
+      ),
+    );
+  }
+  // 项目经理的工具和技能是后来才开始记的：这件任务开工比最早的记录还早，就说明更早的没有
+  if (main && u.since != null && Number.isFinite(ctx.started) && u.since > ctx.started + 60000) out.push(h('div', { class: 'parts-note', text: '更早的没有记录', title: `工具和技能从 ${partWhen(u.since)} 开始记` }));
+  return out;
 }
 
 // 交给你的任务：做完了自己标（当前进展的「待你处理」和进程面板里都有）

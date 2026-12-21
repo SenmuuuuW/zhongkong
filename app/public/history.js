@@ -47,15 +47,7 @@
     'no-project': ['未归属项目', 'warn'],
     'long-running': ['超过 30 分钟还没完成', 'warn'],
   };
-  const SKILL_ST = {
-    'used-assigned': ['已使用（已分配）', 'ok'],
-    'used-asked': ['已使用（已指定）', 'ok'],
-    'asked-unused': ['指定但未使用', 'warn'],
-    'read-failed': ['读取失败', 'bad'],
-    unauthorized: ['未分配却使用', 'warn'],
-    builtin: ['工具自带', 'plain'],
-    'old-record': ['早期记录（无法判断）', 'plain'],
-  };
+  // 技能状态的说法（SKILL_ST）和来源的说法（skillSourceText）在 monitor.js，和任务面板的分工共用
   // 进度监控（后台的看门狗）记下的三种动作
   const WATCHDOG = { retry: '超时后，进度监控自动重试了一次', report: '进度监控检测到异常，已报告给你', remind: '长时间等待批准，进度监控已再次提醒你' };
   // 外派任务的文件权限（派 Codex 时的沙箱）
@@ -347,7 +339,7 @@
         title: on ? '再点一下，看全部技能的记录' : `只看「${s.name}」的记录`,
         onclick: () => setF({ skill: on ? null : skillKey(s) }),
       },
-      h('div', { class: 'skc-h' }, h('b', { text: s.name }), h('span', { class: 'tag', text: s.source === 'builtin' ? '工具自带' : '中控技能库' })),
+      h('div', { class: 'skc-h' }, h('b', { text: s.name }), h('span', { class: 'tag', text: skillSourceText(s.source) })),
       h(
         'div',
         { class: 'skc-who' },
@@ -369,7 +361,7 @@
       h(
         'div',
         { class: 'hc-main' },
-        h('div', { class: 'hc-l1' }, h('b', { text: u.name }), h('span', { class: 'tag', text: u.source === 'builtin' ? '工具自带' : '中控技能库' })),
+        h('div', { class: 'hc-l1' }, h('b', { text: u.name }), h('span', { class: 'tag', text: skillSourceText(u.source) })),
         h(
           'div',
           { class: 'su-who' },
