@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { platformName } from '../lib/platform.mjs';
-import { api, fixture, writeCommand } from './fixture.mjs';
+import { api, fixture, until, writeCommand } from './fixture.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试
 process.env.CODEX_HOME = path.join(os.tmpdir(), `zk-test-no-codex-${process.pid}`);
@@ -189,4 +189,350 @@ test('命令拉起的子进程一直占着输出管道：照样按时收尾报�
   // 收尾以后能再跑下一次
   fakeAgy(f, 'ok', printJSON(agyOutput()));
   assert.equal((await U.refreshGeminiUsage()).error, undefined);
+});
+
+const codexRateLimits = ({
+  primary = { usedPercent: 42, windowDurationMins: 300, resetsAt: 1797850133 },
+  secondary = { usedPercent: 73, windowDurationMins: 10080, resetsAt: 1798334936 },
+  byLimitId = true,
+  fallback = null,
+  accountId = 'acct-secret-123',
+} = {}) => {
+  const rl = { limitId: 'codex', primary, secondary };
+  return {
+    rateLimits: fallback || rl,
+    ...(byLimitId ? { rateLimitsByLimitId: { codex: rl } } : {}),
+    accountId,
+  };
+};
+
+// 假的 codex：只认 app-server；按顺序等到 initialize -> initialized -> account/rateLimits/read 才回答，
+// 中间夹一行非 JSON 和一条无 id 通知，若标准输入提前关闭则不回答
+function rpcCodexBody(replyExpr, { hang = false, delay = 30, countFile = null, pidFile = null } = {}) {
+  return [
+    pidFile ? `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));` : '',
+    countFile ? `require('node:fs').appendFileSync(${JSON.stringify(countFile)}, 'x');` : '',
+    'let stdinClosed = false;',
+    'let inited = false;',
+    'let readReq = null;',
+    'let orderOk = true;',
+    'let sent = false;',
+    'const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");',
+    'const maybeReply = () => {',
+    '  if (sent || !orderOk || stdinClosed || !inited || !readReq) return;',
+    '  sent = true;',
+    '  process.stdout.write("not json noise\\n");',
+    '  send({ method: "remoteControl/status/changed", params: { status: "connected" } });',
+    `  const reply = ${replyExpr};`,
+    hang
+      ? '  setInterval(() => {}, 1000);'
+      : `  setTimeout(() => { if (!stdinClosed) send({ id: readReq.id, ...reply }); }, ${delay});`,
+    '};',
+    "process.stdin.on('end', () => { stdinClosed = true; });",
+    'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });',
+    "rl.on('line', (line) => {",
+    '  let msg; try { msg = JSON.parse(line); } catch { return; }',
+    "  if (msg.method === 'initialize' && msg.id === 1 && msg.params?.clientInfo?.name === 'zhongkong') {",
+    '    send({ id: 1, result: { userAgent: "fake" } });',
+    "  } else if (msg.method === 'initialized') {",
+    '    if (readReq) orderOk = false;',
+    '    inited = true;',
+    '    maybeReply();',
+    "  } else if (msg.method === 'account/rateLimits/read' && msg.id === 2 && msg.params === undefined) {",
+    '    if (!inited) orderOk = false;',
+    '    readReq = msg;',
+    '    maybeReply();',
+    '  }',
+    '});',
+  ].filter(Boolean).join('\n');
+}
+
+function fakeCodex(f, name, handlerLines) {
+  const file = path.join(f.home, `fake-codex-${name}.mjs`);
+  writeCommand(file, [
+    "const readline = require('node:readline');",
+    "if (process.argv[2] !== 'app-server') { console.error('wrong args: ' + process.argv.slice(2).join(' ')); process.exit(2); }",
+    handlerLines,
+  ].join('\n'));
+  f.config({ codex: { command: file } });
+  return file;
+}
+
+function writeCodexRollout(codexHome, { timestamp, primary = null, secondary = null }) {
+  const dir = path.join(codexHome, 'sessions/2026/12/21');
+  fs.mkdirSync(dir, { recursive: true });
+  const rate_limits = {};
+  if (primary) rate_limits.primary = primary;
+  if (secondary) rate_limits.secondary = secondary;
+  fs.writeFileSync(path.join(dir, 'rollout-test.jsonl'), JSON.stringify({ timestamp: new Date(timestamp).toISOString(), payload: { rate_limits } }) + '\n');
+}
+
+test('Codex 主动查询正常返回：跳过通知和非 JSON 行、不存 accountId、auto 为 true、超 100% 不截断', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  assert.equal(U.codexUsage(), null, '没查过也没有会话记录时是 null');
+  const fallback = {
+    limitId: 'other',
+    primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: 1700000000 },
+    secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: 1700000000 },
+  };
+  fakeCodex(f, 'ok', rpcCodexBody(JSON.stringify({
+    result: codexRateLimits({
+      primary: { usedPercent: 105, windowDurationMins: 300, resetsAt: 1797850133 },
+      secondary: { usedPercent: 73, windowDurationMins: 10080, resetsAt: 1798334936 },
+      fallback,
+    }),
+  })));
+  const before = Date.now();
+  const res = await U.refreshCodexUsage();
+  const c = U.codexUsage();
+  assert.equal(res.state, 'ready');
+  assert.ok(c.updated >= before);
+  assert.deepEqual(c.short, { used: 105, resetsAt: 1797850133 * 1000, minutes: 300 });
+  assert.deepEqual(c.long, { used: 73, resetsAt: 1798334936 * 1000, minutes: 10080 });
+  assert.equal(c.shortLabel, '5 小时');
+  assert.equal(c.longLabel, '7 天');
+  assert.equal(c.auto, true);
+  assert.equal(c.error, undefined);
+  assert.equal(c.errorAt, undefined);
+  const raw = fs.readFileSync(path.join(f.home, 'state/usage-codex.json'), 'utf8');
+  assert.doesNotMatch(raw, /accountId|acct-secret-123/);
+  assert.deepEqual(U.engineUsage().codex, c);
+
+  const request = await api(f);
+  const state = await request('/api/state');
+  assert.equal(state.code, 200);
+  assert.equal(state.body.usage.codex.short.used, 105);
+  assert.equal(state.body.usage.codex.auto, true);
+});
+
+test('Codex 窗口顺序与单窗口：primary 是 7 天、secondary 是 5 小时不弄反；只有 7 天窗口时 short 是 null', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  const prevCodexHome = process.env.CODEX_HOME;
+  t.after(() => { process.env.CODEX_HOME = prevCodexHome; });
+
+  // 主动查询：primary=7天、secondary=5小时
+  fakeCodex(f, 'swapped', rpcCodexBody(JSON.stringify({
+    result: codexRateLimits({
+      primary: { usedPercent: 73, windowDurationMins: 10080, resetsAt: 1798334936 },
+      secondary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1797850133 },
+      byLimitId: false,
+    }),
+  })));
+  await U.refreshCodexUsage();
+  let c = U.codexUsage();
+  assert.deepEqual(c.short, { used: 25, resetsAt: 1797850133 * 1000, minutes: 300 });
+  assert.deepEqual(c.long, { used: 73, resetsAt: 1798334936 * 1000, minutes: 10080 });
+  assert.equal(c.shortLabel, '5 小时');
+  assert.equal(c.longLabel, '7 天');
+
+  // 主动查询：只有 7 天窗口，resetsAt 为 null
+  fakeCodex(f, 'long-only', rpcCodexBody(JSON.stringify({
+    result: codexRateLimits({
+      primary: null,
+      secondary: { usedPercent: 60, windowDurationMins: 10080, resetsAt: null },
+    }),
+  })));
+  await U.refreshCodexUsage();
+  c = U.codexUsage();
+  assert.equal(c.short, null);
+  assert.deepEqual(c.long, { used: 60, resetsAt: null, minutes: 10080 });
+  assert.equal(c.longLabel, '7 天');
+
+  // 会话记录共用同一套分窗逻辑
+  fs.rmSync(path.join(f.home, 'state/usage-codex.json'), { force: true });
+  const codexHome = path.join(f.root, '.codex-swapped-rollout');
+  process.env.CODEX_HOME = codexHome;
+  writeCodexRollout(codexHome, {
+    timestamp: Date.now(),
+    primary: { used_percent: 64, window_minutes: 10080, resets_at: 1798334936 },
+    secondary: { used_percent: 19, window_minutes: 300, resets_at: 1797850133 },
+  });
+  c = U.codexUsage();
+  assert.deepEqual(c.short, { used: 19, resetsAt: 1797850133 * 1000, minutes: 300 });
+  assert.deepEqual(c.long, { used: 64, resetsAt: 1798334936 * 1000, minutes: 10080 });
+  assert.equal(c.auto, false);
+});
+
+test('Codex 会话记录与主动查询谁新用谁；失败后有更新的会话记录时不带 error', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  const prevCodexHome = process.env.CODEX_HOME;
+  t.after(() => { process.env.CODEX_HOME = prevCodexHome; });
+
+  const oldHome = path.join(f.root, '.codex-old');
+  const newHome = path.join(f.root, '.codex-new');
+  writeCodexRollout(oldHome, {
+    timestamp: Date.now() - 60000,
+    primary: { used_percent: 55, window_minutes: 300, resets_at: 1797850133 },
+    secondary: { used_percent: 11, window_minutes: 10080, resets_at: 1798334936 },
+  });
+  const tNewer = Date.now() + 60000;
+  writeCodexRollout(newHome, {
+    timestamp: tNewer,
+    primary: { used_percent: 88, window_minutes: 300, resets_at: 1797850133 },
+    secondary: { used_percent: 44, window_minutes: 10080, resets_at: 1798334936 },
+  });
+
+  // 会话记录比查询旧：用查询的
+  process.env.CODEX_HOME = oldHome;
+  fakeCodex(f, 'fresh', rpcCodexBody(JSON.stringify({
+    result: codexRateLimits({
+      primary: { usedPercent: 20, windowDurationMins: 300, resetsAt: 1797850133 },
+      secondary: { usedPercent: 30, windowDurationMins: 10080, resetsAt: 1798334936 },
+    }),
+  })));
+  await U.refreshCodexUsage();
+  let c = U.codexUsage();
+  assert.equal(c.short.used, 20);
+  assert.equal(c.long.used, 30);
+  assert.equal(c.auto, true);
+
+  // 会话记录比查询新：用会话记录的
+  process.env.CODEX_HOME = newHome;
+  c = U.codexUsage();
+  assert.equal(c.updated, tNewer);
+  assert.equal(c.short.used, 88);
+  assert.equal(c.long.used, 44);
+  assert.equal(c.auto, true);
+
+  // 失败后仍有更新的会话记录：不带 error / errorAt，auto 仍是 true
+  fakeCodex(f, 'signed-out', rpcCodexBody(JSON.stringify({
+    error: { code: -32600, message: 'codex account authentication required to read rate limits' },
+  })));
+  await U.refreshCodexUsage();
+  c = U.codexUsage();
+  assert.equal(c.short.used, 88);
+  assert.equal(c.auto, true, '偶尔失败一次，过会儿还会自动再查');
+  assert.equal(c.error, undefined);
+  assert.equal(c.errorAt, undefined);
+
+  // 没有更新的会话记录（只有比查询更早的）：带上 error / errorAt
+  process.env.CODEX_HOME = oldHome;
+  c = U.codexUsage();
+  assert.equal(c.short.used, 20);
+  assert.equal(c.auto, true, '偶尔失败一次，过会儿还会自动再查');
+  assert.equal(c.error, 'Codex 命令行没登录：在终端运行一次 codex login 登录');
+  assert.ok(c.errorAt > 0);
+
+  // 只有错误没有数：也返回对象
+  fs.rmSync(path.join(f.home, 'state/usage-codex.json'), { force: true });
+  process.env.CODEX_HOME = path.join(f.root, '.codex-empty');
+  f.config({ codex: { command: path.join(f.home, 'no-such-codex') } });
+  await U.refreshCodexUsage();
+  c = U.codexUsage();
+  assert.equal(c.error, '没装 Codex 命令行（codex）');
+  assert.equal(c.updated, null);
+  assert.equal(c.short, null);
+  assert.equal(c.long, null);
+  assert.equal(c.auto, true, '偶尔失败一次，过会儿还会自动再查');
+  assert.ok(c.errorAt > 0);
+});
+
+test('Codex 查不了（方法不存在、usageUnavailable、参数不认、API key 无套餐额度）：记 unsupported，无 error，会话记录照常显示，auto 为 false', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  const prevCodexHome = process.env.CODEX_HOME;
+  t.after(() => { process.env.CODEX_HOME = prevCodexHome; });
+
+  const codexHome = path.join(f.root, '.codex-unsup');
+  const errors = [
+    ['nomethod', { code: -32601, message: 'Method not found' }],
+    ['unavailable', { code: -32600, message: 'Usage unavailable', data: { reason: 'usageUnavailable' } }],
+    ['badparams', { code: -32602, message: 'unknown field foo' }],
+    ['oldparams', { code: -32600, message: 'Invalid request: invalid type: map, expected unit' }],
+    ['oldmethod', { code: -32600, message: 'Invalid request: unknown variant `account/rateLimits/read`, expected one of `initialize`' }],
+    ['apikey', { code: -32600, message: 'chatgpt authentication required to read rate limits' }],
+    ['apikey2', { code: -32600, message: 'API key accounts do not have rate limits' }],
+  ];
+  for (const [name, error] of errors) {
+    process.env.CODEX_HOME = path.join(f.root, '.codex-empty');
+    fakeCodex(f, name, rpcCodexBody(JSON.stringify({ error })));
+    const res = await U.refreshCodexUsage();
+    assert.equal(res.unsupported, true, name);
+    assert.equal(res.error, undefined, name);
+    assert.equal(U.codexUsage(), null, `${name} 没有会话记录时仍为 null`);
+    const raw = JSON.parse(fs.readFileSync(path.join(f.home, 'state/usage-codex.json'), 'utf8'));
+    assert.equal(raw.unsupported, true, name);
+    assert.equal(raw.error, undefined, name);
+
+    process.env.CODEX_HOME = codexHome;
+    writeCodexRollout(codexHome, {
+      timestamp: Date.now() - 10000,
+      primary: { used_percent: 33, window_minutes: 300, resets_at: 1797850133 },
+      secondary: { used_percent: 77, window_minutes: 10080, resets_at: 1798334936 },
+    });
+    const c = U.codexUsage();
+    assert.equal(c.short.used, 33, name);
+    assert.equal(c.long.used, 77, name);
+    assert.equal(c.error, undefined, name);
+    assert.equal(c.errorAt, undefined, name);
+    assert.equal(c.auto, false, name);
+  }
+
+  // 服务端返回读不懂是读取失败，不是这个版本查不了：照样 10 分钟后再查
+  fakeCodex(f, 'decode', rpcCodexBody(JSON.stringify({
+    error: { code: -32603, message: 'failed to fetch codex rate limits: Decode error: invalid type: null, expected a string' },
+  })));
+  const res = await U.refreshCodexUsage();
+  assert.equal(res.unsupported, undefined);
+  assert.match(JSON.parse(fs.readFileSync(path.join(f.home, 'state/usage-codex.json'), 'utf8')).error, /^读 Codex 额度失败/);
+});
+
+test('Codex 主动查询超时：到点收尾，保留旧数并带 error，假 codex 不残留', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  fakeCodex(f, 'good', rpcCodexBody(JSON.stringify({ result: codexRateLimits() })));
+  await U.refreshCodexUsage();
+  const good = U.codexUsage();
+  assert.equal(good.short.used, 42);
+  assert.equal(good.auto, true);
+
+  const pidFile = path.join(f.home, 'fake-codex-slow.pid');
+  const isAlive = (pid) => {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+  };
+  t.after(() => {
+    try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch {}
+  });
+  fakeCodex(f, 'slow', rpcCodexBody('{ result: null }', { hang: true, pidFile }));
+  const started = Date.now();
+  // 给足启动时间：全套测试一起跑、或 Windows 检查机上，假 codex 要一两秒才起得来
+  await U.refreshCodexUsage({ timeout: 3000 });
+  assert.ok(Date.now() - started < 8000, `超时用了 ${Date.now() - started} 毫秒`);
+  assert.ok(fs.existsSync(pidFile), '假 codex 应已启动');
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.equal(await until(() => !isAlive(pid), 2000), true, '超时后假 codex 不应残留');
+
+  const c = U.codexUsage();
+  assert.equal(c.error, '读额度超时，稍后自动重试');
+  assert.ok(c.errorAt > 0);
+  assert.equal(c.auto, true, '偶尔失败一次，过会儿还会自动再查');
+  assert.deepEqual(c.short, good.short);
+  assert.deepEqual(c.long, good.long);
+  assert.equal(c.updated, good.updated);
+
+  fakeCodex(f, 'recover', rpcCodexBody(JSON.stringify({
+    result: codexRateLimits({ primary: { usedPercent: 50, windowDurationMins: 300, resetsAt: 1797850133 } }),
+  })));
+  await U.refreshCodexUsage();
+  const back = U.codexUsage();
+  assert.equal(back.error, undefined);
+  assert.equal(back.errorAt, undefined);
+  assert.equal(back.auto, true);
+  assert.equal(back.short.used, 50);
+});
+
+test('Codex 同时叫两次只起一个进程', async (t) => {
+  const f = await fixture(t);
+  const U = await load(f);
+  const count = path.join(f.home, 'codex-runs.txt');
+  fakeCodex(f, 'count', rpcCodexBody(JSON.stringify({ result: codexRateLimits() }), { delay: 200, countFile: count }));
+  const a = U.refreshCodexUsage();
+  const b = U.refreshCodexUsage();
+  assert.equal(a, b);
+  await Promise.all([a, b]);
+  assert.equal(fs.readFileSync(count, 'utf8'), 'x');
 });

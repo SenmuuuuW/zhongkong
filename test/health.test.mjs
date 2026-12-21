@@ -391,6 +391,7 @@ test('额度数据新鲜度：闲置过期不报；仅在有运行或排队外�
   assert.equal(staleCodex.length, 1);
   assert.equal(staleCodex[0].id, 'quota-stale:codex');
   assert.doesNotMatch(staleCodex[0].fix, /zk engine/);
+  assert.match(staleCodex[0].fix, /定期刷新.*检查.*登录.*升级/);
   assert.equal(staleCodex[0].cmd, 'zk engine off codex');
   assert.match(H.formatHealthReport(staleCodex), /命令：zk engine off codex/);
 
