@@ -899,3 +899,158 @@ tick(Number(now));`);
   assert.notEqual(current.jobs.cfo, 'cx-old');
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [current.jobs.cfo]);
 });
+
+test('分叉对话去重：第二个是第一个的完整复制再加一轮新的，总数等于第一个加新的一轮', async (t) => {
+  const f = await setup(t);
+  f.config({ claude: { contextWindow: 100 } });
+  const writeSession = (session, project, hookTime, rows, stopTime) => {
+    const file = path.join(f.root, session + '.jsonl');
+    fs.writeFileSync(file, lines(...rows));
+    f.C.appendEvent({ event: 'start', session, project, transcript: file, t: hookTime });
+    if (stopTime != null) f.C.appendEvent({ event: 'stop', session, project, transcript: file, t: stopTime });
+    return file;
+  };
+  const shared = [
+    assistant(at(2, 0), 'u0', 5, 1), // ungrouped
+    user(at(2, 1), '第一轮'),
+    assistant(at(2, 1), 'm1', 10, 4, 80), // ctxHigh (used=90 >= 80)
+    { type: 'system', subtype: 'compact_boundary', timestamp: at(2, 1, 1) },
+    { type: 'assistant', uuid: 'uuid-m2', timestamp: at(2, 1, 2), message: { usage: { input_tokens: 6, output_tokens: 2 } } }, // 没 message.id，用 uuid
+  ];
+  const extra = [
+    user(at(2, 3), '新的一轮'),
+    assistant(at(2, 3), 'm3', 20, 5),
+  ];
+  // 原对话结束更晚，但首个钩子事件更早，重复消息应归原对话
+  writeSession('orig-1111', '甲', at(2, 0), shared, at(2, 5));
+  writeSession('fork-2222', '乙', at(2, 2), [...shared, ...extra], at(2, 4));
+
+  const r = f.computeReport('daily', at(2));
+  assert.equal(r.dedup, true);
+  assert.deepEqual([r.numbers.total, r.numbers.cached, r.numbers.calls, r.numbers.ctxHigh, r.numbers.compacted], [53, 80, 4, 1, 1]);
+  assert.deepEqual(r.byProject, [{ name: '甲', total: 28 }, { name: '乙', total: 25 }]);
+  assert.deepEqual(r.top.map(({ session, turn, total }) => [session, turn, total]), [
+    ['fork-2222', 2, 25],
+    ['orig-1111', 1, 22],
+  ]);
+});
+
+test('分叉对话去重：三个文件互相重复，中间一个只有前半段', async (t) => {
+  const f = await setup(t);
+  f.config({ claude: { contextWindow: 100 } });
+  const writeSession = (session, project, hookTime, rows, stopTime) => {
+    const file = path.join(f.root, session + '.jsonl');
+    fs.writeFileSync(file, lines(...rows));
+    f.C.appendEvent({ event: 'start', session, project, transcript: file, t: hookTime });
+    if (stopTime != null) f.C.appendEvent({ event: 'stop', session, project, transcript: file, t: stopTime });
+  };
+  const firstHalf = [
+    user(at(2, 1), '前半段'),
+    assistant(at(2, 1), 'm1', 10, 2, 80), // used=90 >= 80
+    { type: 'system', subtype: 'compact_boundary', timestamp: at(2, 1, 1) },
+  ];
+  const turn2Base = [
+    user(at(2, 3), '后半段'),
+    assistant(at(2, 3), 'm2', 20, 5),
+  ];
+  const turn2More = [
+    assistant(at(2, 3, 1), 'm3', 8, 2),
+    { type: 'system', subtype: 'compact_boundary', timestamp: at(2, 3, 2) },
+  ];
+  writeSession('s1-earliest', '甲', at(2, 1), [...firstHalf, ...turn2Base], at(2, 6));
+  writeSession('s2-middle', '乙', at(2, 2), firstHalf, at(2, 2, 30)); // 只有前半段，全部重复
+  writeSession('s3-latest', '丙', at(2, 3), [...firstHalf, ...turn2Base, ...turn2More], at(2, 4)); // 第 2 轮只有一部分重复
+
+  const r = f.computeReport('daily', at(2));
+  assert.deepEqual([r.numbers.total, r.numbers.cached, r.numbers.calls, r.numbers.ctxHigh, r.numbers.compacted], [47, 80, 3, 1, 2]);
+  assert.deepEqual(r.byProject, [{ name: '甲', total: 37 }, { name: '丙', total: 10 }]);
+  assert.deepEqual(r.top.map(({ session, turn, total }) => [session, turn, total]), [
+    ['s1-earliest', 2, 25],
+    ['s1-earliest', 1, 12],
+    ['s3-latest', 2, 10],
+  ]);
+});
+
+test('分叉对话去重：子任务文件被复制到两个对话的 subagents 下，只算一次', async (t) => {
+  const f = await setup(t);
+  const f1 = transcript(f, 'sub-orig-1', '甲', user(at(2, 1), '甲'), assistant(at(2, 1), 'a1', 10, 0));
+  const f2 = path.join(f.root, 'sub-fork-2.jsonl');
+  fs.writeFileSync(f2, lines(user(at(2, 1), '甲'), assistant(at(2, 1), 'a1', 10, 0), user(at(2, 2), '乙'), assistant(at(2, 2), 'b1', 5, 0)));
+  f.C.appendEvent({ event: 'start', session: 'sub-fork-2', project: '乙', transcript: f2, t: at(2, 2) });
+
+  const subRow = { ...assistant(at(2, 1, 5), 'sub-m1', 7, 3, 4), isSidechain: true };
+  for (const [file, name] of [[f1, 'agent-1.jsonl'], [f2, 'agent-copy.jsonl']]) {
+    const dir = path.join(file.slice(0, -6), 'subagents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), lines(subRow));
+  }
+
+  const r = f.computeReport('daily', at(2));
+  assert.deepEqual([r.numbers.total, r.numbers.cached, r.numbers.calls], [25, 4, 3]);
+  assert.deepEqual(r.byRole, [{ id: 'pm', name: '项目经理', engine: 'claude', total: 15 }, { id: 'subtask', name: '子任务', engine: 'claude', total: 10 }]);
+  assert.deepEqual(r.byProject, [{ name: '甲', total: 20 }, { name: '乙', total: 5 }]);
+});
+
+test('上一期旧报表没有 dedup 时 prevTotal 用重算去重后的数，带 dedup: true 时沿用存档', async (t) => {
+  const f = await setup(t);
+  transcript(f, 'prev-orig', '甲', user(at(1, 10), '昨天'), assistant(at(1, 10), 'p1', 10, 0), user(at(2, 10), '今天'), assistant(at(2, 10), 't1', 20, 0));
+  const f2 = path.join(f.root, 'prev-fork.jsonl');
+  fs.writeFileSync(f2, lines(user(at(1, 10), '昨天'), assistant(at(1, 10), 'p1', 10, 0), user(at(2, 11), '新'), assistant(at(2, 11), 't2', 5, 0)));
+  f.C.appendEvent({ event: 'start', session: 'prev-fork', project: '甲', transcript: f2, t: at(2, 11) });
+
+  const prevFile = f.reportFile('daily', '2025-06-01');
+  fs.mkdirSync(path.dirname(prevFile), { recursive: true });
+  f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', numbers: { total: 99 } });
+
+  const r1 = f.computeReport('daily', at(2));
+  assert.equal(r1.dedup, true);
+  assert.deepEqual([r1.numbers.prevTotal, r1.numbers.total], [10, 25]);
+
+  f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', dedup: true, numbers: { total: 99 } });
+  const r2 = f.computeReport('daily', at(2));
+  assert.equal(r2.numbers.prevTotal, 99);
+});
+
+test('没有消息编号的旧记录照常算', async (t) => {
+  const f = await setup(t);
+  const noId = (timestamp, input_tokens, output_tokens) =>
+    ({ type: 'assistant', timestamp, message: { usage: { input_tokens, output_tokens } } });
+  transcript(f, 'noid-1', '甲', noId(at(2, 0), 3, 1), user(at(2, 1), '一'), noId(at(2, 1), 10, 2));
+  const f2 = path.join(f.root, 'noid-2.jsonl');
+  fs.writeFileSync(f2, lines(noId(at(2, 0), 3, 1), user(at(2, 1), '一'), noId(at(2, 1), 10, 2)));
+  f.C.appendEvent({ event: 'start', session: 'noid-2', project: '甲', transcript: f2, t: at(2, 2) });
+
+  const rows = f.H.claudeTranscript(f2);
+  assert.equal('id' in rows.ungrouped[0], false);
+  assert.equal('id' in rows.turns[0].usageRows[0], false);
+
+  const r = f.computeReport('daily', at(2));
+  assert.deepEqual([r.numbers.total, r.numbers.calls], [32, 4]);
+});
+
+test('分叉后马上手动压缩：标记落在复制来的上一轮里，仍算一次，复制来的旧压缩不重复算', async (t) => {
+  const f = await setup(t);
+  const shared = [
+    user(at(2, 1), '旧的一轮'),
+    assistant(at(2, 1), 'm1', 10, 2),
+    { type: 'system', subtype: 'compact_boundary', timestamp: at(2, 1, 1) },
+  ];
+  transcript(f, 'compact-orig', '甲', ...shared);
+  const fork = path.join(f.root, 'compact-fork.jsonl');
+  fs.writeFileSync(fork, lines(...shared, { type: 'system', subtype: 'compact_boundary', timestamp: at(2, 2) }));
+  f.C.appendEvent({ event: 'start', session: 'compact-fork', project: '甲', transcript: fork, t: at(2, 2) });
+
+  const r = f.computeReport('daily', at(2));
+  assert.deepEqual([r.numbers.total, r.numbers.compacted], [12, 2]);
+});
+
+test('上一期是没有 dedup 的旧休市报表：prevTotal 仍是 0，不变成没有数据', async (t) => {
+  const f = await setup(t);
+  transcript(f, 'after-rest', '甲', user(at(2, 1), '今天'), assistant(at(2, 1), 'm1', 10, 0));
+  assert.equal(f.computeReport('daily', at(2)).numbers.prevTotal, null, '没有上一期报表');
+
+  const prevFile = f.reportFile('daily', '2025-06-01');
+  fs.mkdirSync(path.dirname(prevFile), { recursive: true });
+  f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', status: 'closed', numbers: { total: 0 } });
+  assert.equal(f.computeReport('daily', at(2)).numbers.prevTotal, 0);
+});
