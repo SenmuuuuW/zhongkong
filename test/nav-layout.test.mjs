@@ -225,11 +225,23 @@ function createHarness({ files = ['app.js', 'monitor.js', 'member.js'], fetchImp
     scrollIntoView() {
       this.scrolled = true;
     }
+    // 和浏览器一样：焦点真的换了地方才触发 focus、blur 监听
     focus() {
+      if (doc.activeElement === this) return;
       doc.activeElement = this;
+      this.fire('focus');
     }
     blur() {
-      if (doc.activeElement === this) doc.activeElement = null;
+      if (doc.activeElement !== this) return;
+      doc.activeElement = null;
+      this.fire('blur');
+    }
+    // 测试台里的焦点默认当成键盘给的（:focus-visible 成立）；要当成鼠标点的，把 doc.focusVisible 设成 false。
+    // 别的伪类（:hover 这些）一律不成立，和以前没有 matches 时一样；要用的测试自己给那个元素换一个 matches
+    matches(sel) {
+      if (sel === ':focus-visible') return doc.focusVisible !== false && doc.activeElement === this;
+      if (String(sel).includes(':')) return false;
+      return String(sel).split(',').some((part) => matchPart(this, part.trim()));
     }
     select() {}
     setSelectionRange(start, end) {
@@ -266,7 +278,7 @@ function createHarness({ files = ['app.js', 'monitor.js', 'member.js'], fetchImp
     recTabs.append(b);
   }
   const canvas = ensureId('flowCanvas');
-  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。');
+  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。已完成的可以展开到图上，按完成日期一天一块排在正在做的左边，最近做完的挨着正在做；已完成的不能拖去换人，按回车看详情。');
   const world = ensureId('flowWorld');
   world.append(ensureId('flowEdges'), ensureId('flowNodes'));
   canvas.append(ensureId('flowLanes'), world);
@@ -958,8 +970,13 @@ test('119 件已完成只占一张窄卡，三个窗口的首屏都从正在做�
     const world = $('flowWorld');
     assert.deepEqual(world.querySelectorAll('.cn').map(textOf), ['正在做', '可以开始', '接着做', '再往后']);
     assert.deepEqual(world.querySelectorAll('.col-count').map(textOf), ['1', '1', '2', '1', '1']);
-    assert.equal(world.querySelectorAll('.done-preview').length, 3);
+    assert.deepEqual(world.querySelectorAll('.done-preview').map((b) => b.tagName), ['BUTTON', 'BUTTON', 'BUTTON'], '最近做完的 3 行各是一个按钮');
     assert.match(textOf(world.querySelector('.done-heading')), /已完成 119/);
+    // 窄卡上两个入口，都是按钮，都标着开没开
+    const acts = world.querySelectorAll('.flow-done .done-act');
+    assert.deepEqual(acts.map((b) => [b.tagName, textOf(b), b.getAttribute('aria-expanded')]), [['BUTTON', '展开到图上', 'false'], ['BUTTON', '清单', 'false']]);
+    assert.deepEqual(acts.map((b) => b.getAttribute('aria-label')), ['已完成 119 件，展开到图上', '已完成 119 件，清单']);
+    assert.equal($('flowCanvas').querySelector('.flow-donebar').hidden, true, '没展开时左下角没有小横条');
     assert.deepEqual($('flowBar').querySelector('.legend').children.map(textOf), ['待开始 5', '进行中 1', '已完成 119']);
     const scale = Number(world.style.transform.match(/scale\((.+)\)/)[1]);
     assert.ok(scale >= 0.85);
@@ -1059,7 +1076,10 @@ test('全部做完仍可智能加任务，历史按完成日分组，点一行�
   assert.equal($('flowNodes').children.length, 0);
   const history = $('flowWorld').querySelector('.flow-done');
   assert.equal(history.querySelectorAll('.done-preview').length, 3);
-  history.fire('click');
+  // 「清单」按钮每次重画都是新的，用的时候再找
+  const list = () => history.querySelector('.done-listbtn');
+  list().fire('click');
+  assert.equal(list().getAttribute('aria-expanded'), 'true');
   const panel = $('flowPanel');
   assert.equal(panel.hidden, false);
   assert.equal(panel.querySelectorAll('.done-row').length, 21);
@@ -1068,9 +1088,11 @@ test('全部做完仍可智能加任务，历史按完成日分组，点一行�
   panel.scrollTop = 120;
   await run("MON.events.push({ t: Date.now(), event: 'stop' }); views.flow.update()");
   assert.equal(panel.scrollTop, 120);
-  history.fire('click');
+  assert.equal(list().getAttribute('aria-expanded'), 'true', '重画后「清单」还标着开着');
+  list().fire('click');
   assert.equal(panel.hidden, true);
-  history.fire('click');
+  assert.equal(list().getAttribute('aria-expanded'), 'false');
+  list().fire('click');
   assert.equal(panel.hidden, false);
   panel.querySelector('.done-row').fire('click');
   assert.equal(panel.dataset.id, 't21');
@@ -1144,6 +1166,728 @@ test('按人拖动改派、拉线、断线撤销、按列冻结和编辑沿用�
   await flush();
   assert.equal(posts.at(-1)[1].title, '新名称');
   assert.match(textOf(node('t2')), /新名称/);
+});
+
+// ---------- 已完成的展开到图上 ----------
+test('已完成的怎么排到图上：默认铺开最近做完的 12 张（按张算），一天一块、每小列最多 6 张，这一天更早的收成摞卡；点开整天、收回；按人每行最多 3 张高', () => {
+  const { run } = flowHarness();
+  // 都在页面那边算，拼成一句话拿回来比。时间用电脑本地的年月日时分来造，哪个时区跑都一样
+  run(`
+    const local = (d, h = 12, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+    const fin = (n, at, who = 'backend') => ({ id: 't' + n, status: 'done', who, statusSince: at });
+    const many = (from, count, day, who) => Array.from({ length: count }, (_, i) => fin(from + i, local(day, 9 + Math.floor(i / 60), i % 60), who));
+    // 每一天写成「日期 一共几件：摞 摞卡里几件 + 各小列几张」，用户点开的后面标「点开的」
+    const cols = (tasks, opts) => doneColumns(tasks, opts).map((d) => (d.key.slice(5) || '没有日期') + ' ' + d.tasks.length + '：'
+      + [d.piled.length ? '摞 ' + d.piled.length : '', d.cols.map((c) => c.length).join('|')].filter(Boolean).join(' + ') + (d.opened ? ' 点开的' : '')).join('；');
+    const ids = (day) => day.cols.map((c) => c.map((t) => t.id).join(',')).join(' | ');
+    const four = [...many(1, 4, 10), ...many(5, 5, 17), ...many(10, 7, 18), ...many(17, 6, 19)];
+    const today = '2026-12-19';
+  `);
+  assert.equal(run('[DONE_RECENT, DONE_PER, DONE_PER_LANE].join()'), '12,6,3');
+  // 正好 12 张：全铺开，两小列各 6 张；前一天的整天收成一张摞卡
+  assert.equal(run('cols(many(1, 12, 19))'), '12-19 12：6|6');
+  assert.equal(run('cols([...many(1, 3, 18), ...many(4, 12, 19)])'), '12-18 3：摞 3；12-19 12：6|6');
+  // 一天超过 12 张：只铺开最近 12 张，这一天更早的收成摞卡（「今天更早的 33 件」）
+  assert.equal(run('cols(many(1, 45, 19))'), '12-19 45：摞 33 + 6|6');
+  assert.equal(run('doneColumns(many(1, 45, 19))[0].piled.map((t) => t.id).join()'), Array.from({ length: 33 }, (_, i) => 't' + (i + 1)).join(), '摞卡里是这一天最早的那些');
+  // 跨天凑满 12 张：最近一天 6 张不够，再往前一天取最近的 6 张，剩下 1 张进摞卡；更早的整天都是摞卡
+  assert.equal(run('cols(four)'), '12-10 4：摞 4；12-17 5：摞 5；12-18 7：摞 1 + 6；12-19 6：6');
+  assert.equal(run('doneColumns(four).map((d) => d.recent).join()'), '0,0,6,6');
+  assert.equal(run('cols([...many(1, 10, 17), ...many(11, 4, 18), ...many(15, 5, 19)])'), '12-17 10：摞 7 + 3；12-18 4：4；12-19 5：5', '跨三天');
+  assert.equal(run('cols([...many(1, 2, 18), ...many(3, 3, 19)])'), '12-18 2：2；12-19 3：3', '一共不到 12 张，全铺开');
+  assert.equal(run('cols([])'), '');
+  // 点开整天：这一天全部铺开（45 件就是 8 小列），别的天还按上面的规矩
+  assert.equal(run('cols(many(1, 45, 19), { open: new Set([today]) })'), '12-19 45：3|6|6|6|6|6|6|6 点开的');
+  assert.equal(run("cols(four, { open: new Set(['2026-12-10', '2026-12-18']) })"), '12-10 4：4 点开的；12-17 5：摞 5；12-18 7：1|6 点开的；12-19 6：6');
+  // 收回（从点开的里面去掉）就回到默认的样子；本来就全在那 12 张里的一天，点不点开都一样，不算点开的
+  assert.equal(run('cols(four, { open: new Set() })'), run('cols(four)'));
+  assert.equal(run('cols(four, { open: new Set([today]) })'), run('cols(four)'));
+  // 每小列 6 张的分法：从早到晚先从上到下、再从左到右，零头在最左一小列，最右一小列是最新的 6 张
+  assert.equal(run('ids(doneColumns(many(1, 15, 19), { open: new Set([today]) })[0])'), 't1,t2,t3 | t4,t5,t6,t7,t8,t9 | t10,t11,t12,t13,t14,t15');
+  assert.equal(run('ids(doneColumns(many(1, 15, 19))[0])'), 't4,t5,t6,t7,t8,t9 | t10,t11,t12,t13,t14,t15', '整天铺开前后，右边这两小列是同样的卡');
+  assert.equal(run('ids(doneColumns(many(1, 7, 19))[0])'), 't1 | t2,t3,t4,t5,t6,t7');
+  assert.equal(run('cols(many(1, 6, 19), { per: 4 })'), '12-19 6：2|4', '每小列几张可以改');
+  // 按人看：每一行自己排，一行里同一天最多 3 张高，多了往右排；各行都往右靠齐（卡少的也挨着「正在做」）。
+  // 后端大师 7 张、前端大师 2 张、项目经理 1 张 → 三小列，每一小列里写「后端/前端/项目经理」各几张
+  run("const mixed = [...many(1, 7, 19, 'backend'), ...many(8, 2, 19, 'frontend'), ...many(10, 1, 19, 'pm')];");
+  assert.equal(run("doneColumns(mixed, { per: DONE_PER_LANE, lane: (t) => t.who })[0].cols.map((c) => ['backend', 'frontend', 'pm'].map((w) => c.filter((t) => t.who === w).length).join('/')).join(' | ')"),
+    '1/0/0 | 3/0/0 | 3/2/1');
+  assert.equal(run("doneColumns(mixed, { per: DONE_PER_LANE, lane: (t) => t.who })[0].cols.map((c) => c.filter((t) => t.who === 'backend').map((t) => t.id).join(',')).join(' | ')"),
+    't1 | t2,t3,t4 | t5,t6,t7');
+  assert.equal(run('cols(mixed)'), '12-19 10：4|6', '按进度看同样这 10 张是两小列');
+  // 跨午夜：23:59 和 00:01 只差两分钟，也是两天
+  assert.equal(run('doneDayKey(local(20, 23, 59))'), '2026-12-20');
+  assert.equal(run('cols([fin(1, local(20, 23, 59)), fin(2, local(21, 0, 1))])'), '12-20 1：1；12-21 1：1');
+  // 没有完成时间的归到最早的一块；没记 statusSince 的退到 updated、created
+  assert.equal(run("cols([{ id: 't99', status: 'done' }, ...many(1, 12, 19)])"), '没有日期 1：摞 1；12-19 12：6|6');
+  assert.equal(run("cols([{ id: 't1', status: 'done', updated: local(18) }, { id: 't2', status: 'done', created: local(17) }])"), '12-17 1：1；12-18 1：1');
+  assert.equal(run("doneDayKey(undefined) + '|' + doneDayKey('乱写的')"), '|');
+  // 一天里从早到晚，同一刻的按任务号
+  assert.equal(run("doneColumns([fin(3, local(19, 15)), fin(2, local(19, 9)), fin(1, local(19, 9))])[0].tasks.map((t) => t.id).join()"), 't1,t2,t3');
+  // 列头和摞卡上的日期：按本地日期算今天、昨天，不按 24 小时
+  run('const at = (y, m, d, h = 9, min = 0) => new Date(y, m - 1, d, h, min).getTime();');
+  assert.equal(run("['2026-12-21', '2026-12-20', '2026-12-19', ''].map((k) => doneDayLabel(k, at(2026, 12, 21, 0, 5))).join()"), '今天,昨天,12 月 19 日,时间未知');
+  assert.equal(run("doneDayAge('2026-12-20', at(2026, 12, 21, 0, 5))"), 1, '6 分钟前做完的，过了半夜也算昨天');
+  assert.equal(run("doneDayLabel('2026-12-30', at(2027, 1, 5))"), '12 月 30 日', '刚跨年的不带年份');
+  assert.equal(run("doneDayLabel('2026-12-19', at(2027, 12, 21))"), '2026 年 12 月 19 日', '隔了一年的带上年份');
+});
+
+// 甲：12-10 做完 3 件（t1 到 t3），12-18 做完 8 件（t4 到 t11，t4 等 t1），12-19 做完 5 件（t12 到 t16，t12 等 t4）；
+// t17 正在做（等 t12），t18 等 t17。默认铺开最近做完的 12 张：12-19 的 5 张（一小列）和 12-18 最近的 7 张（t5 到 t11，两小列：t5 一张、t6 到 t11 六张）；
+// 12-18 最早的 t4 收成这一块最左边的摞卡（「更早的 1 件」），12-10 整天是一张摞卡
+const DONE_FIXTURE = `
+  const fin = (n, day, after = [], who = 'backend') => ({ ...task(n, 'done', after, who), statusSince: new Date(2026, 11, day, 12, n).toISOString() });
+  T.tasks = [
+    ...[1, 2, 3].map((n) => fin(n, 10)),
+    ...[4, 5, 6, 7, 8, 9, 10, 11].map((n) => fin(n, 18, n === 4 ? [1] : [])),
+    ...[12, 13, 14, 15, 16].map((n) => fin(n, 19, n === 12 ? [4] : [])),
+    task(17, 'doing', [12], 'pm'), task(18, 'todo', [17]),
+  ];
+  views.flow.show(); views.flow.update()`;
+// 画布上的横坐标落在屏幕上的哪里
+const screenX = (world, el) => {
+  const [, tx, k] = world.style.transform.match(/translate\((-?[\d.]+)px, -?[\d.]+px\) scale\((.+)\)/);
+  return Number(tx) + parseFloat(el.style.left) * Number(k);
+};
+
+test('已完成的展开到图上：一天一块排在正在做左边，最近做完的 12 张铺开、挨着正在做，更早的收成摞卡，线连得上，停在卡上整条链点亮，展开状态记得住', async () => {
+  const { run, $, doc, textOf, localStore } = flowHarness();
+  await run(DONE_FIXTURE);
+  const world = $('flowWorld');
+  const nodes = $('flowNodes');
+  const edges = $('flowEdges');
+  const node = (n) => nodes.querySelector(`[data-id="t${n}"]`);
+  const left = (el) => parseFloat(el.style.left);
+  const top = (el) => parseFloat(el.style.top);
+  // 收起时和以前一样：只画没完成的
+  assert.equal(nodes.children.length, 2);
+  const card = world.querySelector('.flow-done');
+  const bar = $('flowCanvas').querySelector('.flow-donebar');
+  card.querySelector('.done-open').fire('click');
+  assert.equal(localStore.getItem('zk.flowDone'), 'open');
+  assert.deepEqual([card.hidden, bar.hidden], [true, false], '窄卡换成左下角的小横条');
+  assert.equal(textOf(bar), '已完成 16 收起 清单');
+  assert.deepEqual(bar.querySelectorAll('button').map((b) => [b.getAttribute('aria-expanded'), b.getAttribute('aria-label')]),
+    [['true', '已完成 16 件，收起'], ['false', '已完成 16 件，清单']]);
+  assert.equal(doc.activeElement, bar.querySelector('.done-open'), '键盘焦点跟到「收起」上');
+  // 页面里的先后（键盘走的先后）：更早那天的摞卡 → 12-18 这一块（先是「更早的」摞卡，再是铺开的 7 张）→ 12-19 的 5 张 → 没完成的
+  assert.deepEqual(nodes.children.map((n) => n.dataset.id),
+    ['day:2026-12-10', 'day:2026-12-18', 't5', 't6', 't7', 't8', 't9', 't10', 't11', 't12', 't13', 't14', 't15', 't16', 't17', 't18']);
+  assert.equal(nodes.querySelectorAll('.past').length, 12, '默认铺开最近做完的 12 张');
+  const [old, earlier] = nodes.querySelectorAll('.done-stack');
+  assert.deepEqual([old.tagName, old.getAttribute('aria-expanded')], ['BUTTON', 'false']);
+  assert.match(old.getAttribute('aria-label'), / 3 件，铺开这一天$/);
+  assert.doesNotMatch(old.getAttribute('aria-label'), /更早的/);
+  assert.match(textOf(old), /3 件$/);
+  assert.equal(old.querySelectorAll('.av').length, 1, '摞卡上是做这几件的负责人，一个人只画一个头像');
+  // 12-18 一共 8 件，只有最近 7 张在那 12 张里：最早的 1 件收成这一块最左边的摞卡，写「更早的 1 件」
+  assert.deepEqual([earlier.tagName, earlier.getAttribute('aria-expanded'), earlier.dataset.keep], ['BUTTON', 'false', 'stack:2026-12-18']);
+  assert.match(earlier.getAttribute('aria-label'), /更早的 1 件，铺开这一天$/);
+  assert.match(textOf(earlier), /更早的 1 件$/);
+  // 块头：铺开的两天各一个，写这一天一共几件（铺开的加摞卡里的）；不是用户点开的，没有「收回」；后面是原来的列头
+  const heads = world.querySelectorAll('.col-head');
+  assert.deepEqual(heads.map((el) => textOf(el.querySelector('.col-count'))), ['8', '5', '1', '1']);
+  assert.deepEqual(heads.slice(0, 2).map((el) => [el.tagName, el.querySelector('.col-fold'), el.getAttribute('aria-expanded')]), [['DIV', null, null], ['DIV', null, null]]);
+  assert.deepEqual(heads.slice(0, 2).map((el) => el.classList.contains('span')), [true, false], '不止一列宽的那一块，块头下面的线画到这一块的右边');
+  assert.deepEqual(world.querySelectorAll('.cn').slice(2).map(textOf), ['正在做', '接着做']);
+  // 从左到右：更早那天的摞卡 → 12-18 这一块（「更早的」摞卡、两小列）→ 12-19 → 正在做 → 后面的
+  const xs = [old, earlier, node(5), node(6), node(12), node(17), node(18)].map(left);
+  assert.deepEqual(xs, [...new Set(xs)].sort((a, b) => a - b));
+  // 零头在最左一小列，最右一小列是这一天最新的 6 张；一小列里从早到晚、自上而下
+  assert.deepEqual([6, 7, 8, 9, 10, 11].map((n) => left(node(n))), Array(6).fill(left(node(6))));
+  assert.ok(top(node(6)) < top(node(7)) && top(node(7)) < top(node(11)));
+  assert.deepEqual([top(earlier), top(node(5)), top(node(12))], Array(3).fill(top(node(6))), '摞卡和每小列的第一张齐头');
+  // 块头在这一块的最左边；同一天的两小列挨得近，块和块之间、和「正在做」之间留得宽
+  assert.deepEqual([left(heads[0]), left(heads[1])], [left(earlier), left(node(12))]);
+  const nodeW = parseFloat($('flowCanvas').style['--node-w']);
+  const within = left(node(6)) - left(node(5)) - nodeW;
+  const between = left(node(12)) - left(node(6)) - nodeW;
+  assert.ok(within > 0 && within < between, '小列之间的空比块之间的窄');
+  assert.equal(left(node(17)) - left(node(12)) - nodeW, between);
+  // 已完成的卡安静：标题、负责人、小勾和完成时间；没有转圈、「等谁」、状态字样、任务号，也没有拉线的小圆点
+  const past = node(12);
+  assert.deepEqual([past.getAttribute('role'), past.getAttribute('tabindex')], ['button', '0']);
+  assert.match(textOf(past), /^任务12 后端大师 /);
+  assert.ok(past.querySelector('.done-at').querySelector('time'));
+  for (const sel of ['.port', '.spin', '.wait', '.st-chip', '.id']) assert.equal(past.querySelector(sel), null, sel);
+  // 线：摞卡→摞卡（t1→t4）、摞卡→t12（t4→t12）、t12→t17 淡一些、只能看；t17→t18 和以前一样点得中
+  assert.equal(edges.querySelectorAll('.wire').length, 4);
+  assert.equal(edges.querySelectorAll('.past').length, 3);
+  assert.deepEqual(edges.querySelectorAll('.hit').map((p) => p.dataset.from + '>' + p.dataset.to), ['t17>t18']);
+  // 停在做完的卡上：往前亮到两张摞卡，往后亮到没完成的
+  past.fire('pointerenter');
+  assert.equal(edges.querySelectorAll('.hot').length, 4);
+  assert.ok(old.classList.contains('related') && earlier.classList.contains('related') && node(18).classList.contains('related'));
+  assert.ok(node(5).classList.contains('dim'));
+  past.fire('pointerleave');
+  assert.equal(edges.querySelectorAll('.hot').length, 0);
+  assert.ok(!old.classList.contains('related') && !old.classList.contains('dim'));
+  // 停在没完成的卡上，一样往回亮到做完的
+  node(18).fire('pointerenter');
+  assert.equal(edges.querySelectorAll('.hot').length, 4);
+  node(18).fire('pointerleave');
+  // 点「展开」的那一下：「正在做」和它左边最近的两小列都在窗口里（窗口宽 800），再早的往左拖着看
+  for (const el of [node(11), node(12), heads[2]]) assert.ok(screenX(world, el) >= 0 && screenX(world, el) + nodeW <= 800, el.dataset.id || textOf(el));
+  assert.ok(screenX(world, node(5)) < 0);
+  const opened = world.style.transform;
+  // 做完的卡上写几点做完的（哪一天块头上写着），不是今天的也一样，同一天里看得出先后
+  assert.deepEqual([5, 11, 12].map((n) => textOf(node(n).querySelector('time'))), ['12:05', '12:11', '12:12']);
+  // 回车打开右边的面板
+  node(13).fire('keydown', { key: 'Enter' });
+  assert.deepEqual([$('flowPanel').hidden, $('flowPanel').dataset.id], [false, 't13']);
+  assert.ok(node(13).classList.contains('sel'));
+
+  // 下次打开还是展开的，停的地方和刚点完「展开到图上」一样：不用自己往左拖，最近做完的就在「正在做」左边
+  const again = flowHarness({ local: { 'zk.flowDone': localStore.getItem('zk.flowDone') } });
+  await again.run(DONE_FIXTURE);
+  const world2 = again.$('flowWorld');
+  assert.equal(again.$('flowNodes').querySelectorAll('.past').length, 12);
+  assert.equal(world2.style.transform, opened);
+  assert.match(textOf(again.$('flowNodes').querySelector('[data-id="t17"]')), /任务17 项目经理/);
+
+  // 收起：回到窄卡，和以前一样只画没完成的
+  bar.querySelector('.done-open').fire('click');
+  assert.equal(localStore.getItem('zk.flowDone'), 'closed');
+  assert.deepEqual([card.hidden, bar.hidden], [false, true]);
+  assert.equal(nodes.children.length, 2);
+  assert.equal(world.querySelectorAll('.col-head').length, 2);
+  assert.equal(edges.querySelectorAll('.wire').length, 1);
+  assert.equal(doc.activeElement, card.querySelector('.done-open'));
+  assert.match(world.style.transform, /^translate\(12px, /, '窄卡回到窗口最左边');
+});
+
+test('点摞卡整天铺开、点块头收回到默认的样子；自动刷新不冲掉铺开了哪几天、视图位置和键盘焦点', async () => {
+  const { run, $, doc, textOf } = flowHarness({ local: { 'zk.flowDone': 'open' } });
+  await run(DONE_FIXTURE);
+  const world = $('flowWorld');
+  const nodes = $('flowNodes');
+  const node = (n) => nodes.querySelector(`[data-id="t${n}"]`);
+  const left = (el) => parseFloat(el.style.left);
+  const top = (el) => parseFloat(el.style.top);
+  const stack = (day) => nodes.querySelectorAll('.done-stack').find((el) => el.dataset.keep === `stack:2026-12-${day}`);
+  // 用户点开的那一天，块头才是按钮（带着 data-keep）
+  const head = (day) => world.querySelectorAll('.col-head').find((el) => el.dataset.keep === `day:2026-12-${day}`);
+  const refresh = (n) => run(`T.tasks.find((t) => t.id === 't18').title = '改了 ${n}'; views.flow.update()`);
+  assert.ok(stack(10) && stack(18) && !head(18) && !head(19), '默认没有哪一天是点开的');
+  // 往左拖一点，12-18「更早的」那张摞卡进到窗口里。点它：这一天 8 件整天铺开（零头 2 张在最左一小列，后面一小列 6 张），这一块留在原地，焦点落到块头上
+  $('flowCanvas').fire('wheel', { deltaX: -400, deltaY: 0 });
+  const stackAt = screenX(world, stack(18));
+  assert.ok(stackAt >= 12 && stackAt < 600);
+  stack(18).fire('click');
+  assert.ok(!stack(18) && stack(10), '别的天不受影响');
+  assert.equal(nodes.querySelectorAll('.past').length, 13);
+  assert.deepEqual([head(18).tagName, head(18).getAttribute('aria-expanded'), textOf(head(18).querySelector('.col-fold'))], ['BUTTON', 'true', '收回']);
+  assert.match(head(18).getAttribute('aria-label'), / 8 件，收回这一天$/);
+  assert.equal(screenX(world, head(18)), stackAt);
+  assert.equal(doc.activeElement, head(18));
+  assert.deepEqual([left(node(4)), left(node(5))], [left(head(18)), left(head(18))]);
+  assert.ok(top(node(4)) < top(node(5)), '更早的在上面');
+  assert.deepEqual([6, 7, 8, 9, 10, 11].map((n) => left(node(n))), Array(6).fill(left(node(11))));
+  assert.ok(left(node(5)) < left(node(6)) && left(node(11)) < left(node(12)));
+  // 自动刷新（任务有变化就整张重画）。键盘焦点还在块头上，人已经拖到别处去看了（块头出了窗口）：焦点放回块头，视图不许被拉回去
+  $('flowCanvas').fire('wheel', { deltaX: -200, deltaY: 40 });
+  const moved = world.style.transform;
+  const oldHead = head(18);
+  await refresh(1);
+  assert.match(textOf(node(18)), /改了 1/);
+  assert.equal(nodes.querySelectorAll('.past').length, 13, '点开的那一天还铺着');
+  assert.equal(world.style.transform, moved, '视图没动');
+  assert.ok(head(18) !== oldHead && doc.activeElement === head(18), '块头是重画出来的新按钮，焦点还在它上面');
+  // 点块头：收回到默认的样子（最近那 7 张留着，最早的 1 件回到摞卡），这一块还在原地，焦点落到摞卡上；连着 t4 的线改连到摞卡上
+  const headAt = screenX(world, head(18));
+  head(18).fire('click');
+  assert.ok(!head(18));
+  assert.match(stack(18).getAttribute('aria-label'), /更早的 1 件，铺开这一天$/);
+  assert.equal(screenX(world, stack(18)), headAt);
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  assert.ok(!node(4) && left(node(5)) < left(node(6)));
+  assert.equal(doc.activeElement, stack(18));
+  assert.equal($('flowEdges').querySelectorAll('.past').length, 3, '摞卡→摞卡、摞卡→t12、t12→t17');
+  // 焦点在摞卡上、人拖到几屏以下去看了：自动刷新一样不把视图拉回摞卡
+  $('flowCanvas').fire('wheel', { deltaX: 0, deltaY: 500 });
+  const below = world.style.transform;
+  await refresh(2);
+  assert.ok(!head(18) && stack(18), '收回以后也记着');
+  assert.equal(doc.activeElement, stack(18));
+  assert.equal(world.style.transform, below);
+  $('flowCanvas').fire('wheel', { deltaX: 0, deltaY: -500 });
+  // 点更早那天的摞卡：整天不在最近 12 张里的一天也能铺开，点块头整天收回成摞卡
+  stack(10).fire('click');
+  assert.ok(!stack(10) && node(1) && node(3));
+  assert.equal(nodes.querySelectorAll('.past').length, 15);
+  assert.match(head(10).getAttribute('aria-label'), / 3 件，收回这一天$/);
+  assert.ok(left(head(10)) < left(stack(18)), '铺开在它自己的日期上，比它新的在右边');
+  assert.equal($('flowEdges').querySelectorAll('.past').length, 3, 't1→摞卡、摞卡→t12、t12→t17');
+  await refresh(3);
+  assert.ok(head(10) && node(1), '点开的那一天还铺着');
+  // 焦点停在一张做完的卡上，重画后还在它上面
+  node(6).focus();
+  await refresh(4);
+  assert.equal(doc.activeElement, node(6));
+  // 「正在做」在窗口里的时候又做完一件（12-20）：最近 12 张往后挪一张，12-18 只剩 6 张铺着、「更早的」变成 2 件；
+  // 没完成的各列在屏幕上不动，用户点开的那一天照旧
+  $('flowCanvas').fire('wheel', { deltaX: 600, deltaY: 0 });
+  assert.ok(screenX(world, node(17)) > 0 && screenX(world, node(17)) < 800);
+  const at18 = screenX(world, node(18));
+  await run("T.tasks.push({ ...task(30, 'done'), statusSince: new Date(2026, 11, 20, 12).toISOString() }); views.flow.update()");
+  assert.ok(left(node(16)) < left(node(30)) && left(node(30)) < left(node(17)), '新的一天成了挨着正在做的一块');
+  assert.equal(screenX(world, node(18)), at18);
+  assert.match(stack(18).getAttribute('aria-label'), /更早的 2 件，铺开这一天$/);
+  assert.ok(!node(5) && node(6));
+  assert.ok(head(10) && node(1));
+  // 正在左边看更早几天（「正在做」那一列在窗口右边外面）时又做完一件（12-21，多出一块）：视图不动，眼前的卡留在原地，不横着滑走
+  $('flowCanvas').fire('wheel', { deltaX: -700, deltaY: 0 });
+  assert.ok(screenX(world, node(17)) >= 800);
+  const looking = world.style.transform;
+  const at1 = screenX(world, node(1));
+  const x17 = left(node(17));
+  await run("T.tasks.push({ ...task(31, 'done'), statusSince: new Date(2026, 11, 21, 12).toISOString() }); views.flow.update()");
+  assert.ok(left(node(17)) > x17, '没完成的各列在画布上往右让了一块');
+  assert.equal(world.style.transform, looking);
+  assert.equal(screenX(world, node(1)), at1);
+  assert.match(stack(18).getAttribute('aria-label'), /更早的 3 件，铺开这一天$/);
+  // 反过来，正拖到后面几列在看（「正在做」在窗口左边外面）时又做完一件（12-22）：没完成的各列照旧在屏幕上不动
+  $('flowCanvas').fire('wheel', { deltaX: 1700, deltaY: 0 });
+  assert.ok(screenX(world, node(17)) + 208 < 0);
+  const at18b = screenX(world, node(18));
+  await run("T.tasks.push({ ...task(32, 'done'), statusSince: new Date(2026, 11, 22, 12).toISOString() }); views.flow.update()");
+  assert.equal(screenX(world, node(18)), at18b);
+  head(10).fire('click');
+  assert.ok(stack(10) && !head(10) && !node(1));
+  assert.doesNotMatch(stack(10).getAttribute('aria-label'), /更早的/);
+  stack(10).fire('click');
+  // 换一个项目再回来：点开的那几天不带过去，回到默认
+  assert.ok(head(10));
+  await run("T = { project: '乙', type: 'code', tasks: T.tasks }; views.flow.update()");
+  assert.ok(!head(10) && stack(10) && stack(18));
+});
+
+test('没展开时窄卡上最近做完的 3 行各是一个按钮：点了直接看那件任务；键盘走到窄卡上窄卡回到窗口里，自动刷新重画后焦点还在、视野不被拉回去', async () => {
+  const { run, $, doc } = flowHarness();
+  await run(DONE_FIXTURE);
+  const world = $('flowWorld');
+  const canvas = $('flowCanvas');
+  const card = world.querySelector('.flow-done');
+  const rows = () => card.querySelectorAll('.done-preview');
+  let times = 0;
+  const refresh = () => run(`T.tasks.find((t) => t.id === 't18').title = '改了 ${++times}'; views.flow.update()`);
+  // 最近做完的三件（t16、t15、t14）各是一个按钮，读屏念得出是哪件、谁做的
+  assert.deepEqual(rows().map((b) => [b.tagName, b.getAttribute('aria-label'), b.dataset.keep]),
+    [['BUTTON', '任务16，后端大师，看详情', 'row:t16'], ['BUTTON', '任务15，后端大师，看详情', 'row:t15'], ['BUTTON', '任务14，后端大师，看详情', 'row:t14']]);
+  // 键盘走到窄卡上的按钮：窄卡不在窗口里就带回来
+  const home = world.style.transform;
+  canvas.fire('wheel', { deltaX: 400, deltaY: 300 });
+  assert.notEqual(world.style.transform, home);
+  rows()[0].focus();
+  assert.equal(world.style.transform, home);
+  // 焦点留在按钮上，人拖到别处去看了；任务有变化、窄卡重画了一遍：焦点放回新画的那个按钮，视野不许被拉回窄卡。
+  // 最近做完的那一行、「展开到图上」、「清单」都一样
+  for (const pick of [() => rows()[0], () => card.querySelector('.done-open'), () => card.querySelector('.done-listbtn')]) {
+    pick().focus();
+    canvas.fire('wheel', { deltaX: 400, deltaY: 300 });
+    const moved = world.style.transform;
+    const old = pick();
+    await refresh();
+    assert.ok(pick() !== old && doc.activeElement === pick(), '重画出来的是新按钮，焦点在它上面');
+    assert.equal(world.style.transform, moved);
+  }
+  // 点一行：直接打开那件任务；面板开着再点另一行，换成那一件，面板不关
+  rows()[1].fire('click');
+  assert.deepEqual([$('flowPanel').hidden, $('flowPanel').dataset.id], [false, 't15']);
+  rows()[2].fire('click');
+  assert.deepEqual([$('flowPanel').hidden, $('flowPanel').dataset.id], [false, 't14']);
+});
+
+test('已完成的卡只读：拖不动（按住拖的是画布）、没有拉线的小圆点、线连不上去、不进冻结；点一下照样看详情', async () => {
+  const posts = [];
+  const { run, $, doc, ctx, textOf } = flowHarness({ local: { 'zk.flowGroup': 'person', 'zk.flowDone': 'open' } });
+  const flush = () => new Promise((r) => setImmediate(r));
+  const canvas = $('flowCanvas');
+  canvas.setPointerCapture = () => {};
+  ctx.requestAnimationFrame = () => 1;
+  ctx.fetch = async (url, { body } = {}) => {
+    if (body) posts.push([url.split('/').at(-1), JSON.parse(body)]);
+    return { ok: true, json: async () => ({ events: [], context: [] }) };
+  };
+  await run(`T.tasks = [{ ...task(1, 'done', [], 'backend'), statusSince: new Date(2026, 11, 19, 12).toISOString() },
+    task(2, 'doing', [1], 'pm'), task(3, 'todo', [], 'frontend'), task(4, 'todo', [3], 'frontend')];
+    views.flow.show(); views.flow.update()`);
+  const world = $('flowWorld');
+  const node = (id) => $('flowNodes').querySelector(`[data-id="${id}"]`);
+  // 按人：已完成的卡落在负责人那一行；手上有活的人排上面，只有做完的活的人排下面
+  const lanes = $('flowLanes').children;
+  assert.deepEqual(lanes.map((l) => l.dataset.lane), ['pm', 'frontend', 'backend']);
+  const top = parseFloat(node('t1').style.top);
+  assert.ok(top > parseFloat(lanes[2].style.top) && top < parseFloat(lanes[2].style.top) + parseFloat(lanes[2].style.height));
+  // 拖到别人那一行：不出现落点，不改派，动的是画布
+  const pointer = { clientX: 200, clientY: 90, button: 0, pointerId: 1 };
+  const drop = { ...pointer, clientY: 12 + parseFloat(lanes[0].style.top) + 30 };
+  const before = world.style.transform;
+  const [, tx0, ty0, k0] = before.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\((.+)\)/);
+  node('t1').fire('pointerdown', pointer);
+  // 鼠标按下的同时，浏览器把焦点给了这张卡：不许为了让它露全去挪视图（它在下面那一行，露不全），不然和拖动打架
+  node('t1').focus();
+  assert.equal(doc.activeElement, node('t1'));
+  assert.equal(world.style.transform, before, '按下那一下视图不动');
+  assert.ok(node('t3').classList.contains('dim'), '按着的时候它那条链亮着');
+  canvas.fire('pointermove', drop);
+  assert.equal(lanes.filter((l) => l.classList.contains('drop')).length, 0);
+  assert.ok(!node('t1').classList.contains('dragging') && !node('t1').style.transform);
+  assert.equal(world.style.transform, `translate(${Number(tx0)}px, ${Number(ty0) + drop.clientY - pointer.clientY}px) scale(${k0})`, '视图只跟着鼠标走');
+  canvas.fire('pointerup', drop);
+  // 松手：焦点从这张卡上拿掉，整张图不再一直是淡的
+  assert.equal(doc.activeElement, null);
+  assert.equal($('flowNodes').querySelectorAll('.dim').length, 0);
+  assert.equal($('flowNodes').querySelectorAll('.related').length, 0);
+  await flush();
+  assert.equal(posts.length, 0);
+  assert.equal($('flowPanel').hidden, true, '拖过就不算点开');
+  // 没有拉线的小圆点；从别的卡拉线过来也连不上
+  assert.equal(node('t1').querySelector('.port'), null);
+  assert.equal(node('t2').querySelectorAll('.port').length, 2);
+  doc.elementFromPoint = () => node('t1');
+  node('t3').querySelector('.port.out').fire('pointerdown', pointer);
+  assert.equal(canvas.querySelector('.link-tip').textContent, '已经做完了');
+  assert.ok(node('t1').classList.contains('nolink'));
+  canvas.fire('pointerup', pointer);
+  await flush();
+  assert.equal(posts.length, 0);
+  // 连着已完成的线点不中、断不开
+  assert.deepEqual($('flowEdges').querySelectorAll('.hit').map((p) => p.dataset.from + '>' + p.dataset.to), ['t3>t4']);
+  // 已完成那一块的块头只写日期和件数，没有冻结菜单；不是用户点开的，也没有「收回」
+  const dayHead = world.querySelectorAll('.col-head')[0];
+  assert.deepEqual([dayHead.tagName, dayHead.classList.contains('past'), textOf(dayHead.querySelector('.col-count'))], ['DIV', true, '1']);
+  assert.equal(dayHead.querySelector('.col-more'), null);
+  assert.equal(dayHead.querySelector('.col-fold'), null);
+  // 按住没拖动就是点开
+  node('t1').fire('pointerdown', pointer);
+  canvas.fire('pointerup', pointer);
+  assert.deepEqual([$('flowPanel').hidden, $('flowPanel').dataset.id], [false, 't1']);
+  assert.equal(posts.length, 0);
+});
+
+test('按人看已完成的：一行里同一天的卡最多摞 3 张高，多了往右排、都往右靠齐；摞卡单独占最上面一条，行高不被撑高', async () => {
+  const { run, $, textOf } = flowHarness({ local: { 'zk.flowGroup': 'person', 'zk.flowDone': 'open' } });
+  // 12-18 后端大师做完 4 件（t1 到 t4）；12-19 后端大师做完 7 件（t5 到 t11）、前端大师做完 2 件（t12、t13）；项目经理的 t20 正在做，前端大师的 t21 待开始。
+  // 一共 13 件，最近 12 张铺开，12-18 最早的 t1 收成「更早的 1 件」
+  await run(`const fin = (n, day, who) => ({ ...task(n, 'done', [], who), statusSince: new Date(2026, 11, day, 12, n).toISOString() });
+    T.tasks = [...[1, 2, 3, 4].map((n) => fin(n, 18, 'backend')), ...[5, 6, 7, 8, 9, 10, 11].map((n) => fin(n, 19, 'backend')), ...[12, 13].map((n) => fin(n, 19, 'frontend')),
+      task(20, 'doing', [], 'pm'), task(21, 'todo', [], 'frontend')];
+    views.flow.show(); views.flow.update()`);
+  const world = $('flowWorld');
+  const nodes = $('flowNodes');
+  const node = (n) => nodes.querySelector(`[data-id="t${n}"]`);
+  const left = (el) => parseFloat(el.style.left);
+  const top = (el) => parseFloat(el.style.top);
+  const lanes = () => $('flowLanes').children;
+  const lane = (key) => lanes().find((l) => l.dataset.lane === key);
+  const inLane = (el, key) => top(el) > top(lane(key)) && top(el) < top(lane(key)) + parseFloat(lane(key).style.height);
+  // 手上有活的人排上面，只有做完的活的人排下面
+  assert.deepEqual(lanes().map((l) => l.dataset.lane), ['pm', 'frontend', 'backend']);
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  // 后端大师那一行：12-19 的 7 张分成三小列（1、3、3），一小列最多摞 3 张高，从早到晚先从上到下、再从左到右
+  assert.ok(left(node(5)) < left(node(6)) && left(node(6)) < left(node(9)));
+  assert.deepEqual([6, 7, 8].map((n) => left(node(n))), Array(3).fill(left(node(6))));
+  assert.deepEqual([9, 10, 11].map((n) => left(node(n))), Array(3).fill(left(node(9))));
+  assert.ok(top(node(9)) < top(node(10)) && top(node(10)) < top(node(11)));
+  assert.equal(top(node(5)), top(node(6)), '每小列都从这一行的顶上排起');
+  for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) assert.ok(inLane(node(n), 'backend'), 't' + n);
+  // 前端大师只有 2 张，也挨着最右一小列（离「正在做」最近），落在自己那一行，和这一行没完成的卡齐头
+  assert.deepEqual([left(node(12)), left(node(13))], [left(node(9)), left(node(9))]);
+  assert.ok(inLane(node(12), 'frontend') && inLane(node(13), 'frontend') && top(node(12)) < top(node(13)));
+  assert.equal(top(node(12)), top(node(21)));
+  // 行高只有 3 张卡那么高（测试台里每张卡高 600）
+  const tall = parseFloat(lane('backend').style.height);
+  assert.ok(tall >= 3 * 600 && tall < 4 * 600, String(tall));
+  // 同一天的几小列挨得近，块和块之间留得宽
+  const nodeW = parseFloat($('flowCanvas').style['--node-w']);
+  const within = left(node(6)) - left(node(5)) - nodeW;
+  assert.ok(within > 0 && within < left(node(5)) - left(node(2)) - nodeW);
+  // 「更早的」那张摞卡在这一块的最左边，单独占泳道上方一条，不挤进各人的行里
+  const pile = nodes.querySelector('.done-stack');
+  assert.match(pile.getAttribute('aria-label'), /更早的 1 件，铺开这一天$/);
+  assert.ok(left(pile) < left(node(2)));
+  const firstTop = top(lanes()[0]);
+  assert.ok(top(pile) + pile.offsetHeight <= firstTop, '摞卡在第一行上面');
+  const heads = world.querySelectorAll('.col-head');
+  assert.deepEqual(heads.slice(0, 2).map((el) => textOf(el.querySelector('.col-count'))), ['4', '9']);
+  assert.equal(left(heads[0]), left(pile));
+  // 打开时窗口放不下 12-19 这一块的三小列，头两小列滑到了职位名片底下：块头跟着视野走，贴在名片的右边
+  assert.ok(screenX(world, heads[1]) < 0);
+  assert.equal(screenX(world, heads[1]) + parseFloat(heads[1].style['--day-dx']), parseFloat($('flowCanvas').style['--label-w']));
+  // 点摞卡：12-18 整天铺开，后端大师那一行 4 张分成两小列（1、3）；没有摞卡了，泳道上方那一条让出来
+  pile.fire('click');
+  assert.equal(nodes.querySelector('.done-stack'), null);
+  assert.ok(left(node(1)) < left(node(2)) && inLane(node(1), 'backend'));
+  assert.deepEqual([2, 3, 4].map((n) => left(node(n))), Array(3).fill(left(node(2))));
+  assert.ok(top(lanes()[0]) < firstTop);
+  // 点块头收回：回到默认的样子
+  world.querySelectorAll('.col-head').find((el) => el.dataset.keep === 'day:2026-12-18').fire('click');
+  assert.ok(nodes.querySelector('.done-stack') && !node(1));
+  assert.equal(top(lanes()[0]), firstTop);
+  assert.deepEqual(lanes().map((l) => l.dataset.lane), ['pm', 'frontend', 'backend']);
+});
+
+test('都做完了也能展开：做完的铺在图上，原来正在做的位置留着「智能加任务」，照样能拖着看', async () => {
+  const { run, $, textOf } = flowHarness();
+  await run(`T.tasks = Array.from({ length: 5 }, (_, i) => ({ ...task(i + 1, 'done', i ? [i] : []), statusSince: new Date(2026, 11, 19, 12, i).toISOString() }));
+    views.flow.show(); views.flow.update()`);
+  const world = $('flowWorld');
+  assert.match(textOf($('flowEmpty')), /都做完了 智能加任务/);
+  world.querySelector('.done-open').fire('click');
+  assert.equal($('flowEmpty').hidden, true, '中间那张大卡让开');
+  assert.equal($('flowNodes').querySelectorAll('.past').length, 5);
+  assert.equal($('flowEdges').querySelectorAll('.past').length, 4, '同一天里前后连着的也画线');
+  const tail = world.querySelector('.flow-allset');
+  assert.equal(textOf(tail), '都做完了 智能加任务');
+  assert.ok(parseFloat(tail.style.left) > parseFloat($('flowNodes').children[0].style.left));
+  tail.querySelector('button').fire('click');
+  assert.ok($('planDlg').open);
+  const before = world.style.transform;
+  $('flowCanvas').fire('wheel', { deltaX: 30, deltaY: 0 });
+  assert.notEqual(world.style.transform, before);
+  await run("MON.events.push({ t: Date.now(), event: 'stop' }); views.flow.update()");
+  assert.notEqual(world.style.transform, before, '自动刷新不把视图拉回去');
+  $('flowCanvas').querySelector('.flow-donebar .done-open').fire('click');
+  assert.equal($('flowEmpty').hidden, false);
+  assert.equal($('flowNodes').children.length, 0);
+  assert.equal(world.querySelector('.flow-allset'), null);
+});
+
+// 12-19 一天做完 45 件（t1 到 t45），t46 正在做、t47 等它。默认：「更早的 33 件」那张摞卡、两小列各 6 张（t34 到 t39、t40 到 t45）
+const BUSY_DAY = `T.tasks = Array.from({ length: 45 }, (_, i) => ({ ...task(i + 1, 'done'), statusSince: new Date(2026, 11, 19, 8 + Math.floor(i / 60), i % 60).toISOString() }));
+  T.tasks.push(task(46, 'doing', [45], 'pm'), task(47, 'todo', [46]));
+  views.flow.show(); views.flow.update()`;
+// 开一个窗口宽 width 的任务图，带几样看视野用的小工具。卡片横着占 [screenX, screenX + 卡宽 × 缩放]，摞卡比任务卡窄
+async function flowView(data, { width = 800, local = { 'zk.flowDone': 'open' } } = {}) {
+  const h = flowHarness({ local });
+  const canvas = h.$('flowCanvas');
+  canvas.getBoundingClientRect = () => ({ width, height: 600, left: 0, top: 0, right: width, bottom: 600 });
+  await h.run(data);
+  const world = h.$('flowWorld');
+  const scale = () => Number(world.style.transform.match(/scale\((.+)\)/)[1]);
+  const wide = (el) => parseFloat(canvas.style[el.classList.contains('done-stack') ? '--stack-w' : '--node-w']) * scale();
+  return {
+    ...h, world, canvas, scale,
+    node: (n) => h.$('flowNodes').querySelector(`[data-id="t${n}"]`),
+    stacks: () => h.$('flowNodes').querySelectorAll('.done-stack'),
+    seen: (el) => screenX(world, el) >= 0 && screenX(world, el) + wide(el) <= width,
+    off: (el) => screenX(world, el) < 0,
+    fitAll: () => canvas.querySelector('.flow-zoom').querySelectorAll('button').find((b) => b.textContent === '看全部').fire('click'),
+  };
+}
+
+test('「看全部」不缩到看不清：已完成的铺开得多、装不下时停在 45%，没完成的各列和它左边最近的那几小列留在窗口里', async () => {
+  const a = await flowView(BUSY_DAY);
+  const pile = a.stacks()[0];
+  assert.match(pile.getAttribute('aria-label'), /更早的 33 件，铺开这一天$/);
+  // 测试台里每张卡高 600，一小列 6 张就比窗口高得多：照旧的算法会缩到 13% 左右
+  a.fitAll();
+  assert.equal(a.scale(), 0.45);
+  for (const el of [pile, a.node(34), a.node(45), a.node(46), a.node(47)]) assert.ok(a.seen(el), el.dataset.id);
+  // 整天铺开（45 件是 8 小列）：横着也装不下了。没完成的两列都留着，再往左能带几小列带几小列，最早的那几小列拖着看
+  pile.fire('click');
+  assert.equal(new Set(a.$('flowNodes').querySelectorAll('.past').map((n) => n.style.left)).size, 8);
+  a.fitAll();
+  assert.equal(a.scale(), 0.45);
+  for (const n of [45, 46, 47]) assert.ok(a.seen(a.node(n)), 't' + n);
+  assert.ok(a.off(a.node(1)) && a.off(a.node(4)), '最早的两小列在窗口左边外面');
+
+  // 装得下的时候照旧：铺开的已完成和没完成的一起放进窗口，不硬停在 45%
+  const b = await flowView(`T.tasks = [{ ...task(1, 'done'), statusSince: new Date(2026, 11, 18, 12).toISOString() }, { ...task(2, 'done'), statusSince: new Date(2026, 11, 19, 12).toISOString() }, task(3, 'doing', [2], 'pm')];
+    views.flow.show(); views.flow.update()`);
+  b.canvas.fire('wheel', { deltaX: 300, deltaY: 0 });
+  assert.ok(b.off(b.node(1)));
+  b.fitAll();
+  assert.ok(b.scale() > 0.45 && b.scale() <= 1, String(b.scale()));
+  for (const n of [1, 2, 3]) assert.ok(b.seen(b.node(n)), 't' + n);
+});
+
+test('「看全部」把更早几天的摞卡也放进来：放得下（不低于 45%）就算上，放不下照旧从最早铺开的那一块算起', async () => {
+  // 12 月 1 日到 17 日每天做完一件（t1 到 t17），t18 正在做。最近 12 天各是一块（一张卡），最早 5 天各是一张摞卡
+  const days = `T.tasks = Array.from({ length: 17 }, (_, i) => ({ ...task(i + 1, 'done'), statusSince: new Date(2026, 11, i + 1, 12).toISOString() }));
+    T.tasks.push(task(18, 'doing', [], 'pm'));
+    views.flow.show(); views.flow.update()`;
+  // 窗口够宽：5 张摞卡一起放进来，比 45% 大
+  const wide = await flowView(days, { width: 2600 });
+  assert.equal(wide.stacks().length, 5);
+  wide.fitAll();
+  assert.ok(wide.scale() > 0.45 && wide.scale() < 1, String(wide.scale()));
+  for (const el of [...wide.stacks(), wide.node(6), wide.node(17), wide.node(18)]) assert.ok(wide.seen(el), el.dataset.id);
+  // 窄一些：带上摞卡就要缩到 45% 以下，那就不带，从最早铺开的那一块（12 月 6 日）算起
+  const mid = await flowView(days, { width: 1700 });
+  mid.fitAll();
+  assert.ok(mid.scale() > 0.45 && mid.scale() < 1, String(mid.scale()));
+  for (const el of mid.stacks()) assert.ok(mid.off(el), el.dataset.id);
+  for (const n of [6, 17, 18]) assert.ok(mid.seen(mid.node(n)), 't' + n);
+  // 再窄：停在 45%，「正在做」留着，往左能带几块带几块
+  const narrow = await flowView(days, { width: 1200 });
+  narrow.fitAll();
+  assert.equal(narrow.scale(), 0.45);
+  assert.ok(narrow.seen(narrow.node(18)) && narrow.seen(narrow.node(17)) && narrow.off(narrow.node(6)));
+  // 卡摞得高、已经停在 45% 的时候（测试台里每张卡高 600），横着放得下的摞卡也带上：最早那天的摞卡在窗口里
+  const tall = await flowView(DONE_FIXTURE);
+  tall.fitAll();
+  assert.equal(tall.scale(), 0.45);
+  assert.match(tall.stacks()[0].getAttribute('aria-label'), / 3 件，铺开这一天$/);
+  for (const el of [...tall.stacks(), tall.node(5), tall.node(18)]) assert.ok(tall.seen(el), el.dataset.id);
+});
+
+test('展开以后的视野：最近这一块整块在窗口里，「更早的」摞卡和块头不被切掉；打开任务图时已经展开着也停在这；窗口窄放不下就少带，块头贴着窗口左边', async () => {
+  const blockHead = (v) => v.world.querySelectorAll('.col-head').find((el) => el.classList.contains('past'));
+  // 窗口宽 1000：今天这一块（摞卡加两小列）和「正在做」都放得下
+  const open = await flowView(BUSY_DAY, { width: 1000 });
+  for (const el of [open.stacks()[0], open.node(34), open.node(45), open.node(46)]) assert.ok(open.seen(el), el.dataset.id);
+  assert.ok(screenX(open.world, blockHead(open)) >= 12, '块头在窗口里');
+  assert.ok(!parseFloat(blockHead(open).style['--day-dx'] || 0), '块头在这一块的最左边，没有挪');
+  // 没展开着打开、再点「展开到图上」：停在同一个地方
+  const click = await flowView(BUSY_DAY, { width: 1000, local: {} });
+  click.world.querySelector('.flow-done .done-open').fire('click');
+  assert.equal(click.world.style.transform, open.world.style.transform);
+  // 窗口宽 800：整块放不下，「正在做」和最近两小列留着，摞卡让到窗口左边外面一截；块头跟着视野走，贴在窗口左边（离左边 12）
+  const tight = await flowView(BUSY_DAY);
+  for (const el of [tight.node(34), tight.node(45), tight.node(46)]) assert.ok(tight.seen(el), el.dataset.id);
+  assert.ok(tight.off(tight.stacks()[0]));
+  assert.equal(screenX(tight.world, blockHead(tight)) + parseFloat(blockHead(tight).style['--day-dx']) * tight.scale(), 12);
+});
+
+test('一天整天铺开很宽时，块头跟着视野走：拖到右边几小列也看得到日期和「收回」，最远到最后一小列上面；这时点「收回」，这一块的最左边回到刚才块头在的地方', async () => {
+  const v = await flowView(BUSY_DAY);
+  const left = (el) => parseFloat(el.style.left);
+  const head = () => v.world.querySelectorAll('.col-head').find((el) => el.dataset.keep === 'day:2026-12-19');
+  // 块头现在在屏幕上的横坐标（跟着走过的算上）
+  const headAt = () => screenX(v.world, head()) + parseFloat(head().style['--day-dx'] || 0) * v.scale();
+  // 往左拖一点让摞卡进到窗口里，点它：45 件整天铺开成 8 小列，块头是带「收回」的按钮，还在这一块的最左边
+  v.canvas.fire('wheel', { deltaX: -200, deltaY: 0 });
+  v.stacks()[0].fire('click');
+  assert.equal(new Set(v.$('flowNodes').querySelectorAll('.past').map((n) => n.style.left)).size, 8);
+  assert.equal(head().tagName, 'BUTTON');
+  assert.equal(headAt(), screenX(v.world, v.node(1)));
+  // 往右拖过这一块的开头：块头贴在窗口左边（离左边 12）
+  v.canvas.fire('wheel', { deltaX: 1000, deltaY: 0 });
+  assert.ok(v.off(v.node(1)));
+  assert.equal(headAt(), 12);
+  // 拖过了这一块的结尾：块头停在最后一小列上面，不跟出这一块
+  v.canvas.fire('wheel', { deltaX: 1000, deltaY: 0 });
+  assert.equal(left(head()) + parseFloat(head().style['--day-dx']), left(v.node(45)));
+  // 拖回来，块头又贴着窗口左边。点它收回：这一块窄回默认的样子，最左边的摞卡就在刚才块头在的地方，不用再往回找
+  v.canvas.fire('wheel', { deltaX: -1000, deltaY: 0 });
+  assert.equal(headAt(), 12);
+  head().fire('click');
+  assert.equal(v.$('flowNodes').querySelectorAll('.past').length, 12);
+  assert.match(v.stacks()[0].getAttribute('aria-label'), /更早的 33 件，铺开这一天$/);
+  assert.equal(screenX(v.world, v.stacks()[0]), 12);
+  // 这一块没被拖出窗口左边时照旧：点摞卡、点块头，这一块都留在原地
+  const at = screenX(v.world, v.stacks()[0]);
+  v.canvas.fire('wheel', { deltaX: -100, deltaY: 0 });
+  v.stacks()[0].fire('click');
+  assert.equal(screenX(v.world, head()), at + 100);
+  head().fire('click');
+  assert.equal(screenX(v.world, v.stacks()[0]), at + 100);
+});
+
+test('收起、铺开、收回以后不会对着一块空白：视野里一张卡都没有，就回到「正在做」那一列', async () => {
+  const { run, $, doc } = flowHarness({ local: { 'zk.flowDone': 'open' } });
+  // 这里都是用鼠标点的：焦点落到的按钮不会自己把视图带过去（键盘按的会），要靠这条兜底
+  doc.focusVisible = false;
+  await run(DONE_FIXTURE);
+  const world = $('flowWorld');
+  const canvas = $('flowCanvas');
+  const nodes = $('flowNodes');
+  const dayHead = (day) => world.querySelectorAll('.col-head').find((el) => el.dataset.keep === `day:2026-12-${day}`);
+  const stack = (day) => nodes.querySelectorAll('.done-stack').find((el) => el.dataset.keep === `stack:2026-12-${day}`);
+  // 打开时停的地方：「正在做」那一列整列在窗口里（窗口宽 800），竖着在最上面
+  const atDoing = () => {
+    const doing = world.querySelectorAll('.col-head').find((el) => el.classList.contains('current'));
+    return screenX(world, doing) >= 0 && screenX(world, doing) + parseFloat(canvas.style['--node-w']) <= 800 && /, 12px\) scale/.test(world.style.transform);
+  };
+  assert.ok(atDoing());
+  // 把视图带到几屏以下（点开一张靠下的卡就会这样），再点「收起」：回到窄卡和「正在做」都看得到的地方
+  canvas.fire('wheel', { deltaX: 0, deltaY: 9000 });
+  assert.match(world.style.transform, /, -8988px\) scale/);
+  canvas.querySelector('.flow-donebar .done-open').fire('click');
+  assert.equal(nodes.children.length, 2);
+  assert.match(world.style.transform, /^translate\(12px, 12px\) scale/);
+  // 再带到几屏以下，点「展开到图上」
+  canvas.fire('wheel', { deltaX: 0, deltaY: 9000 });
+  world.querySelector('.flow-done .done-open').fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  assert.ok(atDoing());
+  // 铺开一天
+  canvas.fire('wheel', { deltaX: 0, deltaY: 9000 });
+  stack(18).fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 13);
+  assert.ok(atDoing());
+  // 收回一天
+  canvas.fire('wheel', { deltaX: 0, deltaY: 9000 });
+  dayHead(18).fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  assert.ok(atDoing());
+  // 视野里有卡的时候不动：点摞卡，这一块留在原地，视图不跳
+  const before = world.style.transform;
+  stack(10).fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 15);
+  assert.equal(world.style.transform, before);
+  // 横着拖到了这一块右边很远、没有卡的地方再收回：这一块的最左边回到窗口里（离左边 12），也不是空白
+  canvas.fire('wheel', { deltaX: 9000, deltaY: 0 });
+  dayHead(10).fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  assert.equal(screenX(world, stack(10)), 12);
+  assert.match(world.style.transform, /, 12px\) scale/);
+});
+
+test('整天铺开 150 张已完成的卡：每小列 6 张、一共 25 小列，拖动和缩放只挪画布，不重画、不重排卡片', async () => {
+  const { run, $ } = flowHarness({ local: { 'zk.flowDone': 'open' } });
+  await run(`T.tasks = Array.from({ length: 150 }, (_, i) => ({ ...task(i + 1, 'done', i ? [i] : []), statusSince: new Date(2026, 11, 19, 8 + Math.floor(i / 60), i % 60).toISOString() }));
+    T.tasks.push(task(151, 'doing', [150], 'pm'));
+    views.flow.show(); views.flow.update()`);
+  const nodes = $('flowNodes');
+  const world = $('flowWorld');
+  const canvas = $('flowCanvas');
+  canvas.setPointerCapture = () => {};
+  // 同一天做完 150 件：默认只铺开最近 12 张，其余 138 件在「更早的」摞卡里；点摞卡整天铺开
+  assert.equal(nodes.querySelectorAll('.past').length, 12);
+  const pile = nodes.querySelector('.done-stack');
+  assert.match(pile.getAttribute('aria-label'), /更早的 138 件，铺开这一天$/);
+  pile.fire('click');
+  assert.equal(nodes.querySelectorAll('.past').length, 150);
+  const perCol = new Map();
+  for (const n of nodes.querySelectorAll('.past')) perCol.set(n.style.left, (perCol.get(n.style.left) || 0) + 1);
+  assert.deepEqual([perCol.size, Math.max(...perCol.values()), Math.min(...perCol.values())], [25, 6, 6]);
+  const cards = [...nodes.children];
+  const places = cards.map((n) => n.style.left + ',' + n.style.top);
+  const lines = [...$('flowEdges').children];
+  const start = world.style.transform;
+  canvas.fire('wheel', { deltaX: 300, deltaY: 120 });
+  canvas.fire('wheel', { ctrlKey: true, deltaY: 24, clientX: 200, clientY: 180 });
+  canvas.fire('pointerdown', { button: 0, clientX: 300, clientY: 300, pointerId: 1 });
+  canvas.fire('pointermove', { clientX: 120, clientY: 260 });
+  canvas.fire('pointerup', { clientX: 120, clientY: 260 });
+  assert.notEqual(world.style.transform, start);
+  assert.deepEqual([...nodes.children], cards);
+  assert.deepEqual(cards.map((n) => n.style.left + ',' + n.style.top), places);
+  assert.deepEqual([...$('flowEdges').children], lines);
+});
+
+test('已完成展开到图上的样式：只用现有的颜色变量，不加一直动的动画和毛玻璃；画布的说明和 index.html 对得上', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'flow.css'), 'utf8');
+  const block = css.slice(css.indexOf('/* 已完成展开到图上 */'), css.indexOf('\n.flow-panel {'));
+  for (const rule of ['.node.past {', '.done-stack {', '.done-at {']) assert.ok(block.includes(rule), rule);
+  assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(/i);
+  assert.doesNotMatch(block, /animation|backdrop-filter|transition/);
+  assert.match(css, /\.flow-edges \.wire\.past \{ opacity: 0\.\d+; \}\n\.flow-edges \.wire\.hot/, '淡的线写在点亮的前面，点亮时照样亮');
+  // 块头跟着视野走了多少写在 --day-dx 里：块头平移这么多，下面那条线从块头起、还是画到这一块的右边；摞卡上日期和「更早的」各是一段、整段换行
+  assert.match(css, /\.col-head\.past \{[^}]*transform: translateX\(var\(--day-dx, 0px\)\)/);
+  assert.match(css, /\.col-head\.past\.span::after \{[^}]*width: calc\(var\(--day-w\) - 3px - var\(--day-dx, 0px\)\)[^}]*border-top: 1px solid var\(--line\)/);
+  assert.match(block, /\.ds-day \{[^}]*flex-wrap: wrap/);
+  // 窄卡上最近做完的那几行是按钮：去掉按钮自带的边框和底色，只留行与行之间那条线
+  assert.match(css, /\.done-preview \{[^}]*border: 0; border-top: 1px solid var\(--line\); background: none/);
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const label = html.match(/id="flowCanvas"[^>]*aria-label="([^"]+)"/)[1];
+  assert.equal(createHarness().$('flowCanvas').getAttribute('aria-label'), label, '测试台里的说明要和页面上的一样');
+  // flow.js 会把 Command 换成 Ctrl、按进度看时补一句「切到按人后」，这两处原话要在
+  assert.match(label, /按住 Command 滚动缩放，把任务拖到另一行就换人。已完成的可以展开到图上/);
+  assert.match(label, /一天一块排在正在做的左边，最近做完的挨着正在做/);
 });
 
 test('任务变更只过渡移动和新增的卡片，缩放取消过渡，减少动态效果时不启动', async () => {

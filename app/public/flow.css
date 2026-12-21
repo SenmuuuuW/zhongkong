@@ -52,8 +52,11 @@
 .flow-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .flow-edges .wire { fill: none; stroke: var(--ink3); stroke-width: 1.35; opacity: 0.57; }
 .flow-edges .wire.cold { stroke: var(--frozen); stroke-dasharray: 6 5; }
+/* 有一头是已完成的：淡一些；停在卡上点亮整条链时和别的线一样亮 */
+.flow-edges .wire.past { opacity: 0.32; }
 .flow-edges .wire.hot, .flow-edges .wire.pick { stroke: var(--accent); stroke-width: 2; opacity: 1; }
 .flow-edges .wire.dim { opacity: 0.2; }
+.flow-edges .wire.past.dim { opacity: 0.12; }
 .flow-lanes { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
 .lane { position: absolute; left: 0; width: 100%; border-top: 1px dashed var(--line); }
 .lane:nth-child(odd) { background: color-mix(in srgb, var(--sunk) 45%, transparent); }
@@ -75,7 +78,7 @@
 .lane-label b { font-size: 13px; line-height: 1.3; }
 .lane-label small { font-size: 11px; color: var(--ink3); line-height: 1.3; }
 
-/* 左侧已完成和右侧明细 */
+/* 左侧已完成和右侧明细。窄卡上两个入口：「展开到图上」和「清单」 */
 .flow-done {
   position: absolute;
   top: 3px;
@@ -83,16 +86,42 @@
   text-align: left;
   background: color-mix(in srgb, var(--sunk) 60%, var(--card));
   padding: 10px 12px 2px;
-  border: none;
   border-radius: 14px;
   box-shadow: 0 0 0 1px var(--line), 0 3px 10px var(--glass-shade);
+  cursor: default;
 }
-.flow-done:hover, .flow-done[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--st-done), 0 4px 14px var(--glass-shade); }
 .done-heading { display: flex; align-items: center; gap: 6px; color: var(--ink2); font-weight: 550; font-size: 12.5px; padding-bottom: 8px; }
 .done-heading b { color: var(--st-done); font-size: 13px; }
-.done-heading .i { margin-left: auto; width: 14px; height: 14px; color: var(--ink3); }
+.done-acts { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 9px; }
+.done-act { flex: 1 1 auto; padding: 3px 6px; border: 0; border-radius: 8px; font-size: 12px; line-height: 1.5; white-space: nowrap; color: var(--ink2); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); }
+.done-act:hover { color: var(--ink); background: var(--hover); }
+.flow-done .done-open { color: var(--accent); font-weight: 550; }
+.done-listbtn[aria-expanded="true"] { color: var(--st-done); box-shadow: inset 0 0 0 1px var(--st-done); }
+/* 展开到图上以后窄卡不画，左下角一条小横条管「收起」和「清单」，样子和右下角的缩放条一样 */
+.flow-donebar {
+  position: absolute;
+  left: 12px;
+  bottom: 56px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 3px 3px 10px;
+  border-radius: 11px;
+  font-size: 12px;
+  color: var(--ink2);
+  white-space: nowrap;
+  cursor: default;
+}
+.done-count { display: inline-flex; align-items: center; gap: 5px; margin-right: 4px; }
+.done-count b { color: var(--st-done); font-variant-numeric: tabular-nums; }
+.flow-donebar .done-act { flex: none; padding: 4px 8px; border-radius: 7px; background: none; box-shadow: none; }
+.flow-donebar .done-act:hover { background: var(--hover); }
+.flow-donebar .done-listbtn[aria-expanded="true"] { box-shadow: none; }
 .done-preview, .done-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 9px 0; color: var(--ink2); }
-.done-preview { border-top: 1px solid var(--line); }
+/* 窄卡上最近做完的那 3 行：各是一个按钮，点了直接看那件任务 */
+.done-preview { width: 100%; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+.done-preview:hover .done-title { color: var(--ink); }
 .done-preview small, .done-row time { color: var(--ink3); font-size: 11px; }
 .done-preview .av, .done-row .av { width: 16px; height: 16px; }
 .done-title { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
@@ -116,6 +145,18 @@
 .col-menu { position: absolute; top: 100%; right: 0; display: grid; padding: 4px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px var(--line2), 0 6px 18px var(--glass-shade); }
 .col-btn { white-space: nowrap; font-size: 12px; padding: 6px 10px; }
 .col-more:hover, .col-btn:hover { background: var(--hover); }
+/* 已完成那一天的块头：样子和别的列头一样，画在这一块的最左边，有多少字占多宽。一块不止一列宽时（.span）下面一条细线画到这一块的右边，
+   看得出哪几小列是同一天的。整天是用户点开的才是按钮，后面带着「收回」，点一下回到默认的样子。
+   --day-dx：这一块往右拖出了窗口左边时，块头跟着视野往右走了多少（flow.js 的 stickHeads 写的），那条线从块头起、还是画到这一块的右边 */
+.col-head.past { width: auto; max-width: var(--day-w); transform: translateX(var(--day-dx, 0px)); }
+.col-head.past.span::after { content: ""; position: absolute; left: 3px; top: 100%; width: calc(var(--day-w) - 3px - var(--day-dx, 0px)); margin-top: 2px; border-top: 1px solid var(--line); pointer-events: none; }
+button.col-head { border: 0; background: none; border-radius: 8px; padding: 0 6px 0 3px; text-align: left; }
+button.col-head:hover { background: var(--hover); }
+.col-fold { margin-left: 2px; font-size: 11.5px; color: var(--ink3); white-space: nowrap; }
+button.col-head:hover .col-fold, button.col-head:focus-visible .col-fold { color: var(--ink2); }
+/* 都做完了、已完成的又展开在图上：原来「正在做」那一列的位置放一句话和「智能加任务」（高度变了要改 flow.js 的 ALLSET_H） */
+.flow-allset { position: absolute; top: 51px; width: var(--node-w); display: grid; justify-items: center; gap: 10px; padding: 16px 12px; border-radius: 14px; border: 1px dashed var(--line2); color: var(--ink2); }
+.flow-allset b { font-size: 14px; color: var(--ink); }
 
 /* 任务卡 */
 .node {
@@ -154,6 +195,44 @@
 .node .id { flex: none; margin-left: auto; padding-left: 4px; font: 10.5px/1.4 var(--mono); color: var(--ink3); }
 .node-foot .wait { display: flex; min-width: 0; }
 .node .sess-tag { padding: 0 6px; border-radius: 999px; line-height: 16px; color: var(--st-doing); background: var(--accent-soft); }
+
+/* 已完成展开到图上 */
+/* 已完成的卡：比没完成的安静、矮；只读，按住拖动是拖画布。停在上面、选中、在点亮的链上时和别的卡一样描边 */
+.node.past { padding: 8px 12px; background: color-mix(in srgb, var(--sunk) 60%, var(--card)); box-shadow: 0 0 0 1px var(--line); }
+.node.past::before { top: 9px; bottom: 9px; opacity: 0.55; }
+.node.past .nt { font-size: 12.5px; font-weight: 500; color: var(--ink2); }
+.node.past .nm { margin-top: 5px; font-size: 11px; color: var(--ink3); }
+.node.past .nm .av { width: 16px; height: 16px; }
+.node.past .jobs { margin-top: 5px; }
+.done-at { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.done-at svg { width: 11px; height: 11px; color: var(--st-done); }
+.flow-canvas.panning .node { cursor: grabbing; }
+/* 摞卡：一天里没铺开的那些（整天，或者这一天「更早的」），底下露出两层，像一摞叠着的卡片；点一下铺开（露出来的高度变了要改 flow.js 的 PILE_PEEK） */
+.done-stack {
+  --ring: 0 0 0 1px var(--line2);
+  position: absolute;
+  width: var(--stack-w);
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink2);
+  background: color-mix(in srgb, var(--sunk) 60%, var(--card));
+  box-shadow: var(--ring), 0 8px 0 -4px var(--sunk), 0 8px 0 -3px var(--line2), 0 14px 0 -7px var(--sunk), 0 14px 0 -6px var(--line2);
+}
+.done-stack:hover { --ring: 0 0 0 2px var(--accent); color: var(--ink); }
+.done-stack.related { --ring: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.done-stack.dim, .flow-canvas.linking .done-stack { opacity: 0.35; }
+/* 日期和「更早的」各是一段：一行放不下时「更早的」整段换到下一行，不从中间断开；一段自己太长才省略 */
+.ds-day { display: flex; flex-wrap: wrap; min-width: 0; font-size: 12.5px; font-weight: 600; }
+.ds-day span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink3); }
+.ds-meta b { font-weight: 500; white-space: nowrap; }
+.ds-faces { display: flex; margin-left: auto; }
+.ds-faces .av { width: 16px; height: 16px; box-shadow: 0 0 0 1.5px var(--card); }
+.ds-faces .av + .av { margin-left: -5px; }
 
 .flow-panel {
   position: absolute;
@@ -293,6 +372,8 @@ details.cost[open] > .cost-h .fold-chev { transform: rotate(90deg); }
   .flow-bar .legend { gap: 7px; }
   .flow-bar .legend:has(> :nth-child(4)) .st-chip { padding: 2px; background: none; }
   .flow-bar .legend:has(> :nth-child(4)) .st-chip span { display: none; }
+  /* 窄了以后右边的面板会把缩放条挤到左边来，小横条抬高一行，不和它叠在一起 */
+  .flow-donebar { bottom: 96px; }
 }
 @container proj (max-width: 699px) {
   .lane-label { flex-direction: column; gap: 4px; padding: 6px 2px; }
@@ -313,7 +394,9 @@ details.cost[open] > .cost-h .fold-chev { transform: rotate(90deg); }
   .flow-bar .legend > span { gap: 1px; }
   .flow-done { padding-inline: 8px; }
   .done-heading { gap: 3px; }
-  .node { padding-inline: 9px; }
+  .done-acts { gap: 4px; }
+  .node, .node.past { padding-inline: 9px; }
+  .done-stack { padding-inline: 8px; }
   .node .nm { gap: 4px; }
   .node .st-chip { padding-inline: 3px; gap: 2px; }
   .flow-panel { padding: 12px; }
@@ -321,5 +404,5 @@ details.cost[open] > .cost-h .fold-chev { transform: rotate(90deg); }
   #view-flow:has(.flow-panel:not([hidden])) .flow-labels { display: none; }
   #view-flow:has(.flow-panel:not([hidden])) .flow-ticker .lbl { display: none; }
   #view-flow:has(.flow-panel:not([hidden])) .flow-empty { display: none; }
-  #projectView:has(#monPanel:not([hidden])) #view-flow :is(.flow-zoom, .flow-ticker) { display: none; }
+  #projectView:has(#monPanel:not([hidden])) #view-flow :is(.flow-zoom, .flow-ticker, .flow-donebar) { display: none; }
 }

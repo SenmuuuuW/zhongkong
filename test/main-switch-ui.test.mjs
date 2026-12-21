@@ -304,7 +304,7 @@ function createHarness({
     card.append(head);
   }
   const canvas = ensureId('flowCanvas');
-  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。');
+  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。已完成的可以展开到图上，按完成日期一天一块排在正在做的左边，最近做完的挨着正在做；已完成的不能拖去换人，按回车看详情。');
   const world = ensureId('flowWorld');
   world.append(ensureId('flowEdges'), ensureId('flowNodes'));
   canvas.append(ensureId('flowLanes'), world);
