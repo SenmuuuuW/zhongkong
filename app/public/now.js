@@ -1,6 +1,6 @@
 'use strict';
 // 「现在」：先回答现在怎么样了——主控在干嘛、派出去的活到哪了、什么在等你；全部任务压成一条进度线。
-const importantEvents = new Set(['dispatch', 'return', 'adopt', 'discard', 'permission', 'ask', 'watchdog', 'failover', 'project']);
+const importantEvents = new Set(['dispatch', 'return', 'adopt', 'discard', 'permission', 'ask', 'watchdog', 'failover', 'project', 'guard']);
 function importantEvent(e) {
   if (e.event === 'notification') return e.waitKind === 'permission';
   if (e.event === 'answered') return !!e.auto;
@@ -308,13 +308,16 @@ function dispatchCards(jobs) {
 
   function jobCard(j, count) {
     const t = j.taskId ? T.tasks.find((x) => x.id === j.taskId) : null;
-    const hand = handText(j);
+    // 有交接卡就用它说换人的经过（点开看带过去了什么），没有的旧任务照旧写一句
+    const card = handoffCard(j);
+    const hand = card ? '' : handText(j);
     if (j.status === 'queued' || (j.retrying && j.netRetryAt)) {
       return h(
         'div',
         { class: 'box2 ask' },
         h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: cardMeta(j, count) })), h('span', { class: 'pill2 needs', text: j.netRetryAt ? '等网络重试' : queueText(j) })),
         h('div', { class: 'ttl static' }, t ? h('span', { class: 'id', text: t.id }) : null, t ? t.title : firstLine(j.title || j.task, 80)),
+        card,
         h('div', { class: 'meta', text: networkNote(j) || '额度恢复或你点「继续」后会自动派出。' }),
         h(
           'div',
@@ -329,6 +332,7 @@ function dispatchCards(jobs) {
       { class: 'box2 live' },
       h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: cardMeta(j, count) })), h('span', { class: 'tm', 'data-clock': j.started, text: dur(j.started) })),
       h('div', { class: 'ttl static' }, t ? h('span', { class: 'id', text: t.id }) : null, t ? t.title : firstLine(j.title || j.task, 80)),
+      card,
       hand ? h('div', { class: 'hand', title: hand, text: hand }) : null,
       tailBox(j.id, 3),
       h(
@@ -378,12 +382,17 @@ function dispatchCards(jobs) {
               : j.mode === 'write'
                 ? ['wait', `等${pmName()}验收`]
                 : ['done', '已提交'];
-    return h(
-      'button',
-      { class: 'box2 mini', type: 'button', onclick: () => (j.taskId ? openProcess(j.taskId) : openJob(j.id)) },
+    const open = () => (j.taskId ? openProcess(j.taskId) : openJob(j.id));
+    const face = [
       h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: meta })), h('span', { class: `pill2 ${st[0]}`, text: st[1] })),
       bits.length || j.summary ? h('div', { class: 'meta', text: bits.length ? bits.join('，') : firstLine(plainText(j.summary), 90) }) : null,
-    );
+    ];
+    // 还没采纳、放弃的列出每条检查和换人经过；处理过的只留「没验就合了」那一句，免得盖过正在干活的卡
+    const checks = checksBlock(j, { limit: 3, list: !j.outcome });
+    const hand = j.outcome || j.status !== 'done' ? null : handoffCard(j);
+    if (!checks && !hand) return h('button', { class: 'box2 mini', type: 'button', onclick: open }, ...face);
+    // 检查要能单独点开，整张卡就不能再是一个按钮：上半张是按钮，下面几行各点各的
+    return h('div', { class: 'box2 mini' }, h('button', { class: 'card-open', type: 'button', onclick: open }, ...face), hand, checks);
   }
 
   function waitCol(p) {
@@ -520,7 +529,7 @@ function dispatchCards(jobs) {
     ].filter(Boolean);
     const line = route(T.tasks);
     const blocks = [line && 'route', ...cols.map((el) => el.dataset.block), feed.length && 'feed'].filter(Boolean);
-    keepReplyFocus(() => place(p.name, blocks, () => fill(
+    keepReplyFocus(() => keepFold(root, () => place(p.name, blocks, () => fill(
       root,
       h('div', { class: 'now-banner' }, h('div', { class: 'now-say' }, sentence(p, running.map(({ j }) => j), waits.length)), T.tasks.length ? h('div', { class: 'frac' }, h('b', { text: `${done} / ${T.tasks.length}` }), h('small', { text: '任务已完成' })) : null),
       line,
@@ -533,7 +542,7 @@ function dispatchCards(jobs) {
             feedList(feed),
           )
         : null,
-    )));
+    ))));
   }
 
   let sig = '';
@@ -542,7 +551,7 @@ function dispatchCards(jobs) {
     await loadFeed();
     if (replyComposing(root)) return;
     const p = currentProject();
-    const jobs = S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j)]);
+    const jobs = S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j), jobCardSig(j)]);
     const waits = openInbox().filter((i) => i.project === p?.name).map((i) => [i.id, i.title, i.detail, i.relayedAt, i.jobId, !!i.canReply, i.options || [], (i.choices || []).map((c) => [c.label, c.action, c.kind, c.engine])]);
     const s = JSON.stringify([p?.name, p?.state, p?.approvals, p?.mainAction?.text, projectSessions(p).map((x) => [x.session, x.title, x.state, x.action?.text, x.approval, Math.round(x.context?.used ?? -1)]), T.tasks, jobs, waits, MON.events.length, MON.events[MON.events.length - 1]?.t, MON.context?.length, MON.context?.[MON.context.length - 1]?.t, MON.sel, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face]), S.main?.engine || '', window.onboarding?.nowSig?.(p) || '', p ? neverStarted(p) : '']);
     if (s !== sig || force) {

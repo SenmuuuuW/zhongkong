@@ -13,6 +13,7 @@
       idea: '做一个记账小网页，能记每天的收入和支出，按分类看这个月花了多少钱。',
     },
     {
+      sample: 'video-script', // 后台有这个样板时，用样板的，不再列这一条
       label: '写一条产品介绍短视频的脚本',
       name: '产品介绍短视频脚本',
       idea: '写一条产品介绍短视频的脚本，1 分钟左右，开头先抓注意力，再讲核心卖点和行动号召。',
@@ -52,6 +53,10 @@
     openingProjects: new Set(),
     manualFallback: new Map(), // projectName -> { message, dir, url } 手动步骤；打开成功是 { opened: true, prefilled }
     rememberedIdeas: new Map(), // projectName -> idea（新建项目当次记住）
+    // 样板：null 还没读到，[] 是没有（后台是旧的）
+    samples: null,
+    samplesLoading: null, // 正在读的那一次（Promise）
+    sampleProjects: new Map(), // projectName -> 样板编号（当次用样板建的）
     // 4 格演示状态
     demoOpen: false,
     demoStep: 0,
@@ -207,6 +212,7 @@
     }
 
     if (!setup.done) markEligible();
+    loadSamples();
 
     const steps = setup.steps || {};
     const curSteps = {
@@ -445,6 +451,36 @@
     return h('div', { class: 'ob-cmd-row' }, h('code', { class: 'ob-cmd-code', text: dir }), copyBtn);
   }
 
+  // ---------- 样板：第二步的例子和新建弹窗里点了就填好，建好后任务图里已经有几件事 ----------
+  const usableSample = (s) => !!s && typeof s.id === 'string' && !!s.label && !!s.name && Array.isArray(s.tasks) && s.tasks.length > 0;
+  // 读一次就记着，引导走完的人也读（新建弹窗和第一句话要用）。读不到（后台没有这个接口）就当没有样板；一时连不上的，下次刷新再读
+  async function readSamples() {
+    try {
+      const d = await api('/api/samples');
+      st.samples = (Array.isArray(d) ? d : Array.isArray(d?.samples) ? d.samples : []).filter(usableSample);
+    } catch (err) {
+      if (!err.offline) st.samples = [];
+    }
+    st.samplesLoading = null;
+    if (st.samples?.length) notifyViews();
+  }
+  // 几处同时要时等同一次
+  const loadSamples = async () => {
+    if (!st.samples) await (st.samplesLoading ||= readSamples());
+  };
+  // 这个项目是用哪个样板建的：当次建的记着；页面重新载入后，任务图里正好是样板那几件事的也认
+  function sampleOf(p) {
+    const list = st.samples || [];
+    if (!p?.name || !list.length) return null;
+    const id = st.sampleProjects.get(p.name);
+    if (id) return list.find((s) => s.id === id) || null;
+    if (T.project !== p.name || !T.tasks?.length) return null;
+    const titles = new Set(T.tasks.map((t) => t.title));
+    return list.find((s) => s.tasks.length === T.tasks.length && s.tasks.every((t) => titles.has(t.title))) || null;
+  }
+  // 样板放进去的几件事都还没动：不算跟项目经理说过话
+  const untouchedSample = (p) => T.tasks.every((t) => t.status === 'todo') && !!(st.sampleProjects.has(p.name) || sampleOf(p));
+
   // ---------- 5. 项目页 & 总览第 3 步：「去跟项目经理说」 ----------
   function hasTalkedBefore(p) {
     if (!p) return false;
@@ -455,7 +491,7 @@
     if (Array.isArray(p.sessions) && p.sessions.length > 0) return true;
     if (p.context != null) return true;
     if ((S.jobs || []).some((j) => j && j.project === p.name)) return true;
-    if (typeof T !== 'undefined' && T.project === p.name && Array.isArray(T.tasks) && T.tasks.length > 0) return true;
+    if (typeof T !== 'undefined' && T.project === p.name && Array.isArray(T.tasks) && T.tasks.length > 0 && !untouchedSample(p)) return true;
     if (typeof MON !== 'undefined' && MON.project === p.name) {
       if ((MON.context || []).length > 0) return true;
       if ((MON.events || []).some((e) => ['start', 'prompt', 'stop', 'idle', 'end', 'dispatch', 'ask', 'decision', 'permission', 'resume'].includes(e.event))) {
@@ -471,6 +507,8 @@
   }
 
   function firstPromptText(p) {
+    const ready = String(sampleOf(p)?.firstPrompt || '').trim();
+    if (ready) return ready;
     const raw = String(p?.idea || p?.desc || st.rememberedIdeas.get(p?.name) || '').trim();
     if (!raw) return '我想做……，先问我几个问题再开始';
     const short = firstLine(raw, 40).replace(/[。！？.!?]+$/, '');
@@ -865,6 +903,8 @@
   }
 
   function renderProjectStepBody() {
+    const samples = st.samples || [];
+    const examples = EXAMPLES.filter((ex) => !samples.some((s) => s.id === ex.sample));
     return h(
       'div',
       { class: 'ob-step-body' },
@@ -882,7 +922,20 @@
         'div',
         { class: 'ob-examples' },
         h('span', { class: 'ob-examples-lbl', text: '还没想好？挑一个试试' }),
-        EXAMPLES.map((ex) =>
+        samples.map((s) =>
+          h(
+            'button',
+            {
+              class: 'ob-example-btn is-sample',
+              type: 'button',
+              title: s.note || null,
+              onclick: () => openNewProject({ sample: s.id }),
+            },
+            h('span', { text: s.label }),
+            h('span', { class: 'ob-sample-tag', text: `样板 · ${s.tasks.length} 步` }),
+          ),
+        ),
+        examples.map((ex) =>
           h('button', {
             class: 'ob-example-btn',
             type: 'button',
@@ -1011,6 +1064,8 @@
       st.demoOpen,
       p?.name || '',
       p?.desc || '',
+      (st.samples || []).map((s) => s.id),
+      sampleOf(p)?.id || '',
       p ? st.openingProjects.has(p.name) : false,
       fail ? [fail.message, fail.dir, !!fail.opened, !!fail.prefilled, !!fail.copy, !!fail.copied, !!fail.needTrust] : null,
     ]);
@@ -1027,6 +1082,7 @@
       p.idea || '',
       p.hasTalked ?? p.talked ?? null,
       st.rememberedIdeas.get(p.name) || '',
+      sampleOf(p)?.id || '',
       st.openingProjects.has(p.name),
       fail ? [fail.message, fail.dir, !!fail.opened, !!fail.prefilled, !!fail.copy, !!fail.copied, !!fail.needTrust] : null,
       S.main?.engine || '',
@@ -1215,6 +1271,8 @@
     if (body?.idea && String(body.idea).trim()) {
       st.rememberedIdeas.set(p.name, String(body.idea).trim());
     }
+    if (body?.sample) st.sampleProjects.set(p.name, body.sample);
+    else st.sampleProjects.delete(p.name);
     st.manualFallback.delete(p.name);
   }
 
@@ -1237,6 +1295,8 @@
     renderEngineFixContent,
     settingsSection,
     onProjectCreated,
+    samples: () => st.samples || [],
+    loadSamples,
     recheck,
     reopenFromSettings,
     sync: syncFromState,

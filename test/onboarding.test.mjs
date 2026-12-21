@@ -1097,3 +1097,301 @@ test('空项目页连续刷新不重建卡片、点演示与重新检查可更�
   assert.equal($('projectEmpty').hidden, true);
   assert.equal($('projectEmpty').children.length, 0, '有项目时应清空 #projectEmpty');
 });
+
+// ---------- 样板 ----------
+const steps = (...titles) => titles.map((title, i) => ({ key: `k${i}`, title, who: 'pm', after: i ? [`k${i - 1}`] : [], desc: '' }));
+const ARTICLE = {
+  id: 'article', label: '写一篇文章', note: '从定读者到定稿', name: '我的文章', idea: '写一篇文章，讲清一件事。',
+  tasks: steps('定读者和要点', '查资料', '写初稿', '核对事实', '定稿'), firstPrompt: '按任务图开始写文章，先问我写给谁看',
+};
+const VIDEO = { ...ARTICLE, id: 'video-script', label: '一条短视频脚本', name: '短视频脚本', tasks: steps('定主题', '写分镜', '定稿'), firstPrompt: '按任务图开始写脚本' };
+const PM = { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true };
+const setupAt = (project) => ({
+  engines: { claude: { state: 'ready' }, codex: { state: 'unknown' }, gemini: { state: 'unknown' } },
+  steps: { claude: true, project, talk: false }, done: false, dismissed: false, tips: [],
+});
+const asTasks = (sample) => sample.tasks.map((t, i) => ({ id: `t${i + 1}`, title: t.title, who: t.who, status: 'todo', after: i ? [`t${i}`] : [], updated: '2026-12-21T01:00:00Z' }));
+// samples 是函数：返回 /api/samples 的回应。log 记下发出去的请求
+function sampleHarness(samples) {
+  const log = [];
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    log.push({ method: opts.method || 'GET', url: u, body });
+    if (u === '/api/samples') return samples();
+    if (u === '/api/projects') return { ok: true, status: 200, json: async () => ({ name: body.name || '旧文件夹', dir: '/tmp/x' }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, now: Date.now(), tasks: { blocked: [], doing: [], done: [] }, events: [], context: [] }) };
+  };
+  return { ...createHarness({ fetchImpl }), log };
+}
+const samplesOk = async () => ({ ok: true, status: 200, json: async () => ({ samples: [ARTICLE, VIDEO, { id: 'broken', label: '坏的' }, null] }) });
+const startAt = (project) => `
+  refresh = async () => true;
+  S.roles = [${JSON.stringify(PM)}];
+  S.setup = ${JSON.stringify(setupAt(project))};
+`;
+
+test('样板：第二步的例子标「样板 · N 步」，点了填好，建项目时带上编号；换成已有文件夹、点普通例子时不带', async () => {
+  const { run, $, textOf, log } = sampleHarness(samplesOk);
+  run(`${startAt(false)} S.projects = []; page = 'overview'; window.onboarding.sync(); views.overview.update();`);
+  await flush();
+  const btns = () => $('ovBody').querySelectorAll('.ob-example-btn');
+  assert.deepEqual(btns().map(textOf), ['写一篇文章 样板 · 5 步', '一条短视频脚本 样板 · 3 步', '做一个记账小网页', '整理一份租房对比表'], '脚本用样板的，坏了的那份跳过');
+
+  const f = $('newProjectForm').elements;
+  btns()[0].fire('click');
+  assert.equal($('newProjectDlg').open, true);
+  assert.equal(f.name.value, '我的文章');
+  assert.equal(f.idea.value, '写一篇文章，讲清一件事。');
+  assert.equal($('npSample').hidden, false);
+  assert.match($('npSample').textContent, /先放好 5 件事/);
+
+  const submit = async () => {
+    $('newProjectForm').fire('submit');
+    await flush();
+    return log.filter((x) => x.method === 'POST' && x.url === '/api/projects').at(-1).body;
+  };
+  run("setNpSrc('folder')");
+  assert.equal($('npSample').hidden, true);
+  f.folder.value = '/tmp/old';
+  assert.equal('sample' in (await submit()), false, '已有的文件夹不放样板的任务');
+
+  run("showPage('overview')");
+  btns()[2].fire('click');
+  assert.equal($('npSample').hidden, true);
+  assert.deepEqual(await submit(), { name: '记账小网页', idea: '做一个记账小网页，能记每天的收入和支出，按分类看这个月花了多少钱。' });
+
+  run("showPage('overview')");
+  btns()[0].fire('click');
+  assert.deepEqual(await submit(), { name: '我的文章', idea: '写一篇文章，讲清一件事。', sample: 'article' });
+});
+
+test('样板：建好后任务图里有 5 件事，仍然提示跟项目经理说第一句，用样板写好的那句；重新载入页面后也一样', async () => {
+  const created = (sample) => `
+    S.projects = [{ name: '我的文章', dir: '/tmp/w', desc: '写一篇文章', state: 'off' }];
+    S.setup.steps.project = true;
+    T = { project: '我的文章', type: 'code', tasks: ${JSON.stringify(asTasks(sample))} };
+    current = '我的文章';
+    page = 'project';
+    window.onboarding.sync();
+    views.now.show();
+  `;
+  const first = sampleHarness(samplesOk);
+  first.run(`${startAt(false)} window.onboarding.sync(); window.onboarding.onProjectCreated({ name: '我的文章' }, { idea: '写一篇文章', sample: 'article' }); ${created(ARTICLE)}`);
+  await flush();
+  const reloaded = sampleHarness(samplesOk);
+  reloaded.run(`${startAt(true)} ${created(ARTICLE)}`);
+  await flush();
+  // 引导早就走完的人，从「＋」用样板新建的
+  const finished = sampleHarness(samplesOk);
+  finished.run(`${startAt(true)} S.setup.steps.talk = true; S.setup.done = true; ${created(ARTICLE)}`);
+  await flush();
+  for (const h of [first, reloaded, finished]) {
+    const now = h.$('nowBody');
+    assert.equal(now.querySelectorAll('.stop').length, 5, '进度线上已经有 5 件事');
+    assert.match(h.textOf(now), /项目建好了，跟项目经理说一句就开工/);
+    assert.equal(h.textOf(now.querySelector('.ob-prompt-text')), ARTICLE.firstPrompt);
+  }
+  first.$('nowBody').querySelector('.ob-open-claude').fire('click');
+  await flush();
+  assert.deepEqual(first.log.find((x) => x.url.endsWith('/open-claude')).body, { prompt: ARTICLE.firstPrompt });
+
+  // 开始做了就算说过话；自己排的任务照旧算说过话
+  first.run("T.tasks[0].status = 'doing'");
+  assert.equal(first.run('window.onboarding.talkedBefore(S.projects[0])'), true);
+  reloaded.run("T.tasks[0].title = '自己写的'");
+  assert.equal(reloaded.run('window.onboarding.talkedBefore(S.projects[0])'), true);
+});
+
+test('样板：后台没有这个接口时还是原来 3 个例子，只问一次', async () => {
+  const { run, $, textOf, log } = sampleHarness(async () => ({ ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) }));
+  run(`${startAt(false)} S.projects = []; page = 'overview'; window.onboarding.sync(); views.overview.update();`);
+  await flush();
+  run('window.onboarding.sync(); window.onboarding.sync();');
+  await flush();
+  assert.deepEqual($('ovBody').querySelectorAll('.ob-example-btn').map(textOf), ['做一个记账小网页', '写一条产品介绍短视频的脚本', '整理一份租房对比表']);
+  assert.equal(log.filter((x) => x.url === '/api/samples').length, 1);
+  assert.equal($('toasts').children.length, 0, '不报错');
+});
+
+// 引导走完的人点左栏「＋」
+async function plusHarness(samples, pm = PM) {
+  const h = sampleHarness(samples);
+  h.run(`${startAt(true)}
+    S.roles = [${JSON.stringify(pm)}];
+    S.setup.steps.talk = true;
+    S.setup.done = true;
+    S.projects = [{ name: '旧', dir: '/tmp/o', state: 'idle' }];
+    current = '旧';
+    window.onboarding.sync();
+  `);
+  await flush();
+  h.$('newProjectBtn').fire('click');
+  const f = h.$('newProjectForm').elements;
+  return {
+    ...h,
+    f,
+    btns: () => h.$('npSamples').children,
+    texts: () => [f.name.value, f.idea.value],
+    pressed: () => h.$('npSamples').children.map((b) => b.getAttribute('aria-pressed')),
+    submit: async () => {
+      h.$('newProjectForm').fire('submit');
+      await flush();
+      return h.log.filter((x) => x.method === 'POST' && x.url === '/api/projects').at(-1).body;
+    },
+  };
+}
+
+test('新建弹窗「从样板开始」：引导走完的人也有；点了填好、再点取消，用户写过改过的都留着', async () => {
+  const { $, run, doc, textOf, f, btns, texts, pressed, submit } = await plusHarness(samplesOk);
+  assert.equal($('newProjectDlg').open, true);
+  assert.equal($('npSampleRow').hidden, false);
+  assert.deepEqual(btns().map(textOf), ['写一篇文章 5 步', '一条短视频脚本 3 步']);
+  assert.deepEqual(pressed(), ['false', 'false']);
+  assert.equal($('npSample').hidden, true);
+  assert.deepEqual(texts(), ['', '']);
+
+  const first = btns()[0];
+  first.focus();
+  first.fire('click');
+  assert.deepEqual(texts(), [ARTICLE.name, ARTICLE.idea]);
+  assert.deepEqual(pressed(), ['true', 'false']);
+  assert.equal($('npSample').hidden, false);
+  assert.equal($('npSample').textContent, '用的是样板，建好后任务图里会先放好 5 件事。');
+  assert.equal(doc.activeElement, btns()[0], '点了以后焦点还在这个按钮上');
+
+  // 换一个：上一个样板填的、没改过的跟着换；再点一次取消，清掉
+  btns()[1].fire('click');
+  assert.deepEqual(texts(), [VIDEO.name, VIDEO.idea]);
+  assert.deepEqual(pressed(), ['false', 'true']);
+  assert.match($('npSample').textContent, /先放好 3 件事/);
+  btns()[1].fire('click');
+  assert.deepEqual(texts(), ['', '']);
+  assert.deepEqual(pressed(), ['false', 'false']);
+  assert.equal($('npSample').hidden, true);
+
+  // 填好以后改过想法：换样板、取消都不动它
+  btns()[0].fire('click');
+  f.idea.value = '写给新手看的';
+  btns()[1].fire('click');
+  assert.deepEqual(texts(), [VIDEO.name, '写给新手看的']);
+  btns()[1].fire('click');
+  assert.deepEqual(texts(), ['', '写给新手看的']);
+
+  // 先写了名称再点：名称留着，只填空着的想法
+  f.name.value = '周末随笔';
+  f.idea.value = '';
+  btns()[0].fire('click');
+  assert.deepEqual(texts(), ['周末随笔', ARTICLE.idea]);
+  assert.deepEqual(await submit(), { name: '周末随笔', idea: ARTICLE.idea, sample: 'article' });
+
+  // 从引导的例子打开：点样板时，没改过的例子换成样板的；取消样板又回到例子
+  run("openNewProject({ name: '记账小网页', idea: '记每天花了多少' })");
+  assert.deepEqual(texts(), ['记账小网页', '记每天花了多少']);
+  btns()[0].fire('click');
+  assert.deepEqual(texts(), [ARTICLE.name, ARTICLE.idea]);
+  btns()[0].fire('click');
+  assert.deepEqual(texts(), ['记账小网页', '记每天花了多少']);
+  run("setNpSrc('folder')");
+  assert.deepEqual(texts(), ['', '']);
+  run("setNpSrc('new')");
+  assert.deepEqual(texts(), ['记账小网页', '记每天花了多少']);
+
+  // 再打开是空的，没有选中的样板
+  $('newProjectBtn').fire('click');
+  assert.deepEqual(texts(), ['', '']);
+  assert.deepEqual(pressed(), ['false', 'false']);
+});
+
+test('新建弹窗：切到「用已有的文件夹」整行收起、不带样板，名字跟着文件夹走；切回来样板还选着', async () => {
+  const { $, run, f, btns, texts, pressed, submit } = await plusHarness(samplesOk);
+  const useFolder = () => {
+    run("setNpSrc('folder')");
+    f.folder.value = '/Users/me/旧稿子';
+    f.folder.fire('change');
+  };
+  btns()[0].fire('click');
+  useFolder();
+  assert.equal($('npSampleRow').hidden, true);
+  assert.equal($('npSample').hidden, true);
+  assert.deepEqual(texts(), ['旧稿子', '']);
+  run("setNpSrc('new')");
+  assert.equal($('npSampleRow').hidden, false);
+  assert.deepEqual(pressed(), ['true', 'false']);
+  assert.deepEqual(texts(), [ARTICLE.name, ARTICLE.idea]);
+  useFolder();
+  assert.deepEqual(await submit(), { name: '旧稿子', idea: '', folder: '/Users/me/旧稿子' });
+});
+
+test('新建弹窗：后台没有样板接口、一份样板都没有时整行不出现；刚才没连上的，打开弹窗时再读一次', async () => {
+  for (const samples of [async () => ({ ok: false, status: 404, json: async () => ({}) }), async () => ({ ok: true, status: 200, json: async () => ({ samples: [] }) })]) {
+    const { $, f, submit } = await plusHarness(samples);
+    await flush();
+    assert.equal($('npSampleRow').hidden, true);
+    assert.equal($('npSamples').children.length, 0);
+    assert.equal($('npSample').hidden, true);
+    f.name.value = '甲';
+    assert.deepEqual(await submit(), { name: '甲', idea: '' });
+  }
+  let asked = 0;
+  const late = await plusHarness(async () => {
+    if (!asked++) throw new Error('断网');
+    return samplesOk();
+  });
+  assert.equal(late.$('npSampleRow').hidden, true);
+  await flush();
+  assert.equal(late.$('npSampleRow').hidden, false);
+  assert.equal(late.btns().length, 2);
+  assert.equal(asked, 2);
+});
+
+test('新建弹窗：想法框的提示写跟项目经理说（用改过的名字），不提工具名；样板那行在项目名称上面、窄了能换行', async () => {
+  const { f } = await plusHarness(samplesOk, { ...PM, name: '老王' });
+  assert.match(f.idea.placeholder, /老王会照着它帮你规划步骤；也可以先空着，之后跟老王说。$/);
+  assert.doesNotMatch(f.idea.placeholder, /Claude|Codex|Antigravity/);
+
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const at = ['id="npSrc"', 'id="npSampleRow"', '<span>项目名称</span>', 'id="npSample"'].map((s) => html.indexOf(s));
+  assert.ok(at.every((n, i) => n > (at[i - 1] ?? 0)), '先后：文件夹从哪来、样板、项目名称、样板提示');
+  assert.match(html, /<span id="npSampleLabel">从样板开始<\/span>/);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8'), /\.np-samples \{[^}]*flex-wrap: wrap/);
+  assert.match(fs.readFileSync(path.join(PUBLIC, 'onboarding.css'), 'utf8'), /\.ob-example-btn\[aria-pressed="true"\] \{\s*background: var\(--accent-soft\)/);
+});
+
+// ---------- 设置里的两个开关 ----------
+test('设置：「没验过不许合并」「高危命令先问我」能开关并保存；后台还没有这两项时整块不出现', async () => {
+  const cfg = { ...sampleCfg, adopt: { requireCheck: true }, guard: { enabled: true } };
+  const saved = [];
+  const open = async (config) => {
+    const h = createHarness({
+      fetchImpl: async (url, opts = {}) => {
+        if (opts.method === 'POST') saved.push(JSON.parse(opts.body));
+        return { ok: true, status: 200, json: async () => ({ config, defaults: config }) };
+      },
+    });
+    h.run(`refresh = async () => true; S.roles = [${JSON.stringify({ ...PM, name: '老王' })}];`);
+    await h.run("openSettings('prefs')");
+    await flush();
+    return h;
+  };
+  const h = await open(cfg);
+  const prefs = h.$('settingsPrefs');
+  const text = h.textOf(prefs);
+  assert.match(text, /没验过不许合并/);
+  assert.match(text, /高危命令先问我/);
+  assert.match(text, /老王要删项目外的文件/, '用户改过名就用改过的名字');
+  assert.match(text, /它防的是手滑，不是保险箱；你在 Claude Code 里选了全部放行时还会不会弹，官方没写明。/);
+  assert.doesNotMatch(text, /沙箱/);
+  const field = (name) => prefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === name);
+  assert.equal(field('adopt.requireCheck').checked, true);
+  field('guard.enabled').checked = false;
+  field('guard.enabled').fire('change');
+  assert.equal(h.run('views.settings.dirty()'), true);
+  prefs.querySelector('.st-form').fire('submit');
+  await flush();
+  assert.deepEqual(saved, [{ 'guard.enabled': false }]);
+
+  const old = await open(sampleCfg);
+  assert.doesNotMatch(old.textOf(old.$('settingsPrefs')), /没验过不许合并|高危命令/);
+  assert.equal(old.run('views.settings.dirty()'), false);
+});

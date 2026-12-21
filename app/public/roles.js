@@ -179,7 +179,7 @@
               'span',
               { class: 'msw-role-cur' },
               h('span', { class: 'edot', style: { '--eng': ENGINE_COLOR[pmEng] } }),
-              h('b', { text: `现在用 ${pmEngName}` }),
+              h('b', { text: pmEngName }), // 工牌窄，「现在用」会被按钮压住，整句放在悬停提示里
             ),
             h('button', {
               class: 'btn small msw-role-btn',
