@@ -570,10 +570,10 @@ if ($writeRes.ExitCode -eq 0) {
     Finish-Install 1
 }
 
-# ---------- 7. 在终端里直接用 zk ----------
-Write-Title '7. 在终端里直接用 zk'
+# ---------- 7. 在终端里直接用 zk 和 zk-check ----------
+Write-Title '7. 在终端里直接用 zk 和 zk-check'
 $zkBinDir = Join-Path $zkHome 'bin'
-$zkPathNote = '加上以后，Claude Code 和终端里可以直接用 zk 命令；新开的窗口才生效。'
+$zkPathNote = '加上以后，新开的终端和对话可以直接用 zk、zk-check、codex-worker 和 agy-ask。'
 [void](Ensure-UserPathDir -DirPath $zkBinDir -AlreadyOkMessage ("中控命令行目录已在 PATH 里（" + $zkBinDir + "）") -WarnMessage ("中控命令行目录（" + $zkBinDir + "）不在你的用户 PATH 里。" + $zkPathNote) -AskMessage ("把 " + $zkBinDir + " 追加到你的用户 PATH？") -NoteAfter $zkPathNote)
 
 # ---------- 下一步 ----------

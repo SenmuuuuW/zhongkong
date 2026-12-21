@@ -168,8 +168,8 @@ function snapshotState() {
     now: Date.now(),
     projects,
     // 技能证据和调用统计只在历史接口取，避免随状态轮询重复传输。
-    jobs: jobs.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, ...j }) =>
-      ({ ...j, title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
+    jobs: jobs.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
+      ({ ...j, ...(Array.isArray(checks) ? { checks: checks.map(({ tail, ...check }) => check) } : {}), title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
     // canReply：主控问的、没有按钮的，页面上画回复框（等批准、上下文快满、自查这些提醒不画）
     inbox: inbox.map((i) => ({ ...i, canReply: C.canReplyInbox(i) })),
     archived: C.listArchived(),
@@ -1017,6 +1017,13 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       const res = G.syncGlobalHooks({ enabled: C.loadConfig().globalHooks?.enabled !== false });
       if (res.warning) console.error('全局钩子：' + res.warning);
       G.pruneAutolinked();
+      // 升级时项目经理可能已经换过，当前这家的 hooks.json 也要补上新事件。
+      const engine = C.mainEngine();
+      if (engine === 'codex' || engine === 'gemini') {
+        const { installAgentHooks } = await import('../lib/agent-hooks.mjs');
+        const agent = installAgentHooks(engine);
+        if (agent.warning) console.error('全局钩子：' + agent.warning);
+      }
     } catch (e) {
       console.error('全局钩子没装上', e.message);
     }
@@ -1171,6 +1178,6 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       try { ensureHealthSince(healthTickWall); } catch {}
     } else console.log('这是测试用的后台：不跑出报表、读额度、各种提醒这些定时的活。');
     console.log(`中控已启动：http://127.0.0.1:${PORT}`);
-    console.log('关掉这个窗口会停掉中控网页，但正在进行的 Claude 对话和外派任务不受影响。');
+    console.log('关掉这个窗口会停掉中控网页，但正在进行的对话和外派任务不受影响。');
   });
 }

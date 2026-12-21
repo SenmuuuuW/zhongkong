@@ -128,7 +128,11 @@ test('Antigravity 钩子装卸幂等、顶层 zhongkong、保留别人钩子、�
   assert.equal(fs.lstatSync(linkFile).isSymbolicLink(), true, '不破坏软链');
   const data = f.C.readJSON(realFile);
   assert.deepEqual(data.orca, orcaCfg);
-  assert.deepEqual(Object.keys(data.zhongkong).sort(), ['PreInvocation', 'SessionStart', 'Stop']);
+  assert.deepEqual(Object.keys(data.zhongkong).sort(), ['PreInvocation', 'PreToolUse', 'SessionStart', 'Stop']);
+  assert.equal(data.zhongkong.PreToolUse[0].matcher, 'run_command');
+  assert.equal(data.zhongkong.PreToolUse[0].command, undefined);
+  assert.equal(data.zhongkong.PreToolUse[0].hooks.length, 1);
+  assert.equal(AH.isGeminiHook(data.zhongkong.PreToolUse[0].hooks[0]), true);
   assert.match(data.zhongkong.PreInvocation[0].command, /prompt --engine gemini\b/);
   assert.equal(AH.isGeminiHook(data.zhongkong.Stop[0]), true);
 
@@ -403,4 +407,59 @@ test('Windows 开场说明：非 Claude 必须提示设置 ZK_SESSION，Claude �
 
   const ccNote = Z.missedStartNote('cc-win-1', { bin: 'C:\\zk\\bin', platform: 'win' });
   assert.match(ccNote, /不用在前面加 ZK_SESSION/);
+});
+
+test('两家 Windows 的 PreToolUse 安装和卸载保留同事件下的用户钩子，并清理旧版 Antigravity 平铺写法', async (t) => {
+  const f = await fixture(t);
+  const { AH } = await load(f);
+  const custom = { command: 'echo user', type: 'command' };
+  for (const engine of ['codex', 'gemini']) {
+    const settingsFile = path.join(f.root, engine + '.json');
+    const original = engine === 'codex'
+      ? { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [custom] }] } }
+      : {
+        zhongkong: { PreToolUse: [{ matcher: 'run_command', hooks: [custom] }] },
+        other: { PreToolUse: [{ matcher: 'run_command', hooks: [custom] }] },
+      };
+    f.C.writeJSON(settingsFile, original);
+    const opts = { settingsFile, zkHome: 'C:\\中控 目录', platform: 'win' };
+    assert.ok(AH.installAgentHooks(engine, opts).changed);
+    assert.equal(AH.installAgentHooks(engine, opts).changed, false);
+    const data = f.C.readJSON(settingsFile);
+    const groups = engine === 'codex' ? data.hooks.PreToolUse : data.zhongkong.PreToolUse;
+    assert.equal(groups.length, 2);
+    if (engine === 'gemini') assert.equal(groups[1].matcher, 'run_command');
+    const entries = groups.flatMap((g) => g.hooks);
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries[0], custom);
+    assert.match(entries[1].commandWindows || entries[1].command, /guard-hook\.mjs" --engine/);
+    assert.ok(AH.removeAgentHooks(engine, opts).changed);
+    assert.deepEqual(f.C.readJSON(settingsFile), original);
+  }
+
+  // Antigravity 同一个分组里混有用户钩子和中控钩子，以及遗留的平铺写法：卸载和重装都只删中控的、保留用户钩子
+  const legacyFile = path.join(f.root, 'gemini-legacy.json');
+  const legacyFlat = {
+    type: 'command',
+    command: AH.agentHookCommand('guard', 'gemini', f.home),
+    timeout: 10,
+    matcher: 'run_command',
+  };
+  const sharedGroup = {
+    matcher: 'run_command',
+    hooks: [custom, { type: 'command', command: AH.agentHookCommand('guard', 'gemini', f.home), timeout: 10 }],
+  };
+  f.C.writeJSON(legacyFile, { zhongkong: { PreToolUse: [sharedGroup, legacyFlat] } });
+  assert.equal(AH.removeGeminiHooks({ settingsFile: legacyFile }).changed, true);
+  assert.deepEqual(f.C.readJSON(legacyFile), { zhongkong: { PreToolUse: [{ matcher: 'run_command', hooks: [custom] }] } });
+
+  // 重装也能把旧版平铺写法升级成分组写法
+  f.C.writeJSON(legacyFile, { zhongkong: { PreToolUse: [legacyFlat] } });
+  assert.equal(AH.installGeminiHooks({ settingsFile: legacyFile, zkHome: f.home, platform: 'mac' }).changed, true);
+  const upgraded = f.C.readJSON(legacyFile).zhongkong.PreToolUse;
+  assert.equal(upgraded.length, 1);
+  assert.equal(upgraded[0].matcher, 'run_command');
+  assert.equal(upgraded[0].command, undefined);
+  assert.equal(upgraded[0].hooks.length, 1);
+  assert.match(upgraded[0].hooks[0].command, /guard-hook\.mjs' --engine gemini/);
 });

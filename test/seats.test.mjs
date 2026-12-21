@@ -126,7 +126,7 @@ test('三家的工作方式一样（都支持项目经理兼任），只读按�
 });
 
 test('后端搭档（Antigravity 写代码）：隔离副本、gm- 单号、挂任务；accept-edits 加权限、不加 --add-dir；续接参数一样；zk wait 有下一步，zk adopt 能合并', async (t) => {
-  const { C, zk, project, calls, settled, idOf, promptOf, argOf, real } = await setup(t);
+  const { C, zk, check, project, calls, settled, idOf, promptOf, argOf, real } = await setup(t);
   C.addTask('甲', { title: '写后台', who: '后端搭档' });
   assert.equal(C.loadTasks('甲').tasks[0].who, 'partner', '按名字认得');
   const out = zk(['role', '后端搭档', project, '写个接口', '--task', 't1']);
@@ -155,7 +155,7 @@ test('后端搭档（Antigravity 写代码）：隔离副本、gm- 单号、挂�
 
   const waited = zk(['wait', id]);
   assert.match(waited, /改动文件（1）：\?\? gm\.txt/);
-  assert.match(waited, new RegExp(`下一步：读完改动、在工作树里跑测试，合格就 zk adopt ${id}`));
+  assert.match(waited, new RegExp(`下一步：读完改动，用 zk-check ${id} -- <命令> 验收，合格就 zk adopt ${id}`));
   assert.match(waited, new RegExp(`追加：agy-ask resume ${id}`));
 
   // 续接：还在原来的副本里，模式和权限一样
@@ -175,6 +175,7 @@ test('后端搭档（Antigravity 写代码）：隔离副本、gm- 单号、挂�
   assert.ok(direct.worktree && direct.worktree !== job.worktree);
   await settled(direct.id);
 
+  check(next.id, '续接的文件内容正确');
   zk(['adopt', next.id, '后端搭档写的接口']);
   assert.equal(fs.readFileSync(path.join(project, 'gm.txt'), 'utf8'), 'Antigravity 写的\nAntigravity 写的\n');
   assert.equal(fs.existsSync(job.worktree), false);
@@ -694,7 +695,7 @@ test('三家 × 七种外派方式逐一检查真实命令参数和模型，三�
 });
 
 test('--engines 两份写代码挂同一任务，第一份交回时仍在做，全部交回才待验收，副本分别处理', async (t) => {
-  const { C, zk, home, settled } = await setup(t);
+  const { C, zk, check, home, settled } = await setup(t);
   C.addTask('甲', { title: '同一项' });
   const task = () => C.loadTasks('甲').tasks[0];
   const out = zk(['role', '后端大师', '.', '-', '--task', 't1', '--engines', 'codex,gemini'], '等放行', { ZK_SESSION: 'same-owner' });
@@ -717,6 +718,7 @@ test('--engines 两份写代码挂同一任务，第一份交回时仍在做，�
   assert.match(waited, /几份都交回了.*有分歧.*只采纳一份.*zk discard/);
   zk(['discard', b.id]);
   assert.ok(fs.existsSync(a.worktree) && !fs.existsSync(b.worktree));
+  check(a.id, '选择第一份');
   zk(['adopt', a.id, '采纳第一份']);
   assert.deepEqual(ids.map((id) => C.getJob(id).outcome), ['adopted', 'discarded']);
 });

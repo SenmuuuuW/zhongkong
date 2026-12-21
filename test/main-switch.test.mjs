@@ -62,6 +62,7 @@ test('三家互换：self 职位一起换、外派不动、换回还原、每家
   assert.deepEqual(C.loadRoles().filter((r) => r.mode !== 'self'), dispatchedBefore, '外派职位不动');
   assert.ok(fs.existsSync(codexFile), '换到 Codex 装钩子');
   assert.ok(AH.isCodexHook(f.C.readJSON(codexFile).hooks.SessionStart[0].hooks[0]));
+  assert.match(C.readJSON(codexFile).hooks.PreToolUse[0].hooks[0].command, /guard-hook\.mjs.*--engine codex/);
   assert.equal(fs.existsSync(geminiFile), false);
 
   // Codex → Antigravity（卸载 Codex 钩子、装上 Antigravity 钩子）
@@ -71,6 +72,9 @@ test('三家互换：self 职位一起换、外派不动、换回还原、每家
   assert.ok(C.loadRoles().filter((r) => selfIds.includes(r.id)).every((r) => r.engine === 'gemini' && r.mode === 'self'));
   assert.equal(f.C.readJSON(codexFile).hooks, undefined, '换走卸掉 Codex 钩子');
   assert.ok(f.C.readJSON(geminiFile).zhongkong?.SessionStart, '换到 Antigravity 装钩子');
+
+  assert.equal(C.readJSON(geminiFile).zhongkong.PreToolUse[0].matcher, 'run_command');
+  assert.match(C.readJSON(geminiFile).zhongkong.PreToolUse[0].hooks[0].command, /guard-hook\.mjs.*--engine gemini/);
 
   // 中途手动改两个职位：editor 改成外派 gemini/copy；secretary 保持 self 但改模型
   T.assignRole('editor', { engine: 'gemini', mode: 'copy', model: 'gemini-4-neon-xhigh' });
@@ -227,6 +231,7 @@ test('接手说明内容、链接编码（中文、空格、&、%、长链接截
   const winDoc = fs.readFileSync(winHandoff, 'utf8');
   assert.match(winDoc, /\$env:ZK_SESSION='<对话号>'/);
   assert.match(winDoc, /ZK_SESSION=<对话号>/);
+  assert.match(winDoc, /zk-check\.ps1/);
   assert.doesNotMatch(winDoc, /Windows 里直接跑即可/);
 
   // codexLink 编码中文、空格、&、%、!'()*

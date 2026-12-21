@@ -211,7 +211,7 @@ if (!(Test-Path CLAUDE.md)) { Copy-Item _zhongkong\templates\主控规则.md CLA
 
 If `General` already has a `CLAUDE.md`, the third line skips it and you’ll need to merge in the contents of `主控规则.md` yourself.
 
-**Step 2: install.** Double-click `_zhongkong\安装.cmd`. It checks Node.js and the three command-line tools, asks before installing anything, and offers to add `_zhongkong\bin` to your user `PATH` (takes effect in new terminal windows).
+**Step 2: install.** Double-click `_zhongkong\安装.cmd`. It checks Node.js and the three command-line tools, asks before installing anything, and offers to add `_zhongkong\bin` to your user `PATH` so new terminal windows can run `zk` and `zk-check`.
 
 **Step 3: sign in once to each.** In a new terminal window, run the ones you installed: `claude`, `codex login`, `agy` (or `agy login`).
 
@@ -286,7 +286,7 @@ Yes. If you start with just Claude Code, ZhongKong automatically disables Codex 
 <summary><b>Could it break my code?</b></summary>
 <br>
 
-Coding roles only edit isolated copies, and ZhongKong merges them once they pass. It records the version from before the merge, so you can undo it under decisions on the Records page (记录 → 决定记录). The project manager does make very small edits directly, such as one word or one config value.
+Coding roles only edit isolated copies. By default, a merge requires a passing check for the current contents. Skipping the check requires a recorded reason. It records the version from before the merge, so you can undo it under decisions on the Records page (记录 → 决定记录). The project manager does make very small edits directly, such as one word or one config value.
 
 </details>
 

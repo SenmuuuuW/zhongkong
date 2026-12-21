@@ -368,7 +368,7 @@ test('错过开场的对话（文件夹接进中控之前就开着）：在 Gene
     assert.ok(missed.includes(zkPath), missed);
     assert.ok(missed.includes(path.join(home, 'bin', 'codex-worker')) && missed.includes(path.join(home, 'bin', 'agy-ask')));
     assert.match(missed, /对话号是 missed-1/);
-    assert.match(missed, /在这个对话里跑 zk、codex-worker、agy-ask，一律用完整路径，并在前面加 ZK_SESSION=missed-1/);
+    assert.match(missed, /在这个对话里跑 zk、codex-worker、agy-ask、zk-check，一律用完整路径，并在前面加 ZK_SESSION=missed-1/);
     assert.ok(missed.includes(`ZK_SESSION=missed-1 '${zkPath}' task list`));
   }
   assert.ok(missed.indexOf('开场说明这个对话没收到') < missed.indexOf('团队总规则：'), '说明在总规则前面');

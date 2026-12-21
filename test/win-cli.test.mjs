@@ -718,6 +718,7 @@ test('副本删不掉：Windows 登记被删后改用 fs.rmSync 重试、未退�
 
   const idAdopt = f.zk(['codex', 'write', f.project, '【写 a.txt：已合并版】']).match(/工单号：(\S+)/)[1];
   assert.equal(await until(() => f.C.getJob(idAdopt)?.status === 'done', 8000), true);
+  f.check(idAdopt, 'a.txt 改动正确');
   const adoptJob = f.C.getJob(idAdopt);
 
   const idDiscard = f.zk(['codex', 'write', f.project, '【写 b.txt：将放弃版】']).match(/工单号：(\S+)/)[1];
@@ -875,4 +876,112 @@ test('Windows 实测：被子进程占用的真实副本在释放后重试删掉
   assert.equal(git('branch', '--list', 'zk/cx-hold-2').trim(), '');
 
   await killHolders();
+});
+
+test('Windows resolveCommand：真实 npm.cmd / npx.cmd 走 node 直启；其他 .cmd / .bat 仅在 allowBatch 时经 cmd.exe 启动并防注入', async (t) => {
+  const { root } = await fixture(t);
+  const nodeDir = path.join(root, 'nodejs');
+  const npmBin = path.join(nodeDir, 'node_modules', 'npm', 'bin');
+  fs.mkdirSync(npmBin, { recursive: true });
+  const npmCli = path.join(npmBin, 'npm-cli.js');
+  const npxCli = path.join(npmBin, 'npx-cli.js');
+  fs.writeFileSync(npmCli, 'console.log("npm");');
+  fs.writeFileSync(npxCli, 'console.log("npx");');
+
+  // Node.js / npm 官方自带的真实 npm.cmd 与 npx.cmd 内容
+  const realNpmCmd = [
+    ':: Created by npm, please don\'t edit manually.',
+    '@ECHO OFF',
+    '',
+    'SETLOCAL',
+    '',
+    'SET "NODE_EXE=%~dp0\\node.exe"',
+    'IF NOT EXIST "%NODE_EXE%" (',
+    '  SET "NODE_EXE=node"',
+    ')',
+    '',
+    'SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"',
+    'FOR /F "delims=" %%F IN (\'CALL "%NODE_EXE%" "%NPM_CLI_JS%" prefix -g\') DO (',
+    '  SET "NPM_PREFIX_NPM_CLI_JS=%%F\\node_modules\\npm\\bin\\npm-cli.js"',
+    ')',
+    'IF EXIST "%NPM_PREFIX_NPM_CLI_JS%" (',
+    '  SET "NPM_CLI_JS=%NPM_PREFIX_NPM_CLI_JS%"',
+    ')',
+    '',
+    '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
+    '',
+  ].join('\r\n');
+  const realNpxCmd = [
+    ':: Created by npm, please don\'t edit manually.',
+    '@ECHO OFF',
+    '',
+    'SETLOCAL',
+    '',
+    'SET "NODE_EXE=%~dp0\\node.exe"',
+    'IF NOT EXIST "%NODE_EXE%" (',
+    '  SET "NODE_EXE=node"',
+    ')',
+    '',
+    'SET "NPX_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npx-cli.js"',
+    'FOR /F "delims=" %%F IN (\'CALL "%NODE_EXE%" "%~dp0\\node_modules\\npm\\bin\\npm-cli.js" prefix -g\') DO (',
+    '  SET "NPM_PREFIX_NPX_CLI_JS=%%F\\node_modules\\npm\\bin\\npx-cli.js"',
+    ')',
+    'IF EXIST "%NPM_PREFIX_NPX_CLI_JS%" (',
+    '  SET "NPX_CLI_JS=%NPM_PREFIX_NPX_CLI_JS%"',
+    ')',
+    '',
+    '"%NODE_EXE%" "%NPX_CLI_JS%" %*',
+    '',
+  ].join('\r\n');
+  fs.writeFileSync(path.join(nodeDir, 'npm.cmd'), realNpmCmd);
+  fs.writeFileSync(path.join(nodeDir, 'npx.cmd'), realNpxCmd);
+
+  const gradlewBat = path.join(nodeDir, 'gradlew.bat');
+  const mvnCmd = path.join(nodeDir, 'mvn.cmd');
+  fs.writeFileSync(gradlewBat, '@echo off\r\necho gradle %*\r\n');
+  fs.writeFileSync(mvnCmd, '@echo off\r\necho mvn %*\r\n');
+
+  const env = { PATH: nodeDir, COMSPEC: 'C:\\Windows\\System32\\cmd.exe' };
+
+  // 1. npm.cmd 与 npx.cmd 直接解析到 npm-cli.js / npx-cli.js，用 node 启动（默认规则和 zk-check 都生效，参数含特殊字符也不走 cmd.exe）
+  assert.deepEqual(
+    P.resolveCommand('npm', ['test', '--', '"hello & world"'], { platform: WIN, env }),
+    { file: process.execPath, args: [npmCli, 'test', '--', '"hello & world"'] },
+  );
+  assert.deepEqual(
+    P.resolveCommand('npx', ['vitest', 'run'], { platform: WIN, env }),
+    { file: process.execPath, args: [npxCli, 'vitest', 'run'] },
+  );
+
+  // 2. 其他 .bat / .cmd 默认不允许（保持三家工具启动规则不变）
+  assert.throws(() => P.resolveCommand('gradlew.bat', ['test'], { platform: WIN, env }), /无法识别/);
+  assert.throws(() => P.resolveCommand('mvn', ['test'], { platform: WIN, env }), /无法识别/);
+
+  // 3. allowBatch=true（zk-check 专用）经 cmd.exe /d /s /c 启动，并正确加引号
+  const gradleRes = P.resolveCommand('gradlew.bat', ['test', 'hello world', '-Dfoo=bar'], { platform: WIN, env, allowBatch: true });
+  assert.equal(gradleRes.file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.equal(gradleRes.windowsVerbatimArguments, true);
+  assert.deepEqual(gradleRes.args, ['/d', '/s', '/c', `""${gradlewBat}" test "hello world" "-Dfoo=bar""`]);
+
+  const mvnRes = P.resolveCommand('mvn', ['test'], { platform: WIN, env, allowBatch: true });
+  assert.equal(mvnRes.file, 'C:\\Windows\\System32\\cmd.exe');
+  assert.equal(mvnRes.windowsVerbatimArguments, true);
+  assert.deepEqual(mvnRes.args, ['/d', '/s', '/c', `""${mvnCmd}" test"`]);
+
+  // 4. 参数或批处理路径含有 & | < > ^ % ! " 或换行时直接拒绝，并给出能照抄的写法
+  for (const badArg of ['a&b', 'a|b', 'a<b', 'a>b', 'a^b', '%PATH%', '!VAR!', 'a"b', 'a\nb', 'a\rb']) {
+    assert.throws(
+      () => P.resolveCommand('gradlew.bat', [badArg], { platform: WIN, env, allowBatch: true }),
+      /不安全字符.*zk-check <单号> -- node/,
+      `应拒绝参数：${JSON.stringify(badArg)}`,
+    );
+  }
+  const badPathDir = path.join(root, 'a&b');
+  fs.mkdirSync(badPathDir, { recursive: true });
+  const badBat = path.join(badPathDir, 'run.bat');
+  fs.writeFileSync(badBat, '@echo off\r\n');
+  assert.throws(
+    () => P.resolveCommand(badBat, ['ok'], { platform: WIN, env, allowBatch: true }),
+    /不安全字符.*zk-check <单号> -- node/,
+  );
 });

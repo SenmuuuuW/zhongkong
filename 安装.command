@@ -62,6 +62,7 @@ fi
 # ---------- 3. 脚本 ----------
 title "3. 让脚本能双击运行"
 chmod +x bin/* ./*.command ../启动中控.command 2>/dev/null
+log "在终端用 zk、zk-check、codex-worker 和 agy-ask 时，可以先把 $PWD/bin 加进 PATH。"
 xattr -dr com.apple.quarantine "$ZK" "../启动中控.command" 2>/dev/null
 ok "脚本已设为可双击运行"
 

@@ -110,7 +110,7 @@ test('共享上下文写入时清理 Markdown 和拼接处的标点，保留序�
 });
 
 test('写代码的额度用完：Claude Code 在同一个副本里接着写，任务图、共享上下文、zk wait 都接上；冷却期间新派的活直接换人', async (t) => {
-  const { C, R, zk, project, claudeCalls, settled } = await setup(t);
+  const { C, R, zk, check, project, claudeCalls, settled } = await setup(t);
   C.addTask('甲', { title: '做个功能', who: 'backend' });
   const out = zk(['codex', 'write', project, '做个功能：写两个文件', '--task', 't1'], undefined, { ZK_SESSION: 'main-relay' });
   const id = out.match(/工单号：(\S+)/)[1];
@@ -171,6 +171,7 @@ test('写代码的额度用完：Claude Code 在同一个副本里接着写，�
   assert.match(p2, /# 团队共享上下文（这个项目最近 2 件事/);
   assert.match(p2, /小时工接替后端大师「做个功能：写两个文件」完成：rest\.txt：写完了（改了 2 个文件）；还剩：还差文档/);
   // 接替写的也能采纳
+  check(sub.id, '接替前后两份文件都在');
   zk(['adopt', sub.id, '接替写完的功能']);
   for (const n of ['half.txt', 'rest.txt']) assert.ok(fs.existsSync(path.join(project, n)), n);
   // 手动解除冷却
