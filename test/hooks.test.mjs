@@ -77,6 +77,7 @@ test('等批准时对话照常算干活中；用完工具后清掉批准并关�
   const waiting = C.readSessionState('s');
   assert.deepEqual([waiting.event, waiting.t, waiting.approval.message], ['prompt', promptAt, 'Claude Code 要运行 rm']);
   assert.deepEqual(C.listInbox().map((i) => i.key), ['claude-wait:甲:s']);
+  assert.equal(C.listInbox()[0].title, '项目经理等你批准');
   const state = projectSessionStates(C.readSessionStates()).get('甲');
   assert.deepEqual([state.state, state.approvals], ['working', [{ session: 's', since: waiting.approval.since, message: 'Claude Code 要运行 rm' }]]);
 
@@ -191,7 +192,7 @@ test('Stop 钩子递回复：有回复时拦下这一轮结束、取走递话、
   const id = ask('s', '用 A 还是 B', 'A', 'B');
   const res = await request(`/api/inbox/${id}/answer`, 'POST', { answer: 'A' });
   assert.equal(res.code, 200, JSON.stringify(res.body));
-  assert.equal(res.body.deliveryText, '已记下，主控这一轮做完就会收到。');
+  assert.equal(res.body.deliveryText, '已记下，项目经理这一轮做完就会收到。');
   assert.ok(fs.existsSync(queue('s')));
   const out = JSON.parse(send('stop', 's'));
   assert.deepEqual(Object.keys(out).sort(), ['decision', 'reason']);
@@ -215,7 +216,7 @@ test('Stop 钩子递回复：有回复时拦下这一轮结束、取走递话、
   const idMid = ask('s', '顺便改个名');
   const mid = await request(`/api/inbox/${idMid}/answer`, 'POST', { answer: '改' });
   assert.deepEqual([mid.code, mid.body.delivery, mid.body.delivered], [200, 'idle', true]);
-  assert.equal(mid.body.deliveryText, '已记下，主控下次说话时会收到。想让它马上接着做，到 Claude 桌面软件里对那个对话说一句「继续」。');
+  assert.equal(mid.body.deliveryText, '已记下，项目经理下次说话时会收到。想让它马上接着做，到 Claude 桌面软件里对那个对话说一句「继续」。');
   // 接着做完的那次 stop（stop_hook_active）照常结束、不拦，清掉 relayedAt
   assert.equal(send('stop', 's', { stop_hook_active: true }), '');
   assert.equal(C.readSessionState('s').event, 'stop');

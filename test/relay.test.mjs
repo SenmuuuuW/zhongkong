@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { platformName } from '../lib/platform.mjs';
-import { fixture, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, fixture, until, writeCommand } from './fixture.mjs';
 
 // 假的 Codex：写代码时先在副本里留一个半成品，然后报额度用完退出
 const FAKE_CODEX = [
@@ -200,6 +200,7 @@ test('任务这期间被对话 B 用 --take 接走：对话 A 派的那一单额
 test('只读的位子：审查由 Claude Code 接着审，结果照常解析；谁都接不了就放进待处理，任务标卡住', async (t) => {
   const { C, R, zk, project, claudeCalls, settled, config } = await setup(t);
   fs.writeFileSync(path.join(project, 'a.txt'), '改过的');
+  codexReviewAndResearch(C);
   const id = zk(['codex', 'review', project, '看看这次改动']).match(/工单号：(\S+)/)[1];
   assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
   const sub = await settled(C.getJob(id).substitutedBy);

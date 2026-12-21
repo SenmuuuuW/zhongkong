@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { api, fixture, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试
 process.env.CODEX_HOME = path.join(os.tmpdir(), `zk-test-no-codex-${process.pid}`);
@@ -74,7 +74,7 @@ function failOut(fn) {
   assert.fail('命令应该出错');
 }
 
-test('停用 Codex：按干活方式换到别家，主控处理的不动；停用前存了方案、记了停用记录；--dry-run 什么都不写', async (t) => {
+test('停用 Codex：按干活方式换到别家，项目经理兼任的不动；停用前存了方案、记了停用记录；--dry-run 什么都不写', async (t) => {
   const f = await fixture(t);
   const { C } = f;
   const { T } = await load(f);
@@ -84,13 +84,13 @@ test('停用 Codex：按干活方式换到别家，主控处理的不动；停�
   const version = C.rolesVersion();
 
   // 换人规则本身
-  assert.equal(T.replacementFor(role(C, 'pm'), ['claude']), null, '主控处理的不换');
+  assert.equal(T.replacementFor(role(C, 'pm'), ['claude']), null, '项目经理兼任的不换');
   assert.deepEqual(T.replacementFor(role(C, 'backend'), ['codex']), { engine: 'claude', mode: 'write', model: OPUS, effort: 'xhigh' });
-  assert.deepEqual(T.replacementFor(role(C, 'research'), ['codex']), { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' });
+  assert.deepEqual(T.replacementFor(role(C, 'checker'), ['codex']), { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' });
   assert.deepEqual(T.replacementFor(role(C, 'ideas'), ['gemini']), { engine: 'claude', mode: 'plan', model: OPUS, effort: 'high' });
   assert.deepEqual(T.replacementFor(role(C, 'backend'), ['codex', 'claude']), { engine: 'gemini', mode: 'write', model: 'gemini-4-neon-xhigh' });
-  assert.deepEqual(T.replacementFor(role(C, 'frontend'), ['gemini']), { engine: 'claude', mode: 'write', model: OPUS, effort: 'xhigh' });
-  assert.deepEqual(T.replacementFor(role(C, 'frontend'), ['gemini', 'claude']), { engine: 'codex', mode: 'write', model: 'gpt-6.3-astra', effort: 'xhigh' },
+  assert.deepEqual(T.replacementFor(role(C, 'partner'), ['gemini']), { engine: 'claude', mode: 'write', model: OPUS, effort: 'xhigh' });
+  assert.deepEqual(T.replacementFor(role(C, 'partner'), ['gemini', 'claude']), { engine: 'codex', mode: 'write', model: 'gpt-6.3-astra', effort: 'xhigh' },
     'Codex 写代码用 config.codex.write');
   assert.deepEqual(T.replacementFor(role(C, 'sage'), ['claude']), { engine: 'gemini', mode: 'consult', model: 'gemini-4-neon-xhigh' });
   assert.deepEqual(T.replacementFor(role(C, 'sage'), ['claude', 'gemini']), { engine: 'codex', mode: 'consult', model: 'gpt-6.2-sol', effort: 'xhigh' },
@@ -98,7 +98,7 @@ test('停用 Codex：按干活方式换到别家，主控处理的不动；停�
 
   // --dry-run：只返回会怎么换，职位表、停用记录、方案都不写
   const dry = T.engineOff('codex', { dryRun: true });
-  assert.deepEqual(dry.changed.map((c) => c.id).sort(), ['backend', 'cfo', 'checker', 'research', 'reviewer', 'writer2']);
+  assert.deepEqual(dry.changed.map((c) => c.id).sort(), ['backend', 'cfo', 'checker', 'writer2']);
   assert.equal(C.rolesVersion(), version);
   assert.deepEqual(C.enginesOff(), {});
   assert.equal(fs.existsSync(T.PLANS_FILE), false);
@@ -114,8 +114,6 @@ test('停用 Codex：按干活方式换到别家，主控处理的不动；停�
   assert.match(out, /写手：Codex · .+ → Antigravity · /);
   const expect = {
     backend: { engine: 'claude', mode: 'write', model: OPUS, effort: 'xhigh' },
-    reviewer: { engine: 'claude', mode: 'review', model: OPUS, effort: 'xhigh' },
-    research: { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' },
     checker: { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' },
     cfo: { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' },
     writer2: { engine: 'gemini', mode: 'copy', model: 'gemini-4-neon-high' },
@@ -154,6 +152,7 @@ test('停用 Codex：按干活方式换到别家，主控处理的不动；停�
 
 test('停用的那家不派活：pauseState 为 off，派给它的写代码换别家做，换人和顶班候选都不选它，不进待处理、不发通知', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C, project, zk } = f;
   const { T, P, R, U } = await load(f);
   gitInit(project);
@@ -231,6 +230,7 @@ test('停用的那家不派活：pauseState 为 off，派给它的写代码换�
 
 test('停用时换了人的职位从「额度快用完」合成的那一问里去掉：一个职位不剩就收起，没换人的照样留着', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const { T, R } = await load(f);
   const now = Date.now();
@@ -311,7 +311,7 @@ test('停用前已经在排队的 Codex 单：派出时换别家、不起 Codex�
 
   // Codex 5 小时额度到线、接力关着：调研员的活排队
   writeCodexRollout(f, { short: 91, shortReset: Date.now() + HOUR });
-  const qOut = zk(['role', '调研员', project, '查一下资料']);
+  const qOut = zk(['role', '核查员', project, '查一下资料']);
   assert.match(qOut, /排队中：额度暂停/);
   const qid = qOut.match(/工单号：(\S+)/)[1];
   assert.deepEqual([C.getJob(qid).status, C.getJob(qid).queueReason], ['queued', 'pause']);
@@ -359,6 +359,7 @@ test('停用前已经在排队的 Codex 单：派出时换别家、不起 Codex�
 
 test('启用：没手动改过的换回原来的，改过的和删掉的跳过；--keep 只启用不换回', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const { T, P } = await load(f);
   assert.throws(() => T.engineOn('codex'), /Codex 没有停用/);
@@ -424,7 +425,7 @@ test('连着停用两家再启用：两次换人连成一条，不管先启用�
     const link = off.codex.changed.find((c) => c.id === 'backend');
     assert.deepEqual([link.from.engine, link.to.engine], ['codex', 'gemini']);
     assert.equal(off.claude.changed.some((c) => c.id === 'backend'), false);
-    assert.deepEqual(off.claude.changed.map((c) => c.id), ['sage']);
+    assert.deepEqual(off.claude.changed.map((c) => c.id), ['sage', 'frontend', 'reviewer', 'research']);
 
     const firstOn = T.engineOn(order[0]);
     assert.deepEqual(firstOn.skipped, [], `先启用 ${order[0]}：没有被当成「手动改过」的`);
@@ -451,7 +452,7 @@ test('连着停用两家再启用：两次换人连成一条，不管先启用�
   assert.deepEqual(pick(role(C, 'sage')), sageOrig);
 });
 
-test('不能全停、不能换到停用的工具、主控不能换；need-mode、给了干活方式、版本对不上', async (t) => {
+test('不能全停、不能换到停用的工具、项目经理不能换；need-mode、给了干活方式、版本对不上', async (t) => {
   const f = await fixture(t);
   const { C } = f;
   const { T } = await load(f);
@@ -473,7 +474,7 @@ test('不能全停、不能换到停用的工具、主控不能换；need-mode�
   T.engineOn('gemini', { restore: false });
 
   // 主控是主控对话本身
-  assert.throws(() => T.assignRole('pm', { engine: 'gemini' }), /项目经理是主控对话本身，换项目经理用哪家请用 zk main/);
+  assert.throws(() => T.assignRole('pm', { engine: 'gemini' }), /要换项目经理用哪家，请用 zk main/);
   assert.equal(role(C, 'pm').engine, 'claude');
 
   // 主控处理的职位换到 Gemini：没给干活方式 → need-mode
@@ -530,7 +531,7 @@ test('团队方案：存、同名覆盖、套用（自动备份、停用的跳�
   const r = T.applyPlan('默认');
   assert.deepEqual(r.changed.map((c) => c.id).sort(), ['backend', 'reviewer']);
   assert.equal(role(C, 'backend').engine, 'codex');
-  assert.equal(role(C, 'reviewer').engine, 'codex');
+  assert.equal(role(C, 'reviewer').engine, 'claude');
   assert.deepEqual([r.backup.name, T.listPlans()[0].auto], ['套用「默认」之前', 'before-apply']);
   assert.equal(T.listPlans()[0].assign.backend.engine, 'claude');
   // 撤回（套用自动存的那份）：备份叫「撤回之前」，再撤回一次也不套娃
@@ -593,7 +594,7 @@ test('团队方案：存、同名覆盖、套用（自动备份、停用的跳�
   assert.equal(autos.filter((p) => p.id !== offPlan).length, T.MAX_AUTO_PLANS);
 });
 
-test('首席财务官换成 Claude Code 只读也能出报表：单号 cc- 开头，不带 General 读权限；交回包在 ```json 里也能读；会议席位跟着换', async (t) => {
+test('财务官换成 Claude Code 只读也能出报表：单号 cc- 开头，不带 General 读权限；交回包在 ```json 里也能读；会议席位跟着换', async (t) => {
   const f = await fixture(t);
   const { C } = f;
   const { T } = await load(f);
@@ -605,9 +606,9 @@ test('首席财务官换成 Claude Code 只读也能出报表：单号 cc- 开�
   T.assignRole('cfo', { engine: 'claude' });
   assert.deepEqual(pick(role(C, 'cfo')), { engine: 'claude', mode: 'read', model: OPUS, effort: 'high' });
   // 报表外派任务的单号按职位现在的工具：前缀对不上（还当它是 Codex）拒绝
-  assert.match(failOut(() => f.zk(['role', '首席财务官', fin, '出报表'], undefined, { ZK_FINANCE_JOB: 'cx-1207-100000-abcd' })), /报表职位或外派任务参数不正确/);
+  assert.match(failOut(() => f.zk(['role', '财务官', fin, '出报表'], undefined, { ZK_FINANCE_JOB: 'cx-1207-100000-abcd' })), /报表职位或外派任务参数不正确/);
   const id = 'cc-1207-100000-abcd';
-  f.zk(['role', '首席财务官', fin, '出报表'], undefined, { ZK_FINANCE_JOB: id });
+  f.zk(['role', '财务官', fin, '出报表'], undefined, { ZK_FINANCE_JOB: id });
   assert.equal(await until(() => C.getJob(id)?.status !== 'running' && C.getJob(id)?.status, 8000), 'done');
   const job = C.getJob(id);
   assert.deepEqual([job.kind, job.source, job.cwd], ['claude', 'finance', fin]);

@@ -182,11 +182,11 @@ test('技能扫描不顺着库里的符号链接找，同一个真实文件夹�
   assert.throws(() => C.trashSkill(path.join('合集甲', 'skills', 'x')), /技能库里没有这个技能/);
 });
 
-test('职位表按给的顺序存，分组名去掉首尾空格、最多 12 个字，空分组不存；默认职位里有大贤者和首席财务官', async (t) => {
+test('职位表按给的顺序存，分组名去掉首尾空格、最多 12 个字，空分组不存；默认职位里有大贤者和财务官', async (t) => {
   const { C } = await fixture(t);
   const roles = C.loadRoles();
   assert.ok(roles.some((r) => r.id === 'sage' && r.engine === 'claude' && r.mode === 'consult' && r.model === 'claude-fable-5-2'));
-  assert.ok(roles.some((r) => r.id === 'cfo' && r.engine === 'codex' && r.mode === 'read' && r.model === 'gpt-6.3-astra'));
+  assert.ok(roles.some((r) => r.id === 'cfo' && r.engine === 'codex' && r.mode === 'read' && r.model === 'gpt-6.2-sol'));
   const moved = [roles[2], { ...roles[0], group: '  主力  ' }, { ...roles[1], group: '这是一个特别特别长的分组名字' }, ...roles.slice(3).map((r) => ({ ...r, group: ' ' }))];
   const saved = C.saveRoles(moved);
   assert.deepEqual(saved.map((r) => r.id), moved.map((r) => r.id));
@@ -209,11 +209,11 @@ test('整理成员只改顺序和分组：挪到某人前后、挪进分组、�
   C.arrangeRoles({ kind: 'dissolve', name: '财务' });
   assert.deepEqual(ids().slice(-2), ['sage', 'cfo']);
   const cfo = C.loadRoles().find((r) => r.id === 'cfo');
-  assert.deepEqual([cfo.model, cfo.skills, cfo.desc.length > 0], ['gpt-6.3-astra', ['某技能'], true]);
+  assert.deepEqual([cfo.model, cfo.skills, cfo.desc.length > 0], ['gpt-6.2-sol', ['某技能'], true]);
   assert.throws(() => C.arrangeRoles({ kind: 'move', id: '没有', group: '' }), /没有这个职位/);
 });
 
-test('主控可以是三家任意「主控处理」职位：把主控改成后台顾问时换成第一个主控处理的职位，其余 self 职位跟着主控走', async (t) => {
+test('三家工具都支持「项目经理兼任」：原项目经理改成后台顾问时由第一个 self 职位接任，其他兼任职位跟着换工具', async (t) => {
   const { C } = await fixture(t);
   const roles = C.loadRoles().map((r) => (r.main ? { ...r, mode: 'consult' } : r));
   const saved = C.saveRoles([roles.find((r) => r.id === 'sage'), ...roles.filter((r) => r.id !== 'sage')]);
@@ -227,7 +227,7 @@ test('主控可以是三家任意「主控处理」职位：把主控改成后�
   assert.equal(gMain.engine, 'gemini');
   assert.equal(gMain.model, 'gemini-4-neon-high');
   assert.ok(moved.filter((r) => r.mode === 'self').every((r) => r.engine === 'gemini' && r.model === 'gemini-4-neon-high'));
-  assert.throws(() => C.saveRoles(moved.map((r) => (r.mode === 'self' ? { ...r, mode: 'consult', main: false } : r))), /主控处理/);
+  assert.throws(() => C.saveRoles(moved.map((r) => (r.mode === 'self' ? { ...r, mode: 'consult', main: false } : r))), /项目经理兼任/);
 });
 
 test('改任务的事件记下真改了哪些：拉线只记 after，改状态才记 status，没改动不记', async (t) => {

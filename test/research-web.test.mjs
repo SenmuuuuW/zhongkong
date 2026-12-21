@@ -156,10 +156,10 @@ test('出报表的单（source finance）不上网：Claude Code 只读调研、
   const { C, run } = await setup(t);
   const fin = path.join(C.STATE, 'finance');
   fs.mkdirSync(fin, { recursive: true });
-  const read = await run(['role', '首席财务官', fin, '写日报'], { ZK_FINANCE_JOB: 'cc-1202-150812-abcd' });
+  const read = await run(['role', '财务官', fin, '写日报'], { ZK_FINANCE_JOB: 'cc-1202-150812-abcd' });
   // 顾问是 Claude 原来就有的拼法（buildCommand 那一段），换过去再出一份
   C.saveRoles(C.loadRoles().map((r) => (r.id === 'cfo' ? { ...r, mode: 'consult' } : r)));
-  const consult = await run(['role', '首席财务官', fin, '写周报'], { ZK_FINANCE_JOB: 'cc-1202-150813-abcd' });
+  const consult = await run(['role', '财务官', fin, '写周报'], { ZK_FINANCE_JOB: 'cc-1202-150813-abcd' });
   for (const [{ job, call }, mode] of [[read, 'read'], [consult, 'consult']]) {
     assert.deepEqual([job.kind, job.mode, job.source], ['claude', mode, 'finance'], mode);
     assert.equal(toolsOf(call), 'Read,Glob,Grep', mode);

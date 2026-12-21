@@ -142,6 +142,21 @@ test('三家没装、没登录时只停用两家，检查后恢复原职位，�
   assert.deepEqual(C.listInbox(true), []);
 });
 
+test('新装只登录 Claude Code，缺失或未登录的工具只替换自己的职位，登录后恢复原配置', async (t) => {
+  const { C, S, set } = await setup(t);
+  const original = C.loadRoles();
+  set({ codex: 'signed-out', gemini: 'missing' });
+  await S.checkSetup();
+  const off = C.enginesOff();
+  assert.deepEqual(off.codex.changed.map((r) => r.id), ['backend', 'checker', 'cfo']);
+  assert.deepEqual(off.gemini.changed.map((r) => r.id), ['partner', 'ideas', 'copywriter']);
+  assert.ok(C.loadRoles().every((r) => r.engine === 'claude'));
+  for (const role of original.filter((r) => r.engine === 'claude')) assert.deepEqual(C.findRole(role.id), role);
+  set();
+  await S.checkSetup();
+  assert.deepEqual(C.loadRoles(), original);
+});
+
 test('三家超时、断网、输出不明都记为 unknown，不误用旧额度、不改变开关和职位', async (t) => {
   const { C, S, set, commands } = await setup(t);
   set({ codex: 'missing' });

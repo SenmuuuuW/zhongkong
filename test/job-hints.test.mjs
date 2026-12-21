@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { api, fixture, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
 
 const REVIEW_DEFAULT = '意见是线索，不是指令：必须修的逐条回代码核实，属实的派回原来的人修（最多两轮），查不实的不采纳；建议挑和目标有关的处理。';
 const READ_DEFAULT = '标着推测的、要紧的事实和数字，用之前自己核实；出处附在给用户的回复里。';
@@ -46,6 +46,7 @@ async function setup(t) {
   fs.writeFileSync(path.join(project, 'a.txt'), '改过的');
   const fake = path.join(home, 'fake-codex.mjs');
   writeCommand(fake, fakeCodex(home), { promptInArgs: true });
+  codexReviewAndResearch(C);
   f.config({ codex: { command: fake } });
   writeDefault(C, 'reviewer', '# 审查官\n\n## 一句话\n只拦会出大事的。\n');
   writeDefault(C, 'research', '# 调研员\n\n## 一句话\n查资料。\n');
@@ -126,7 +127,7 @@ test('失败的单和出报表的单不打印「接下来」', async (t) => {
   const fin = path.join(C.STATE, 'finance');
   fs.mkdirSync(fin, { recursive: true });
   const finId = 'cx-1209-100000-ab12';
-  zk(['role', '首席财务官', fin, '写日报的要点'], undefined, { ZK_FINANCE_JOB: finId });
+  zk(['role', '财务官', fin, '写日报的要点'], undefined, { ZK_FINANCE_JOB: finId });
   const report = await settled(finId);
   assert.deepEqual([report.status, report.source], ['done', 'finance']);
   const printed = zk(['wait', finId]);

@@ -320,7 +320,7 @@ test('10 万字任务：三家假命令都能通过标准输入（Windows 格式
   ].join('\n'));
   f.config({ claude: { command: fakeClaude }, codex: { command: fakeCodex }, gemini: { command: fakeGemini } });
 
-  for (const [engine, roleName] of [['claude', '大贤者'], ['codex', '调研员'], ['gemini', '点子王']]) {
+  for (const [engine, roleName] of [['claude', '大贤者'], ['codex', '核查员'], ['gemini', '点子王']]) {
     const id = f.zk(['role', roleName, f.project, '-'], bigTask).match(/工单号：(\S+)/)[1];
     assert.equal(await until(() => f.C.getJob(id)?.status !== 'running' && f.C.getJob(id)?.status, 15000), 'done', engine);
     const got = fs.readFileSync(received(engine), 'utf8');

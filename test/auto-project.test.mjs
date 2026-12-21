@@ -395,7 +395,7 @@ test('跨项目派活记到发起的项目：targetProject、任务图、事件�
   assert.equal(H.callsPage(new URLSearchParams('project=项目B')).items.some((c) => c.id === id), false);
 
   // 即便对话中途 cd 到了项目B，只要 CLAUDE_PROJECT_DIR 是项目A，派只读活依然记到项目A
-  const readOut = runZk(home, env, ['role', 'research', '.', '查项目B的资料'], {
+  const readOut = runZk(home, env, ['role', 'checker', '.', '查项目B的资料'], {
     cwd: dirB,
     extraEnv: { CLAUDE_PROJECT_DIR: dirA, ZK_SESSION: sessA },
   });
@@ -413,7 +413,7 @@ test('跨项目派活记到发起的项目：targetProject、任务图、事件�
   assert.deepEqual([C.getJob(followId).project, C.getJob(followId).targetProject], ['项目A', '项目B']);
 
   // 同项目派活不写多余的 targetProject
-  const sameOut = runZk(home, env, ['role', 'research', dirA, '查自己'], {
+  const sameOut = runZk(home, env, ['role', 'checker', dirA, '查自己'], {
     cwd: dirA,
     extraEnv: { CLAUDE_PROJECT_DIR: dirA },
   });
@@ -422,7 +422,7 @@ test('跨项目派活记到发起的项目：targetProject、任务图、事件�
   assert.deepEqual([C.getJob(sameId).project, C.getJob(sameId).targetProject], ['项目A', undefined]);
 
   // 在项目外（无发起项目）直接运行命令行时，退回按目标目录算
-  const outsideOut = runZk(home, env, ['role', 'research', dirB, '外部直接派'], { cwd: root });
+  const outsideOut = runZk(home, env, ['role', 'checker', dirB, '外部直接派'], { cwd: root });
   const outsideId = outsideOut.match(/工单号：(\S+)/)[1];
   assert.ok(await until(() => C.getJob(outsideId)?.status === 'done', 8000));
   assert.deepEqual([C.getJob(outsideId).project, C.getJob(outsideId).targetProject], ['项目B', undefined]);
@@ -443,7 +443,7 @@ test('跨项目派活记到发起的项目：targetProject、任务图、事件�
   let planJob;
   try {
     process.env.CLAUDE_PROJECT_DIR = dirA;
-    planJob = Z.readOnlyRoleJob(dirB, '拆任务：测试', {}, C.findRole('research'), { source: 'task-plan' });
+    planJob = Z.readOnlyRoleJob(dirB, '拆任务：测试', {}, C.findRole('checker'), { source: 'task-plan' });
   } finally {
     if (prevClaudeDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
     else process.env.CLAUDE_PROJECT_DIR = prevClaudeDir;
@@ -664,7 +664,7 @@ test('全局钩子接上的对话：批准以后项目钩子的 tool 事件照�
   const after = C.readSessionState('gtool001');
   assert.equal(after.approval, undefined, '批准状态清掉了');
   assert.equal(after.event, 'resume');
-  assert.deepEqual(C.listInbox().filter((i) => i.key === 'claude-wait:等批准:gtool001'), [], '「主控等你批准」关掉了');
+  assert.deepEqual(C.listInbox().filter((i) => i.key === 'claude-wait:等批准:gtool001'), [], '「项目经理等你批准」关掉了');
   const added = fs.readFileSync(C.EVENTS, 'utf8').slice(before.length).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.deepEqual(added.map((e) => [e.event, e.session]), [['resume', 'gtool001']], '只记一条 resume，没有别的');
 

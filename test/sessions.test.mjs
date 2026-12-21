@@ -124,7 +124,7 @@ test('在线认领、强制或离线接手、无对话号命令和页面修改',
   for (const session of [B, null]) {
     const denied = command(f, session, start);
     assert.equal(denied.status, 1);
-    assert.match(denied.stderr, /另一个主控对话做（对话 2e21b76f，最近动静 \d\d:\d\d）.*--take/);
+    assert.match(denied.stderr, /另一个项目经理对话做（对话 2e21b76f，最近动静 \d\d:\d\d）.*--take/);
     assert.match(command(f, session, list).stdout, /（另一个对话在做：2e21b76f）/);
   }
   assert.equal(C.updateTask('甲', 't1', { status: 'doing' }, 'user').session, A);
@@ -159,7 +159,7 @@ test('派活前先查认领，同对话可以挂工单，运行器不给外派�
   for (const [cmd, mode] of [['role', '后端大师'], ['codex', 'write'], ['codex', 'review'], ['role', 'sage'], ['role', 'research'], ['gemini', 'ask'], ['role', 'pm']]) {
     const denied = command(f, B, [cmd, mode, ...dispatch.slice(2)]);
     assert.equal(denied.status, 1);
-    assert.match(denied.stderr, /另一个主控对话.*2e21b76f/);
+    assert.match(denied.stderr, /另一个项目经理对话.*2e21b76f/);
   }
   assert.deepEqual(fs.readdirSync(C.JOBS), []);
   assert.ok(!fs.existsSync(path.join(project, C.WORKTREE_DIR)));
@@ -225,7 +225,7 @@ test('同一项待做任务被两个在线对话同时开始，只有成功的�
   assert.deepEqual(results.map((r) => r.code).sort(), [0, 1]);
   const winner = results.find((r) => r.code === 0).session;
   assert.equal(C.loadTasks('甲').tasks[0].session, winner);
-  assert.ok(results.find((r) => r.code === 1).error.includes('另一个主控对话做（对话 ' + winner.slice(0, 8)));
+  assert.ok(results.find((r) => r.code === 1).error.includes('另一个项目经理对话做（对话 ' + winner.slice(0, 8)));
 });
 
 test('文件锁：owner 不在了马上清；owner 还活着的超过 6 倍 staleMs 才清；没有 owner 文件按目录修改时间算；回调出错也能释放', async (t) => {

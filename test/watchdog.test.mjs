@@ -18,7 +18,7 @@ async function stallFixture(t) {
   const fake = path.join(f.home, 'fake-codex.mjs');
   writeCommand(fake, FAKE_CODEX);
   f.config({ watchdog: { jobSilentMin: 0.03 }, codex: { command: fake } });
-  const dispatch = (task) => f.zk(['role', 'research', f.project, task]).match(/工单号：(\S+)/)[1];
+  const dispatch = (task) => f.zk(['role', 'checker', f.project, task]).match(/工单号：(\S+)/)[1];
   return { ...f, dispatch };
 }
 

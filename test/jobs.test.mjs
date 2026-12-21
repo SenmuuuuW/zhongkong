@@ -188,6 +188,10 @@ test('历史接口：调用带任务文字，详情带有没有改动，主控�
   fs.utimesSync(stuck, new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
   C.appendEvent({ event: 'prompt', t: Date.now() - 3600000, project: '甲', session: 'stuck', transcript: stuck });
   H.runMainWatchdog();
+  const stalled = C.listInbox().find((i) => i.key === 'stall:stuck');
+  assert.equal(stalled.title, '甲的项目经理可能卡住了');
+  assert.match(stalled.detail, /^甲的项目经理 30 分钟没动静了/);
+  assert.equal(H.healthChecks({}).checks.find((c) => c.key === 'hooks').title, '项目经理对话连接');
   C.saveJob({ id: 'lost-job', kind: 'codex', mode: 'read', status: 'running', pid: 2147483647, role: { id: 'research', name: '调研员', desc: '' }, started: new Date().toISOString() });
   C.listJobs();
   const dog = H.historyEvents().filter((e) => e.event === 'watchdog');

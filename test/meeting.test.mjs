@@ -207,7 +207,7 @@ test('同项目暂停两张真实运行的假工单，散会续接或重派，�
     "} else { fs.writeFileSync(last, '完成'); }",
   ].join('\n'));
   config({ codex:{command:cmd}, gemini:{command:fake}, claude:{command:fake} });
-  const ids = ['记录会话','没有会话'].map((task) => zk(['role','research',project,task]).match(/工单号：(\S+)/)[1]);
+  const ids = ['记录会话','没有会话'].map((task) => zk(['role','checker',project,task]).match(/工单号：(\S+)/)[1]);
   try {
     assert.ok(await until(() => C.getJob(ids[0]).sessionId && fs.existsSync(path.join(home, 'started-fresh'))));
     const first = C.addTask('甲', { title:'前置' });
@@ -282,9 +282,9 @@ test('可选席位、全跳过、台前六条上限、额度提醒和无项目�
   assert.throws(() => open({seats:['backend']}), /项目经理/);
   assert.throws(() => open({seats:['pm','gate']}), /台前/);
   assert.throws(() => open({seats:['pm','temp']}), /邀请/);
-  const room = open({ project:null, seats:['content','ideas','backend','research','pm'] });
+  const room = open({ project:null, seats:['content','ideas','backend','checker','pm'] });
   assert.equal(room.meta.seats[3].effort,'medium');
-  plan({ content:speech('设计'), ideas:speech('想法'), backend:speech('后端'), gate:speech('调研') });
+  plan({ content:speech('设计'), ideas:speech('想法'), backend:speech('后端'), gate:speech('核查') });
   room.startRound('say', {text:'数据'}, () => true);
   await room.run.done;
   assert.equal(room.messages.filter((m) => room.meta.seats.find((s) => s.front && s.seat === m.from)).length,6);

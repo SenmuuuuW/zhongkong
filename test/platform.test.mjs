@@ -334,7 +334,7 @@ test('实际运行器读取 CRLF、停止模型、归还任务并清理停止请
   ].join('\n'));
   config({ codex: { command } });
   const task = C.addTask('甲', { title: '停下来' });
-  const id = zk(['role', 'research', project, '等待', '--task', task.id]).match(/工单号：(\S+)/)[1];
+  const id = zk(['role', 'checker', project, '等待', '--task', task.id]).match(/工单号：(\S+)/)[1];
   const pidFile = path.join(project, '模型.pid');
   assert.ok(await until(() => C.getJob(id)?.sessionId === 'ready-123' && fs.existsSync(pidFile)));
   const model = Number(fs.readFileSync(pidFile, 'utf8'));
@@ -356,7 +356,7 @@ test('运行器收尾时再收到 SIGTERM，仍然记下结果和终态', { skip
   ].join('\n'));
   config({ codex: { command } });
   const task = C.addTask('甲', { title: '停止并收尾' });
-  const id = zk(['role', 'research', project, '等待', '--task', task.id]).match(/工单号：(\S+)/)[1];
+  const id = zk(['role', 'checker', project, '等待', '--task', task.id]).match(/工单号：(\S+)/)[1];
   assert.ok(await until(() => C.getJob(id)?.sessionId === 'ready-456'));
   const pid = C.getJob(id).pid;
   // 让收尾停在任务图结算处，此时结果已写入、终态还没写入。

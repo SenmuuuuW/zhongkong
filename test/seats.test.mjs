@@ -107,7 +107,7 @@ async function setup(t, more = {}) {
   return { ...f, git, R, calls, settled, idOf, promptOf, argOf, real };
 }
 
-test('三家的工作方式一样（都支持主控处理），只读按工作方式算，每个组合都有名字', async (t) => {
+test('三家的工作方式一样（都支持项目经理兼任），只读按工作方式算，每个组合都有名字', async (t) => {
   const { C } = await fixture(t);
   const { claude, codex, gemini } = C.ENGINES;
   assert.equal(claude.modes[0], 'self');
@@ -125,32 +125,32 @@ test('三家的工作方式一样（都支持主控处理），只读按工作�
   assert.deepEqual([C.findRole('方案员').mode, C.findRole('复审').mode], ['plan', 'review']);
 });
 
-test('前端大师（Antigravity 写代码）：隔离副本、gm- 单号、挂任务；accept-edits 加权限、不加 --add-dir；续接参数一样；zk wait 有下一步，zk adopt 能合并', async (t) => {
+test('后端搭档（Antigravity 写代码）：隔离副本、gm- 单号、挂任务；accept-edits 加权限、不加 --add-dir；续接参数一样；zk wait 有下一步，zk adopt 能合并', async (t) => {
   const { C, zk, project, calls, settled, idOf, promptOf, argOf, real } = await setup(t);
-  C.addTask('甲', { title: '写页面', who: '前端大师' });
-  assert.equal(C.loadTasks('甲').tasks[0].who, 'frontend', '按名字认得');
-  const out = zk(['role', '前端大师', project, '写个页面', '--task', 't1']);
-  assert.match(out, /已派出：前端大师（Antigravity 写代码）/);
+  C.addTask('甲', { title: '写后台', who: '后端搭档' });
+  assert.equal(C.loadTasks('甲').tasks[0].who, 'partner', '按名字认得');
+  const out = zk(['role', '后端搭档', project, '写个接口', '--task', 't1']);
+  assert.match(out, /已派出：后端搭档（Antigravity 写代码）/);
   const id = idOf(out);
   assert.match(id, /^gm-/);
   assert.deepEqual(C.loadTasks('甲').tasks[0].jobs, [id]);
   const job = await settled(id);
-  assert.deepEqual([job.kind, job.mode, job.role.id, job.status, job.taskId, job.model, job.effort], ['gemini', 'write', 'frontend', 'done', 't1', 'gemini-4-neon-xhigh', undefined]);
+  assert.deepEqual([job.kind, job.mode, job.role.id, job.status, job.taskId, job.model, job.effort], ['gemini', 'write', 'partner', 'done', 't1', 'gemini-helium-xhigh', undefined]);
   assert.equal(real(job.worktree), real(path.join(project, '.zk-worktrees', id)));
   assert.deepEqual(job.changes, ['?? gm.txt']);
   // 写代码单在副本里改文件是正常的：不报「动了文件」
   assert.deepEqual([job.needsHuman, job.warnings, C.listInbox()], [undefined, [], []]);
   const task = C.loadTasks('甲').tasks[0];
-  assert.deepEqual([task.status, task.who], ['review', 'frontend']);
+  assert.deepEqual([task.status, task.who], ['review', 'partner']);
 
   const [call] = calls('agy');
   assert.equal(real(call.cwd), real(job.worktree));
   assert.equal(argOf(call, '--mode'), 'accept-edits');
   assert.deepEqual(JSON.parse(argOf(call, '--settings')), { permissions: { allow: ['read_file(*)'], deny: ['command(*)'] } });
   assert.ok(!call.args.includes('--add-dir'), '副本外的文件改不了');
-  assert.equal(argOf(call, '--model'), 'gemini-4-neon-xhigh');
+  assert.equal(argOf(call, '--model'), 'gemini-helium-xhigh');
   const prompt = promptOf(call);
-  for (const s of ['不能跑命令时写代码的规矩', '# 你在团队里的职位：前端大师', '# 本次：写代码\n', '写个页面']) assert.ok(prompt.includes(s), '提示词里没有：' + s);
+  for (const s of ['不能跑命令时写代码的规矩', '# 你在团队里的职位：后端搭档', '# 本次：写代码\n', '写个接口']) assert.ok(prompt.includes(s), '提示词里没有：' + s);
   assert.ok(!prompt.includes('接替'), '不是接替的，提示词里不写接替');
 
   const waited = zk(['wait', id]);
@@ -169,13 +169,13 @@ test('前端大师（Antigravity 写代码）：隔离副本、gm- 单号、挂�
   assert.equal(argOf(again, '--conversation'), 'gm-conversation-1');
   assert.equal(promptOf(again), '再改一点\n\n（规矩同前：只改当前工作树，不跑命令，不提交、不推送；交回格式同前。）');
 
-  // agy-ask write 和 zk role 前端大师 一样
+  // agy-ask write 和 zk role 后端搭档 一样
   const direct = C.getJob(idOf(zk(['gemini', 'write', project, '另一件'])));
-  assert.deepEqual([direct.kind, direct.mode, direct.role.id], ['gemini', 'write', 'frontend']);
+  assert.deepEqual([direct.kind, direct.mode, direct.role.id], ['gemini', 'write', 'partner']);
   assert.ok(direct.worktree && direct.worktree !== job.worktree);
   await settled(direct.id);
 
-  zk(['adopt', next.id, '前端大师写的页面']);
+  zk(['adopt', next.id, '后端搭档写的接口']);
   assert.equal(fs.readFileSync(path.join(project, 'gm.txt'), 'utf8'), 'Antigravity 写的\nAntigravity 写的\n');
   assert.equal(fs.existsSync(job.worktree), false);
 });
@@ -183,9 +183,9 @@ test('前端大师（Antigravity 写代码）：隔离副本、gm- 单号、挂�
 test('Antigravity 只读的单都带 --mode plan：直接派的、顶别家只读位子的', async (t) => {
   const { C, R, zk, project, calls, settled, idOf, promptOf, argOf } = await setup(t);
   const ask = await settled(idOf(zk(['gemini', 'ask', project, '问一句'])));
-  R.setCover('research', { engine: 'gemini', from: 'codex', until: Date.now() + 3600000, reason: '它的 5 小时额度已用 90%', by: 'user' });
+  R.setCover('research', { engine: 'gemini', from: 'claude', until: Date.now() + 3600000, reason: '它的 5 小时额度已用 90%', by: 'user' });
   const covered = await settled(idOf(zk(['role', '调研员', project, '查一下'])));
-  assert.deepEqual([ask.status, covered.status, covered.kind, covered.mode, covered.coveringFor], ['done', 'done', 'gemini', 'read', 'codex']);
+  assert.deepEqual([ask.status, covered.status, covered.kind, covered.mode, covered.coveringFor], ['done', 'done', 'gemini', 'read', 'claude']);
   for (const call of calls('agy')) {
     assert.equal(argOf(call, '--mode'), 'plan');
     assert.equal(argOf(call, '--add-dir'), C.ROOT);
@@ -201,14 +201,14 @@ test('写代码的位子三家都能顶：Codex 顶前端大师用 workspace-wri
   const rec = R.startCover(C.findRole('backend'), 'gemini', { usage: {} });
   assert.deepEqual([rec.engine, rec.from], ['gemini', 'codex']);
   assert.deepEqual(R.chooseCover({ role: 'partner', engine: 'claude', until: Date.now() + 60000, reason: '' }).engine, 'claude');
-  R.setCover('frontend', { engine: 'codex', from: 'gemini', until: Date.now() + 3600000, reason: '它的 5 小时额度已用 90%', by: 'user' });
+  R.setCover('frontend', { engine: 'codex', from: 'claude', until: Date.now() + 3600000, reason: '它的 5 小时额度已用 90%', by: 'user' });
   const out = zk(['role', '前端大师', project, '写页面']);
   assert.match(out, /「前端大师」这段时间由 Codex 顶班/);
   const job = await settled(idOf(out));
   const cfg = C.loadConfig();
-  // 顶班的单号沿用原来那个位子的前缀：前端大师是 Gemini 的位子，所以是 gm-
-  assert.match(job.id, /^gm-/);
-  assert.deepEqual([job.kind, job.mode, job.coveringFor, job.model, job.effort, job.status], ['codex', 'write', 'gemini', cfg.codex.write.model, cfg.codex.write.effort, 'done']);
+  // 顶班的单号沿用原来那个位子的前缀：前端大师是 Claude Code 的位子，所以是 cc-
+  assert.match(job.id, /^cc-/);
+  assert.deepEqual([job.kind, job.mode, job.coveringFor, job.model, job.effort, job.status], ['codex', 'write', 'claude', cfg.codex.write.model, cfg.codex.write.effort, 'done']);
   const [call] = calls('codex');
   assert.equal(real(call.cwd), real(job.worktree));
   assert.equal(argOf(call, '--sandbox'), 'workspace-write');
@@ -249,7 +249,7 @@ test('Antigravity 碰到被拦下的权限整单停下：标失败、原因是�
   assert.match(geminiAbort(JETSKI('read_file')), /「read_file」权限/);
   assert.equal(geminiAbort('普通的回答'), null);
 
-  const job = await settled(idOf(zk(['role', '前端大师', project, '越界写'])));
+  const job = await settled(idOf(zk(['role', '后端搭档', project, '越界写'])));
   assert.equal(job.status, 'failed');
   assert.ok(job.warnings.includes('想改隔离副本以外的文件，被拦下了，这一单停了；副本里已经改的还在。'), job.warnings.join('\n'));
   assert.deepEqual([job.quota, job.substitutedBy, job.failingOver], [undefined, undefined, undefined]);
@@ -281,7 +281,7 @@ test('jetski 那一句只认 CLI 自己打在行首的、而且没有正常结�
   assert.equal(geminiAbort([said, ev({ event: 'result', result: { response: '命令被拒了，其余做完了', denied_actions: [{ action: 'command' }] } })].join('\n')), null, '被拒后接着做完、有结论的不算停');
   assert.equal(geminiAbort(empty([])), null, '回答是空的但没有被拒的动作，不当成被拦下');
 
-  const write = await settled(idOf(zk(['role', '前端大师', project, '把日志里那句引用'])));
+  const write = await settled(idOf(zk(['role', '后端搭档', project, '把日志里那句引用'])));
   const ask = await settled(idOf(zk(['gemini', 'ask', project, '解释一下这句引用'])));
   for (const job of [write, ask]) {
     assert.equal(job.status, 'done', job.warnings.join('\n'));
@@ -303,7 +303,7 @@ test('config 里 gemini.extraArgs 放宽工作区或权限的参数不带上（�
   const extra = ['--add-dir', '/x', '--mode', 'auto', '--settings={"permissions":{"allow":["command(*)"]}}', '--yolo', '--print-timeout', '30m'];
   config({ gemini: { command: path.join(home, 'fake-agy.mjs'), extraArgs: extra } });
 
-  const write = await settled(idOf(zk(['role', '前端大师', project, '写个页面'])));
+  const write = await settled(idOf(zk(['role', '后端搭档', project, '写个页面'])));
   const ask = await settled(idOf(zk(['gemini', 'ask', project, '问一句'])));
   const fin = path.join(C.STATE, 'finance');
   fs.mkdirSync(fin, { recursive: true });
@@ -349,7 +349,7 @@ test('extraArgs 的单横线长选项也去掉（agy 是 Go 风格解析）：�
   assert.deepEqual(splitGeminiExtra(['--', '-']), { kept: ['--', '-'], dropped: [] });
 
   config({ gemini: { command: path.join(home, 'fake-agy.mjs'), extraArgs: ['-add-dir', '/x', '-mode=auto', '-settings', '{}', '-y', '-print-timeout', '30m'] } });
-  const write = await settled(idOf(zk(['role', '前端大师', project, '写个页面'])));
+  const write = await settled(idOf(zk(['role', '后端搭档', project, '写个页面'])));
   const ask = await settled(idOf(zk(['gemini', 'ask', project, '问一句'])));
   assert.deepEqual([write.status, ask.status], ['done', 'done']);
   const [w, a] = calls('agy');
@@ -370,7 +370,7 @@ test('续接也带上技能一节：Antigravity 写代码的单 resume 时加 --
   const { C, zk, project, calls, settled, idOf, promptOf } = await setup(t);
   fs.mkdirSync(path.join(C.SKILLS, 'demo'), { recursive: true });
   fs.writeFileSync(path.join(C.SKILLS, 'demo', 'SKILL.md'), '---\nname: 演示技能\ndescription: 演示用的技能说明\n---\n');
-  const first = await settled(idOf(zk(['role', '前端大师', project, '写个页面'])));
+  const first = await settled(idOf(zk(['role', '后端搭档', project, '写个页面'])));
   const next = await settled(idOf(zk(['gemini', 'resume', first.id, '再改一点', '--skill', 'demo'])));
   assert.deepEqual([next.mode, next.askedSkills], ['write', ['demo']]);
   const prompt = promptOf(calls('agy')[1]);
@@ -404,6 +404,67 @@ test('别的组合也能派：Codex 出方案（只读沙箱）、Claude Code �
   assert.ok(!promptOf(cl).includes('接替'));
 });
 
+test('新装时七个职位的名字、工具、工作方式、模型和思考强度与页面一致', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const expected = {
+    frontend: ['前端大师', 'claude', 'write', 'claude-opus-5-5', 'xhigh'],
+    partner: ['后端搭档', 'gemini', 'write', 'gemini-helium-xhigh', undefined],
+    reviewer: ['审查官', 'claude', 'review', 'claude-opus-5-5', 'xhigh'],
+    ideas: ['点子王', 'gemini', 'plan', 'gemini-4-neon-high', undefined],
+    research: ['调研员', 'claude', 'read', 'claude-sonnet-5-5', 'high'],
+    checker: ['核查员', 'codex', 'read', 'gpt-6.2-sol', 'xhigh'],
+    cfo: ['财务官', 'codex', 'read', 'gpt-6.2-sol', 'medium'],
+  };
+  const request = await api(f);
+  const state = (await request('/api/state')).body;
+  for (const [id, values] of Object.entries(expected)) {
+    for (const r of [C.findRole(id), state.roles.find((r) => r.id === id)]) {
+      assert.deepEqual([r.name, r.engine, r.mode, r.model, r.effort], values, id);
+    }
+  }
+  assert.equal(state.rolesVersion, 'default');
+  assert.ok(state.roles.filter((r) => r.mode === 'self').every((r) => r.modeLabel === '项目经理兼任'));
+  assert.doesNotMatch(zk(['role', 'list']), /主控|首席财务官/);
+  assert.equal(fs.existsSync(C.ROLES_FILE), false);
+});
+
+test('新装时按七个职位的默认工具、工作方式、模型和强度发给模拟命令', async (t) => {
+  const { C, zk, project, settled, idOf, calls, argOf } = await setup(t);
+  fs.writeFileSync(path.join(project, 'a.txt'), '供审查');
+  for (const id of ['frontend', 'partner', 'reviewer', 'ideas', 'research', 'checker', 'cfo']) {
+    const { name, engine, mode, model, effort } = C.findRole(id);
+    const job = await settled(idOf(zk(['role', name, project, '核对默认分工'])));
+    assert.deepEqual([job.status, job.role.id, job.kind, job.mode, job.model, job.effort], ['done', id, engine, mode, model, effort], id);
+    const call = calls(engine === 'gemini' ? 'agy' : engine).at(-1);
+    assert.equal(argOf(call, engine === 'codex' ? '-m' : '--model'), model, id);
+    if (engine === 'claude') assert.equal(argOf(call, '--effort'), effort, id);
+    if (engine === 'codex') assert.ok(call.args.includes(`model_reasoning_effort="${effort}"`), id);
+  }
+  assert.equal(fs.existsSync(C.ROLES_FILE), false);
+});
+
+test('旧表保留已有职位的名字、工具、模型和强度，缺的三个新职位只补一次', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const old = [
+    { ...C.findRole('pm'), name: '老大' },
+    { ...C.findRole('cfo'), name: '首席财务官', model: 'gpt-6.3-astra', effort: 'high' },
+    { ...C.findRole('reviewer'), engine: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
+  ];
+  C.writeJSON(C.ROLES_FILE, old);
+  const expected = [...old, ...['frontend', 'partner', 'chief-secretary'].map((id) => C.DEFAULT_ROLES.find((r) => r.id === id))];
+  const request = await api(f);
+  const state = (await request('/api/state')).body;
+  assert.deepEqual(state.roles.map(clean), expected);
+  assert.deepEqual(C.rolesSnapshot(), { roles: expected, version: state.rolesVersion });
+  assert.deepEqual(C.readJSON(C.ROLES_FILE), expected);
+  assert.match(zk(['role', 'list']), /首席财务官.*gpt-6.3-astra/);
+  assert.match(zk(['main']), /现在老大是/);
+  assert.deepEqual(C.readJSON(C.ROLES_FILE), expected);
+  assert.deepEqual(C.readJSON(path.join(C.STATE, 'roles-added.json')), ['frontend', 'partner', 'chief-secretary']);
+});
+
 test('已有职位表的用户补上新加的默认职位一次，原有职位不动，删掉的不再加回来', async (t) => {
   const { C, zk } = await fixture(t);
   const old = C.DEFAULT_ROLES.filter((r) => !C.ADDED_ROLES.includes(r.id)).map((r) => (r.id === 'backend' ? { ...r, name: '老后端', desc: '我自己改过的' } : r));
@@ -413,7 +474,7 @@ test('已有职位表的用户补上新加的默认职位一次，原有职位�
   assert.deepEqual(ids.slice(ids.indexOf('backend'), ids.indexOf('backend') + 3), ['backend', 'frontend', 'partner'], '放在后端大师后面');
   assert.deepEqual(roles.filter((r) => !C.ADDED_ROLES.includes(r.id)), old, '原有职位的字段一个都不动');
   assert.deepEqual(C.readJSON(C.ROLES_FILE).filter((r) => !C.ADDED_ROLES.includes(r.id)), old);
-  assert.deepEqual([C.findRole('前端大师').engine, C.findRole('前端大师').mode, C.findRole('后端搭档').mode], ['gemini', 'write', 'write']);
+  assert.deepEqual([C.findRole('前端大师').engine, C.findRole('前端大师').mode, C.findRole('后端搭档').mode], ['claude', 'write', 'write']);
   assert.match(zk(['task', 'add', '画页面', '--who', '前端大师']), /（前端大师）/);
   assert.match(zk(['task', 'add', '分担后台', '--who', 'partner']), /（后端搭档）/);
 
@@ -439,7 +500,7 @@ async function holdRolesLock(f, ms, table) {
   const child = spawn(process.execPath, [script], { stdio: 'ignore' });
   const exited = once(child, 'exit');
   assert.ok(await until(() => fs.existsSync(f.C.ROLES_FILE + '.lock'), 5000), '没拿到锁');
-  return exited;
+  return { exited };
 }
 
 test('补新职位和保存用同一把锁：别人正在存时补职位会等它写完、在最新的表上补；保存也会等，两边的改动都不丢', async (t) => {
@@ -450,7 +511,7 @@ test('补新职位和保存用同一把锁：别人正在存时补职位会等�
   const edited = old.map((r) => (r.id === 'sage' ? { ...r, desc: '刚存的' } : r));
 
   // 存到一半时补职位：等存完，在存好的表上补
-  const saving = await holdRolesLock(f, 400, edited);
+  const { exited: saving } = await holdRolesLock(f, 400, edited);
   const roles = C.loadRoles();
   await saving;
   const file = C.readJSON(C.ROLES_FILE);
@@ -460,7 +521,7 @@ test('补新职位和保存用同一把锁：别人正在存时补职位会等�
 
   // 别人拿着锁时保存：等它放锁再写，最后留下的是后存的这一份
   const mine = C.loadRoles().map((r) => (r.id === 'cfo' ? { ...r, desc: '后存的' } : r));
-  const other = await holdRolesLock(f, 400, edited);
+  const { exited: other } = await holdRolesLock(f, 400, edited);
   C.saveRoles(mine);
   await other;
   const after = C.readJSON(C.ROLES_FILE);
@@ -664,7 +725,7 @@ test('指定引擎的错误一次拦下，没派出工单也不留工作树', as
   const { C, home, env, project, git } = await setup(t);
   C.writeJSON(C.ENGINES_OFF_FILE, { gemini: { at: Date.now() } });
   for (const [who, flags, re, extra] of [
-    ['项目经理', ['--engine', 'codex'], /主控自己/],
+    ['项目经理', ['--engine', 'codex'], /项目经理兼任/],
     ['后端大师', ['--engine', 'unknown'], /引擎名/],
     ['后端大师', ['--engine', 'gemini'], /Antigravity 已停用/],
     ['后端大师', ['--engines', 'codex,gemini'], /Antigravity 已停用/],
@@ -673,7 +734,7 @@ test('指定引擎的错误一次拦下，没派出工单也不留工作树', as
     ['后端大师', ['--engines', 'codex,codex'], /不能重复/],
     ['后端大师', ['--engines', 'codex'], /2 到 3 家/],
     ['后端大师', ['--engines', 'codex,claude,gemini,other'], /2 到 3 家/],
-    ['首席财务官', ['--engine', 'claude'], /报表/, { ZK_FINANCE_JOB: 'cx-1209-100000-ab12' }],
+    ['财务官', ['--engine', 'claude'], /报表/, { ZK_FINANCE_JOB: 'cx-1209-100000-ab12' }],
   ]) {
     const r = spawnSync(process.execPath, [path.join(home, 'lib/zk.mjs'), 'role', who, '.', '任务', ...flags],
       { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });

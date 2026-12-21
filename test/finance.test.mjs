@@ -14,9 +14,9 @@ const user = (timestamp, content) => ({ type: 'user', timestamp, message: { cont
 const assistant = (timestamp, id, input_tokens, output_tokens, cache_read_input_tokens = 0, cache_creation_input_tokens = 0, thinking_tokens = 0) =>
   ({ type: 'assistant', timestamp, message: { id, usage: { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens,
     output_tokens_details: { thinking_tokens } } } });
-const cfo = { mood: '平稳', mood_reason: '总用量为 10。', highlights: { overall: '用量为 10。', by_time: '早上有用量。', by_role: '主控完成。',
-  by_project: '来自甲。', quota: null }, tips: [], joke_angle: { data_point: '主控用量为 10。', direction: '财务官早收工。' } };
-const copy = { mood: '平稳', headline: '主控用得很稳', joke: '财务官可以收起算盘了。', captions: { by_time: '早上开工。', by_role: '主控完成。',
+const cfo = { mood: '平稳', mood_reason: '总用量为 10。', highlights: { overall: '用量为 10。', by_time: '早上有用量。', by_role: '项目经理完成。',
+  by_project: '来自甲。', quota: null }, tips: [], joke_angle: { data_point: '项目经理用量为 10。', direction: '财务官早收工。' } };
+const copy = { mood: '平稳', headline: '项目经理用得很稳', joke: '财务官可以收起算盘了。', captions: { by_time: '早上开工。', by_role: '项目经理完成。',
   by_project: '来自甲。', quota: null }, tips: [] };
 
 async function setup(t) {
@@ -34,6 +34,15 @@ function job(f, id, kind, project, role, started, ended, more, ...log) {
   f.C.saveJob({ id, kind, task: id, project, role: { id: role, name: role }, started: iso(started), ended: iso(ended), status: 'done', ...more });
   if (log.length) fs.writeFileSync(f.C.jobLog(id), lines(...log));
 }
+
+test('对话没文字时，报表用项目经理的现名标记用量', async (t) => {
+  const f = await setup(t);
+  transcript(f, 'eeeeeeee-1111', '甲', user(at(2), [{ type: 'image' }]), assistant(at(2, 1), 'a1', 10, 4));
+  const label = () => f.computeReport('daily', at(2)).top[0].label;
+  assert.equal(label(), '项目经理对话');
+  f.C.saveRoles(f.C.loadRoles().map((r) => r.main ? { ...r, name: '小林' } : r));
+  assert.equal(label(), '小林对话');
+});
 
 test('四种来源跨小时和跨期对账，历史编号、白花、两家额度和周报七桶', async (t) => {
   const f = await setup(t);
@@ -203,7 +212,7 @@ console.log(JSON.stringify({event:'result',result:{response:${JSON.stringify(JSO
     assert.equal(j.role.id, key === 'cfo' ? 'cfo' : 'copywriter');
   }
   const args = C.readJSON(path.join(f.financeDir, 'cfo-args-daily.json'));
-  assert.equal(args[args.indexOf('-m') + 1], 'gpt-6.3-astra');
+  assert.equal(args[args.indexOf('-m') + 1], 'gpt-6.2-sol');
   assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only');
   assert.deepEqual(C.readJSON(args[args.indexOf('--output-schema') + 1]), f.cfoSchema);
   const payload = (s) => JSON.parse(s.split('\n本期数据\n')[1]);
@@ -237,13 +246,13 @@ console.log(JSON.stringify({event:'result',result:{response:${JSON.stringify(JSO
   assert.deepEqual(saved.top.find((x) => x.kind === 'turn'), { ref: 'cl-ssssssss-1', kind: 'turn', session: 'ssssssss', turn: 1,
     label: '机密原话：甲方报价', total: 10, engine: 'claude', role: C.loadRoles().find((r) => r.main).id });
   assert.deepEqual(notices, [
-    ['中控 · 首席财务官：日报已出', copy.headline, { sender: 'cfo', subtitle: '6月2日', link: 'report=daily%2F2025-06-02&flash=1' }],
-    ['中控 · 首席财务官：最近 7 天报告已出', copy.headline, { sender: 'cfo', subtitle: '最近 7 天', link: 'report=7d%2F2025-05-27&flash=1' }],
+    ['中控 · 财务官：日报已出', copy.headline, { sender: 'cfo', subtitle: '6月2日', link: 'report=daily%2F2025-06-02&flash=1' }],
+    ['中控 · 财务官：最近 7 天报告已出', copy.headline, { sender: 'cfo', subtitle: '最近 7 天', link: 'report=7d%2F2025-05-27&flash=1' }],
   ]);
   const events = f.H.historyEvents().filter((e) => e.event === 'report');
   assert.deepEqual(events.map((e) => [e.kind, e.status]), [['daily', 'done'], ['7d', 'done']]);
   assert.deepEqual(events[0], { t: events[0].t, event: 'report', kind: 'daily', id: daily.id, status: 'done', headline: copy.headline,
-    role: { id: 'cfo', name: '首席财务官' }, project: null });
+    role: { id: 'cfo', name: '财务官' }, project: null });
   const result = await request('/api/reports/daily/' + daily.id);
   assert.deepEqual(result, { code: 200, body: { ...read(), status: 'done', copy: copyTip } });
   const recentResult = await request('/api/reports/7d/' + recent.id);
@@ -487,7 +496,7 @@ test('每天发布最近 7 天报告（不再出周报），认领编号后退�
   for (let i = 2; i < 5; i++) scheduler()(now + i * 60000);
   assert.equal(dispatches.length, 2);
   assert.deepEqual(dispatches[0], ['cfo', r.jobs.cfo]);
-  assert.deepEqual(notices, [['中控 · 首席财务官：最近 7 天报告已出', copy.headline, { sender: 'cfo', subtitle: '最近 7 天', link: 'report=7d%2F' + r.id + '&flash=1' }]]);
+  assert.deepEqual(notices, [['中控 · 财务官：最近 7 天报告已出', copy.headline, { sender: 'cfo', subtitle: '最近 7 天', link: 'report=7d%2F' + r.id + '&flash=1' }]]);
   assert.deepEqual(f.listReports('weekly'), [], '周一也不再生成周报');
   assert.deepEqual(f.listReports('7d').map((i) => [i.id, i.status]), [
     ['2025-06-02', 'done'],
@@ -527,7 +536,7 @@ function instantText(f, dispatches, clock, usage) {
     const { kind, id: period } = JSON.parse(prompt.split('\n本期数据\n')[1]);
     dispatches.push([role, kind, period]);
     job(f, id, role === 'cfo' ? 'codex' : 'gemini', null, role, clock(), clock(),
-      { source: 'finance', role: { id: role, name: role === 'cfo' ? '首席财务官' : '文案高手' }, ...(usage ? { usage } : {}) });
+      { source: 'finance', role: { id: role, name: role === 'cfo' ? '财务官' : '文案高手' }, ...(usage ? { usage } : {}) });
     fs.writeFileSync(f.C.jobResult(id), JSON.stringify(role === 'cfo' ? cfo : copy));
     return { ok: true };
   };
@@ -644,8 +653,8 @@ test('中控停了两天、跨过周一后恢复：缺的旧期次只补数字�
   assert.deepEqual([r7.status, r7.numbers.total, r7.numbers.prevTotal], ['done', 35, 0]);
   assert.deepEqual([f.getReport('7d', '2025-06-01').status, f.getReport('7d', '2025-06-02').status], ['numbers-only', 'numbers-only']);
   assert.deepEqual(notices.map((n) => [n[0], n[2].subtitle]), [
-    ['中控 · 首席财务官：日报已出', '6月6日'], ['中控 · 首席财务官：最近 7 天报告已出', '最近 7 天'],
-    ['中控 · 首席财务官：日报已出', '6月9日'], ['中控 · 首席财务官：最近 7 天报告已出', '最近 7 天'],
+    ['中控 · 财务官：日报已出', '6月6日'], ['中控 · 财务官：最近 7 天报告已出', '最近 7 天'],
+    ['中控 · 财务官：日报已出', '6月9日'], ['中控 · 财务官：最近 7 天报告已出', '最近 7 天'],
   ]);
   assert.deepEqual(f.H.historyEvents().filter((e) => e.event === 'report').map((e) => [e.kind, e.id, e.status]), [
     ['daily', '2025-06-06', 'done'], ['7d', '2025-05-31', 'done'],
@@ -710,7 +719,7 @@ test('不再生成 weekly，每天生成最近 7 天报告（非周一起始七�
   assert.equal(recent.status, 'done');
   assert.equal(recent.numbers.total, 30);
   assert.deepEqual(notices, [[
-    '中控 · 首席财务官：最近 7 天报告已出',
+    '中控 · 财务官：最近 7 天报告已出',
     copy.headline,
     { sender: 'cfo', subtitle: '最近 7 天', link: f.C.pageLink({ report: '7d/2025-06-02' }) },
   ]]);

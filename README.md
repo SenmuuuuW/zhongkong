@@ -22,7 +22,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 <img src="docs/demo.webp" alt="演示：说一句话，排成任务图；有人额度用完，小时工接着写；要你定的事点一下就回" width="100%">
 
-<p align="center"><sub>界面是真的，项目和内容是演示用的虚构数据。界面里的「主控」就是项目经理。</sub></p>
+<p align="center"><sub>界面是真的，项目和内容是演示用的虚构数据。</sub></p>
 
 ## 它是什么
 
@@ -125,6 +125,14 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 - **把关和兜底**：**审查官**守在合并前，**小时工**替倒下的人接着干，**财务官**出用量报告，指出哪里花得冤枉。
 
 拿不准的大事，把几个职位拉进**会议室**当场讨论。散会出纪要，你勾选的事项直接进任务图。
+
+三家工具都能用时，新装中控默认这样分工。已有的职位表会保留。
+
+| 工具 | 职位和默认模型 |
+| --- | --- |
+| Claude Code | 项目经理、主编、前端设计师、小时工、秘书、总秘书用 Opus 5.5。前端大师和审查官用 Opus 5.5（xhigh），调研员用 Sonnet 5.5（high），大贤者用 Fable 5.2（xhigh）。 |
+| Codex | 后端大师用 GPT-6.3 Astra（xhigh），核查员和财务官用 GPT-6.2 Sol，思考强度分别为 xhigh 和 medium。 |
+| Antigravity | 后端搭档用 Gemini Helium（xhigh），点子王和文案高手用 Gemini 4 Neon（high）。 |
 
 <details>
 <summary><b>看看他们长什么样</b></summary>
