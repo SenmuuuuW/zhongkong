@@ -944,6 +944,7 @@ function syncRecTabs() {
 function showPage(p) {
   const was = page;
   page = p;
+  if (was === 'project' && p !== 'project') views.flow?.hide?.();
   $('overviewView').hidden = p !== 'overview';
   $('projectView').hidden = p !== 'project';
   $('rolesView').hidden = p !== 'roles';
