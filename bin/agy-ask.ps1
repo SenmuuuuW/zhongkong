@@ -1,4 +1,6 @@
 ﻿$entry = Join-Path (Split-Path -Parent $PSScriptRoot) 'lib\zk.mjs'
+$node = Join-Path (Split-Path -Parent $PSScriptRoot) 'runtime\node.exe'
+if (-not [System.IO.File]::Exists($node)) { $node = 'node' }
 $legacyArgs = ($PSVersionTable.PSVersion -lt [version]'7.3') -or ($PSNativeCommandArgumentPassing -eq 'Legacy')
 $pass = @($entry, 'gemini')
 foreach ($a in $args) {
@@ -32,9 +34,9 @@ try {
 $code = 1
 try {
   if ($MyInvocation.ExpectingInput) {
-    $input | & node @pass
+    $input | & $node @pass
   } else {
-    & node @pass
+    & $node @pass
   }
   if ($null -ne $LASTEXITCODE) { $code = $LASTEXITCODE }
 } finally {

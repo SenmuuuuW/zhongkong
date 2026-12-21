@@ -12,7 +12,7 @@ Claude Code, Codex and Antigravity each get a seat. You talk to one project mana
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-63-6f7dff?style=flat-square&labelColor=2b3054" alt="version 63"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-64-6f7dff?style=flat-square&labelColor=2b3054" alt="version 64"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Five ideas](#five-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -180,9 +180,34 @@ You’ll need:
 
 - A Mac, or a Windows 10 1809 (Build 17763) / Windows 11 PC (Windows support is currently in **beta**, runs natively without WSL).
 - The [Claude desktop app](https://claude.com/download) and a Claude subscription. Claude Code plays the project manager.
-- Codex (sign in with ChatGPT) and Antigravity (sign in with Google) are recommended. On first use, ZhongKong automatically disables either tool if it’s missing or signed out. Once you install it and sign in, click Check again (重新检查) to enable it automatically.
+- Codex (sign in with ChatGPT) and Antigravity (sign in with Google) are recommended. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
 
 ### Mac
+
+Open Terminal, paste this line and press Return:
+
+```bash
+curl -fsSL https://github.com/SenmuuuuW/zhongkong/releases/latest/download/install.sh | bash
+```
+
+It downloads the app, verifies it, puts it in Applications and opens it.
+
+### Windows (beta)
+
+Download the installer that starts with `ZhongKong-Setup` from [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest) and double-click it. It isn’t signed, so the first time Windows warns you, click “More info” → “Run anyway”.
+
+### First launch
+
+1. It asks where to put ZhongKong. Click “放这里” (put it here); your projects go in the same `General` folder inside your home folder.
+2. If Claude Code or Git is missing, one click installs it and one more signs you in. The page ticks itself off when you’re done.
+3. Create a project, then follow the page to say your first sentence to the project manager.
+
+No Homebrew or Node.js needed: the app brings its own. **Updating** works the same way. On Mac, run that line again; on Windows, run the new installer. Your tasks, roles and settings stay put.
+
+<details>
+<summary><b>Want to change the code, or update with <code>git pull</code>? Install from source</b></summary>
+
+#### Mac
 
 Install [Homebrew](https://brew.sh) and Git first.
 
@@ -201,7 +226,7 @@ If `General` already has a `CLAUDE.md`, the third line skips it and you’ll nee
 
 **Step 3: open ZhongKong.** Double-click `_zhongkong/启动中控.command`. Your browser opens `http://127.0.0.1:7788`.
 
-### Windows (beta)
+#### Windows
 
 **Step 1: get Git and clone the repo.** Install Git first: run `winget install Git.Git` in PowerShell, or download it from [git-scm.com](https://git-scm.com), then open a new window. Keep the folder out of OneDrive and keep the path under 80 characters (for example `%USERPROFILE%\General\_zhongkong`). Then run:
 
@@ -219,12 +244,16 @@ If `General` already has a `CLAUDE.md`, the third line skips it and you’ll nee
 
 **Step 4: open ZhongKong.** Double-click `_zhongkong\启动中控.cmd`. Your browser opens `http://127.0.0.1:7788`.
 
+For the desktop app and the pill at the screen edge: on Mac, double-click `_zhongkong/打包Mac软件.command`; on Windows, run `npm install` and `npm run build:win` inside `mac/`, then look in `mac/dist/`.
+
+</details>
+
 ### Start talking
 
 Click “＋” in the left column to create a project, open that folder in the **Code** tab of the Claude desktop app, and start talking.
 
 > [!TIP]
-> For the standalone desktop app and the pill at the screen edge: on Mac, double-click `_zhongkong/打包Mac软件.command` (the first run downloads Electron). On Windows, it is in the Windows zip on [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest): double-click the file that starts with `ZhongKong-Setup`. To build your own, run `npm install` and `npm run build:win` inside `mac/`; it outputs `mac/dist/ZhongKong-Setup-0.2.0.exe`. You can add an existing project without moving it. To write code in it, the folder has to be a Git repository with at least one commit.
+> You can add an existing project without moving it. To write code in it, the folder has to be a Git repository with at least one commit.
 
 ## How it works
 
@@ -306,7 +335,7 @@ Jobs that have started keep going. Each one is its own process, so closing the p
 
 Windows 10/11 works natively (no WSL) and is currently in **beta**. On GitHub’s Windows runners, automated tests, the install and start scripts, the packaged app, system notifications, the Recycle Bin, the folder picker and conversation hooks have all passed. A full end-to-end dispatch on a real Windows PC signed in to all three accounts has **not been verified yet**.
 
-The installer is on [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest): download the Windows zip and follow the note inside (in Chinese; the steps match Quick start). It is unsigned, so Windows may show a security warning the first time.
+The installer is on [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest): download the file that starts with `ZhongKong-Setup` and double-click it. It is unsigned, so Windows may show a security warning the first time.
 
 Linux and WSL are not supported.
 

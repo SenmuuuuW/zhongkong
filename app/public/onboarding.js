@@ -1,5 +1,6 @@
 'use strict';
 // 新手引导：总览三步上手卡片、项目页「去跟项目经理说」、原地 4 格演示、每页小提示、全局 Claude 提示条、设置重看入口。
+// 点一下就装、点一下就登录的按钮块也在这里（引导第一步、「怎么接上」小窗、设置的系统检查共用一套）；后台还不会装时照旧显示命令和复制按钮。
 // 所有文字一律用 textContent（h() 的 text），不拼 innerHTML；没有 S.setup 时整块不出现，页面照旧能用。
 (() => {
   const TIPS_ELIGIBLE_KEY = 'zk.onboarding.tipsEligible';
@@ -72,6 +73,16 @@
     lastBannerSig: null,
     // 团队页工具状态变化签名
     lastEngineSig: '',
+    // 点一下就装、点一下就登录（三家和 Git）
+    known: {}, // 每家上一次查清的状态：后台正在检查时沿用
+    fresh: new Set(), // 刚能用的：先打勾，过几秒再从列表里收走
+    sending: new Set(), // 正在发的请求（install:codex 这样），连点只发一次
+    errs: new Map(), // 哪一家 -> { kind, text }：请求没成的原因，写在按钮下面
+    open: new Set(), // 展开着的「以后再装」「自己动手装」
+    blocks: new Map(), // 位置:哪一家 -> 按钮块（常驻的节点，只在换了阶段时换里面的内容）
+    laters: new Map(), // 位置 -> 「以后再装」那一行
+    sysEl: null, // 系统检查里的那几行
+    announceEl: null,
   };
 
   function setupData() {
@@ -164,8 +175,20 @@
     return ['claude', 'codex', 'gemini'].filter((e) => e !== eng).map((e) => ENGINE_NAME[e] || e).join('、');
   }
 
+  // 后台会不会替用户装：带 install 字段的才会（没在装时是 null）；字段不存在是旧后台，照旧显示命令
+  const oneClick = () => setupData()?.install !== undefined;
+  const toolName = (tool) => (tool === 'git' ? 'Git' : ENGINE_NAME[tool] || String(tool || ''));
+  const rawState = (tool) => (tool === 'git' ? setupData()?.git : setupData()?.engines?.[tool])?.state || '';
+  // 后台每检查一次，各家都会变成 checking 几秒（等登录时隔一会儿就查一次）：沿用上一次查清的，按钮和标签才不会一闪一闪
+  const stateOf = (tool) => (rawState(tool) === 'checking' && st.known[tool]) || rawState(tool);
+
+  function stepsOf(setup) {
+    const s = setup?.steps || {};
+    return { claude: !!s.claude || (oneClick() && stateOf(pmEngine()) === 'ready'), project: !!s.project, talk: !!s.talk };
+  }
+
   function claudeUnavailable(setup) {
-    const s = setup?.engines?.[pmEngine()]?.state;
+    const s = oneClick() ? stateOf(pmEngine()) : setup?.engines?.[pmEngine()]?.state;
     return s === 'missing' || s === 'signed-out';
   }
 
@@ -173,7 +196,7 @@
     if (!res || typeof res !== 'object') return false;
     const next = res.engines ? res : res.setup?.engines ? res.setup : null;
     if (!next) return false;
-    S.setup = next;
+    S.setup = { ...S.setup, ...next };
     return true;
   }
 
@@ -183,6 +206,7 @@
   }
 
   function notifyViews() {
+    syncBlocks();
     renderGlobalBanner();
     syncPageTip();
     rerenderCards();
@@ -213,13 +237,9 @@
 
     if (!setup.done) markEligible();
     loadSamples();
+    noteStates();
 
-    const steps = setup.steps || {};
-    const curSteps = {
-      claude: !!steps.claude,
-      project: !!steps.project,
-      talk: !!steps.talk,
-    };
+    const curSteps = stepsOf(setup);
 
     if (!st.seenSetup) {
       st.seenSetup = true;
@@ -255,10 +275,11 @@
       st.prevSteps = curSteps;
     }
 
+    syncBlocks();
     renderGlobalBanner();
     syncPageTip();
 
-    const engSig = JSON.stringify(setup.engines || {});
+    const engSig = JSON.stringify(oneClick() ? engineOrder.map(stateOf) : setup.engines || {});
     if (engSig !== st.lastEngineSig) {
       st.lastEngineSig = engSig;
       if (page === 'roles') {
@@ -277,7 +298,7 @@
     if (!el) return;
     const setup = setupData();
     // 总览上三步卡片正停在第 1 步，说的是同一件事，顶上就不重复了
-    const onCard = page === 'overview' && !setup?.steps?.claude && shouldShowCard(setup);
+    const onCard = page === 'overview' && !stepsOf(setup).claude && shouldShowCard(setup);
     const show = !!setup && claudeUnavailable(setup) && !onCard;
     const text = show ? `${pmEngineName()} 还没连上，项目经理开不了工` : '';
     const sig = show ? `show:${text}` : 'hide';
@@ -327,9 +348,11 @@
   }
 
   // ---------- 2. 重新检查工具 ----------
-  async function recheck() {
+  // tool：在哪一家的按钮块里点的，没查成时原因写在那个按钮下面；不写就弹一条提示
+  async function recheck(tool = '') {
     if (st.checking) return setupData();
     st.checking = true;
+    st.errs.delete(tool);
     notifyViews();
     try {
       const res = await api('/api/setup/check', { method: 'POST' });
@@ -346,7 +369,9 @@
       return next;
     } catch (err) {
       st.checking = false;
-      toast(err.message || '检查失败，请稍后重试', true);
+      const text = err.message || '检查失败，请稍后重试';
+      if (tool) st.errs.set(tool, { kind: 'check', text });
+      else toast(text, true);
       notifyViews();
       return setupData();
     }
@@ -449,6 +474,337 @@
       },
     });
     return h('div', { class: 'ob-cmd-row' }, h('code', { class: 'ob-cmd-code', text: dir }), copyBtn);
+  }
+
+  // ---------- 点一下就装、点一下就登录 ----------
+  // 每个位置、每一家一个按钮块。节点是常驻的：最后一行输出和秒数直接改字，换了阶段（没装 → 正在装 → 没登录 …）才换里面的内容；
+  // 外面整块重画时把同一个节点搬过去（keepPlace），展开着的、键盘焦点、选中的文字都还在
+  const VERIFY_MS = 20000; // 装完以后最多等这么久的检查结果
+  const SETUP_URL = { install: '/api/setup/install', login: '/api/setup/login', stop: '/api/setup/install/stop' };
+  // 请求没成的原因写在哪个阶段的按钮下面；按钮换了，上一个按钮的原因就不再写
+  const ERR_AT = { missing: 'install', failed: 'install', window: 'install', 'signed-out': 'login', waiting: 'login', running: 'stop' };
+  const ENGINE_WORD = { ready: '可以用', missing: '没装', 'signed-out': '没登录' };
+  const GIT_WINDOW = '在弹出的系统窗口里点「安装」，装好这里会自己打勾';
+  const msOf = (t) => (typeof t === 'number' ? t : Date.parse(t || '')) || 0;
+
+  // 正在装的是哪一家（点了还没回音的也算）；没有是空字符串
+  function installing() {
+    const inst = setupData()?.install;
+    if (inst?.status === 'running') return inst.tool;
+    return [...st.sending].find((k) => k.startsWith('install:'))?.slice('install:'.length) || '';
+  }
+
+  // 缺 Git 才有这一行；刚装好的先打个勾再收走
+  function gitShown() {
+    if (!oneClick()) return false;
+    const state = stateOf('git');
+    return state === 'missing' || st.fresh.has('git') || (state !== 'ready' && setupData().install?.tool === 'git');
+  }
+
+  function announce(text) {
+    if (st.announceEl) st.announceEl.textContent = text;
+  }
+
+  // 记下每家查清的状态；从不能用变成能用的，打勾、读出来
+  function noteStates() {
+    if (!oneClick()) return;
+    if (!st.announceEl) {
+      st.announceEl = h('div', { class: 'ob-sr-only', 'aria-live': 'polite' });
+      document.body.append(st.announceEl);
+    }
+    // 别处已经装上了：之前「没能开始装」的原因过时了
+    if (setupData().install?.status === 'running') for (const [tool, e] of [...st.errs]) if (e.kind === 'install') st.errs.delete(tool);
+    for (const tool of [...engineOrder, 'git']) {
+      const now = rawState(tool);
+      if (!now || now === 'checking') continue;
+      const was = st.known[tool];
+      st.known[tool] = now;
+      if (now !== 'ready' || !['missing', 'signed-out'].includes(was)) continue;
+      const text = `${toolName(tool)} 可以用了`;
+      announce(text);
+      // 小窗会跟着「怎么接上」一起收走，另外说一声
+      if (st.blocks.get(`pop:${tool}`)?.el.isConnected) toast(text);
+      window.teamSwitch?.setupReady?.(tool);
+      st.fresh.add(tool);
+      setTimeout(() => {
+        st.fresh.delete(tool);
+        syncBlocks();
+        rerenderCards();
+      }, DONE_HIDE_MS);
+    }
+  }
+
+  async function runSetup(kind, tool) {
+    const key = `${kind}:${tool}`;
+    if (st.sending.has(key) || (kind === 'install' && installing())) return;
+    st.sending.add(key);
+    st.errs.delete(tool);
+    syncBlocks();
+    try {
+      const res = await api(SETUP_URL[kind], { method: 'POST', body: kind === 'stop' ? {} : { tool } });
+      st.sending.delete(key);
+      if (applySetupResponse(res)) syncFromState();
+      else await refresh();
+    } catch (err) {
+      st.sending.delete(key);
+      st.errs.set(tool, { kind, text: err.message || '没成功，请稍后再试' });
+    }
+    syncBlocks();
+  }
+
+  // 这一家现在到哪一步、该写什么。结果变了才换按钮块里的内容，所以每秒在变的（秒数、最后一行输出）不放进来
+  function viewOf(tool) {
+    const setup = setupData() || {};
+    const info = (tool === 'git' ? setup.git : setup.engines?.[tool]) || {};
+    const inst = setup.install?.tool === tool ? setup.install : {};
+    const state = stateOf(tool);
+    const name = toolName(tool);
+    const ended = msOf(inst.endedAt);
+    // 装完以后有没有重新查过：没查过的「没装」是旧的，不能当真
+    const settled = info.state !== 'checking' && (msOf(info.checkedAt) >= ended || Date.now() - ended > VERIFY_MS);
+    const v = { phase: 'checking', say: '', checking: st.checking, sending: [...st.sending].find((k) => k.endsWith(':' + tool))?.split(':')[0] || '' };
+
+    if (inst.status === 'running') {
+      const since = msOf(inst.startedAt);
+      Object.assign(v, { phase: 'running', since: since ? new Date(since).toISOString() : '', note: tool === 'git' && !IS_WIN ? GIT_WINDOW : '', say: `正在装 ${name}` });
+    } else if (state === 'ready') {
+      Object.assign(v, { phase: 'ready', say: `${name} 可以用了` });
+    } else if (inst.status === 'done' && tool === 'git' && !IS_WIN) {
+      Object.assign(v, { phase: 'window', say: GIT_WINDOW });
+    } else if (inst.status === 'done' && state !== 'signed-out' && !settled) {
+      Object.assign(v, { phase: 'verify', say: `${name} 装好了，正在确认能不能用` });
+    } else if (setup.login?.tool === tool) {
+      Object.assign(v, { phase: 'waiting', say: '终端打开了，登录好了这里会自己打勾' });
+    } else if (state === 'signed-out') {
+      Object.assign(v, { phase: 'signed-out', say: inst.status === 'done' ? `${name} 装好了，还差登录` : '' });
+    } else if (inst.status === 'failed') {
+      const why = String(inst.why || `${name} 没装上`);
+      Object.assign(v, { phase: 'failed', why, say: why });
+    } else if (state === 'missing') {
+      v.phase = 'missing';
+      if (inst.status === 'stopped') Object.assign(v, { note: '已经停下，随时可以再装', say: '已经停下' });
+      else if (inst.status === 'done') v.note = `装完了，但还没找到 ${name}。先重新检查，还不行就再装一次`;
+      else v.note = tool === 'git' ? '用来存每次改动，改坏了能退回去' : '用官方安装命令，一两分钟';
+    } else if (state === 'unknown') v.phase = 'unknown';
+
+    const other = installing();
+    if (ERR_AT[v.phase] === 'install' && other && other !== tool) v.blocked = `正在装 ${toolName(other)}，装好再装这个`;
+    const err = st.errs.get(tool);
+    if (err && (err.kind === 'check' || err.kind === ERR_AT[v.phase])) v.err = err.text;
+    // 自己动手的办法：没装上时用后台给的；按钮本身没点成时，用原来写给这一家的命令
+    const fix = ['missing', 'signed-out'].includes(info.state) && info.fix ? { command: info.fix.command, url: info.fix.url } : null;
+    const hand = v.phase === 'failed' ? inst.manual || fix : v.err && err.kind !== 'check' && err.kind !== 'stop' ? fix : null;
+    if (hand && (hand.text || hand.command || hand.url)) {
+      v.manual = { text: String(hand.text || ''), command: String(hand.command || ''), url: safeHttpUrl(hand.url), login: ERR_AT[v.phase] === 'login' };
+    }
+    return v;
+  }
+
+  // 展开、收起的一行：只藏露下面那块，不重画
+  function foldButton(key, text, panel) {
+    panel.hidden = !st.open.has(key);
+    const btn = h('button', {
+      class: 'link ob-fold',
+      type: 'button',
+      'data-ob-act': `fold:${key}`,
+      'aria-expanded': String(!panel.hidden),
+      text,
+      onclick: () => {
+        panel.hidden = !panel.hidden;
+        if (panel.hidden) st.open.delete(key);
+        else st.open.add(key);
+        btn.setAttribute('aria-expanded', String(!panel.hidden));
+      },
+    });
+    return btn;
+  }
+
+  function setupBody(b, v) {
+    const { tool, named, big } = b;
+    const name = toolName(tool);
+    // why：不能点的原因（悬停能看到）；busy：正在做，按钮上转圈
+    const button = (act, text, run, { main = false, link = false, busy = '', why = '' } = {}) => {
+      const label = busy || text;
+      return h(
+        'button',
+        {
+          class: link ? 'link' : `btn${main && !named ? ' primary' : ''}${main && big ? '' : ' small'}`,
+          type: 'button',
+          'data-ob-act': act,
+          'aria-label': label.includes(name) ? null : `${label}（${name}）`,
+          title: why || null,
+          disabled: !!(busy || why),
+          onclick: run,
+        },
+        busy && !link ? h('span', { class: 'spin light', 'aria-hidden': 'true' }) : null,
+        label,
+      );
+    };
+    const install = (text) => button('install', text, () => runSetup('install', tool), { main: true, busy: v.sending === 'install' ? '正在开始…' : '', why: v.blocked });
+    const login = (text, main = false) => button('login', text, () => runSetup('login', tool), { main, busy: v.sending === 'login' ? '正在打开…' : '' });
+    const check = (link = false) => button('check', '重新检查', () => recheck(tool), { link, busy: v.checking ? '检查中…' : '' });
+    const okMark = () => h('span', { class: 'ob-setup-ok', 'aria-hidden': 'true' }, checkSvg());
+    const wait = (text) => h('p', { class: 'ob-setup-wait' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text }));
+    const note = (text, more = null) => h('p', { class: 'ob-step-note ob-setup-note' }, h('span', { text }), more);
+
+    const lack = { install: 'missing', login: 'signed-out' }[ERR_AT[v.phase]];
+    const head = !named
+      ? null
+      : tool === 'git'
+        ? h('div', { class: 'ob-setup-name' }, v.phase === 'ready' ? okMark() : null, h('b', { text: v.phase === 'ready' ? 'Git 装好了' : '还差 Git' }))
+        : h(
+            'div',
+            { class: 'ob-setup-name' },
+            v.phase === 'ready' ? okMark() : null,
+            h('b', { text: name }),
+            v.phase === 'ready' ? h('span', { class: 'ob-step-status', text: ENGINE_WORD.ready }) : null,
+            lack ? h('span', { class: `ob-eng-tag is-${lack}`, text: ENGINE_WORD[lack] }) : null,
+          );
+    const row = (...acts) => (head || acts.length ? h('div', { class: 'ob-setup-row' }, head, ...acts) : null);
+    // 有名字的那种一家一行，说明写在名字下面；引导第一步里没有名字，先说明再按钮
+    const stack = (text, ...acts) => (named ? [row(...acts), text] : [text, row(...acts)]);
+
+    b.line = null;
+    const kids = {
+      missing: () => [row(install(`安装 ${name}`)), note(v.blocked || v.note, check(true))],
+      running: () => [
+        h(
+          'div',
+          { class: 'ob-run' },
+          h(
+            'div',
+            { class: 'ob-setup-row' },
+            h('span', { class: 'spin', 'aria-hidden': 'true' }),
+            // 秒数由 monitor.js 每秒改一次（data-clock），不重画
+            h('span', { class: 'ob-run-text' }, `正在装 ${name}`, v.since ? [' · 已经 ', h('span', { class: 'ob-run-time', 'data-clock': v.since, text: dur(v.since) })] : null),
+            button('stop', '停止', () => runSetup('stop', tool), { busy: v.sending === 'stop' ? '正在停…' : '' }),
+          ),
+          (b.line = h('p', { class: 'ob-run-line', hidden: true })),
+        ),
+        v.note ? note(v.note) : null,
+      ],
+      window: () => stack(wait(GIT_WINDOW), install('重新打开'), check()),
+      verify: () => stack(wait('装好了，正在确认能不能用…')),
+      checking: () => stack(wait(`正在检查 ${name}…`)),
+      failed: () => stack(h('p', { class: 'ob-manual-why', text: v.why }), install('再试一次')),
+      'signed-out': () => [row(login('登录', true)), note('会打开终端和浏览器，照着登录就行', check(true))],
+      waiting: () => stack(wait('登录好了这里会自己打勾'), login('重新打开'), check()),
+      ready: () => [named ? row() : h('p', { class: 'ob-setup-wait' }, okMark(), h('span', { text: v.say }))],
+      unknown: () => stack(h('p', { class: 'ob-fix-text', text: `没查清 ${name} 能不能用` }), check()),
+    }[v.phase]();
+    if (v.blocked && v.phase !== 'missing') kids.push(note(v.blocked));
+    if (v.err) kids.push(h('p', { class: 'form-error ob-setup-err', role: 'alert', text: v.err }));
+    if (v.manual) {
+      const m = v.manual;
+      const panel = h(
+        'div',
+        { class: 'ob-fold-body' },
+        m.text ? h('p', { class: 'ob-fix-text', text: m.text }) : null,
+        m.command ? commandRow(m.command) : null,
+        m.url ? h('a', { class: 'ob-pop-link', href: m.url, target: '_blank', rel: 'noopener noreferrer', text: '查看安装说明' }) : null,
+        note(m.login ? '登录好以后点' : '装好以后点', check(true)),
+      );
+      kids.push(foldButton(`manual:${tool}`, m.login ? '自己动手登录' : '自己动手装', panel), panel);
+    }
+    return kids;
+  }
+
+  function paintBlock(b) {
+    b.el.hidden = b.tool === 'git' && !gitShown();
+    const v = viewOf(b.tool);
+    const sig = JSON.stringify(v);
+    if (sig !== b.sig) {
+      b.sig = sig;
+      // 焦点在这一块里：换了内容以后放回同一个按钮；按钮没了或者暂时不能点，先停在这一块上，不丢到页面顶上
+      const a = document.activeElement;
+      const had = !!a && b.body.contains(a);
+      const act = had ? a.dataset?.obAct || b.lastAct : '';
+      fill(b.body, setupBody(b, v));
+      const back = act && [...b.body.querySelectorAll('button')].find((x) => x.dataset.obAct === act && !x.disabled);
+      if (had) (back || b.body).focus({ preventScroll: true });
+      b.lastAct = back ? '' : act;
+    }
+    if (b.line) {
+      const line = String(setupData()?.install?.line || '');
+      if (b.line.textContent !== line) {
+        b.line.textContent = line;
+        b.line.title = line;
+      }
+      b.line.hidden = !line;
+    }
+    // 能用了那一句由 announce 读（这一块马上要收走）；设置窗口开着时读不到外面，在这里读
+    const say = v.phase === 'ready' && b.place !== 'sys' ? '' : v.say;
+    if (b.say.textContent !== say) b.say.textContent = say;
+  }
+
+  // place：画在哪（card-页面 引导第一步 / later-页面 以后再装 / pop 小窗 / sys 系统检查）
+  function setupBlock(place, tool) {
+    const key = `${place}:${tool}`;
+    let b = st.blocks.get(key);
+    if (!b) {
+      const card = place.startsWith('card-');
+      const say = h('span', { class: 'ob-sr-only', 'aria-live': 'polite' });
+      const body = h('div', { class: 'ob-setup-body', tabindex: '-1' });
+      b = { place, tool, say, body, sig: '', line: null, lastAct: '', named: tool === 'git' || !(card || place === 'pop'), big: card && tool !== 'git' };
+      b.el = h('div', { class: 'ob-setup', 'data-ob-setup': tool }, say, body);
+      st.blocks.set(key, b);
+    }
+    paintBlock(b);
+    return b.el;
+  }
+
+  // 「以后再装：Codex、Antigravity」：默认收起，已经能用的不列，都能用就整行不出现
+  function laterBlock(place) {
+    let l = st.laters.get(place);
+    if (!l) {
+      const list = h('div', { class: 'ob-later-list' });
+      const toggle = foldButton('later', '', list);
+      l = { place, list, toggle, tools: '', el: h('div', { class: 'ob-later' }, toggle, list) };
+      st.laters.set(place, l);
+    }
+    paintLater(l);
+    return l.el;
+  }
+
+  function paintLater(l) {
+    const tools = engineOrder.filter((e) => e !== pmEngine() && (st.fresh.has(e) || ['missing', 'signed-out', 'unknown'].includes(stateOf(e))));
+    l.el.hidden = !tools.length;
+    // 总览和空项目页各有一份，在哪边展开的都算
+    l.list.hidden = !st.open.has('later');
+    l.toggle.setAttribute('aria-expanded', String(!l.list.hidden));
+    if (tools.join() === l.tools) return;
+    l.tools = tools.join();
+    l.toggle.textContent = `以后再装：${tools.map(toolName).join('、')}`;
+    const had = l.list.contains(document.activeElement);
+    keepPlace(() => fill(l.list, tools.map((e) => setupBlock(l.place, e))));
+    if (had && !l.list.contains(document.activeElement)) l.toggle.focus({ preventScroll: true });
+  }
+
+  function syncBlocks() {
+    if (!oneClick()) return;
+    for (const l of st.laters.values()) if (l.el.isConnected) paintLater(l);
+    for (const b of st.blocks.values()) if (b.el.isConnected) paintBlock(b);
+  }
+
+  // 外面整块重画时用它包住：按钮块是同一个节点搬过去的，把焦点和选中的文字放回原处
+  function keepPlace(draw) {
+    const mine = (node) => !!node && [...st.blocks.values(), ...st.laters.values()].some((x) => x.el.contains(node));
+    const focus = mine(document.activeElement) ? document.activeElement : null;
+    const sel = document.getSelection?.();
+    const range = sel?.rangeCount && !sel.isCollapsed && mine(sel.anchorNode) && mine(sel.focusNode) ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+    draw();
+    if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll: true });
+    if (range?.[0].isConnected && range[2].isConnected) sel.setBaseAndExtent(...range);
+  }
+
+  // 设置「系统检查」里「三家能不能用」那一项：每家一行，带同一套按钮。后台还不会装时是 null，照旧写文字
+  function setupCheck() {
+    if (!oneClick()) return null;
+    const rows = [...engineOrder, 'git'].map((tool) => setupBlock('sys', tool));
+    if (!st.sysEl) st.sysEl = h('div', { class: 'ob-tools' }, rows);
+    const gitLack = gitShown() && stateOf('git') !== 'ready';
+    const detail = [...engineOrder.map((e) => `${toolName(e)} ${ENGINE_WORD[stateOf(e)] || '还没查清'}`), gitLack ? '还差 Git' : ''].filter(Boolean).join('。');
+    return { id: 'setup', ok: !gitLack && !['missing', 'signed-out'].includes(stateOf(pmEngine())), title: '三家能不能用', detail, body: st.sysEl };
   }
 
   // ---------- 样板：第二步的例子和新建弹窗里点了就填好，建好后任务图里已经有几件事 ----------
@@ -862,6 +1218,12 @@
     return st.reviewMode;
   }
 
+  // 第一步：项目经理那家的按钮块，缺 Git 时多一行，另外两家收在「以后再装」里
+  function renderSetupStepBody() {
+    return h('div', { class: 'ob-step-body' }, setupBlock(`card-${page}`, pmEngine()), setupBlock(`card-${page}`, 'git'), laterBlock(`later-${page}`));
+  }
+
+  // 后台还不会替用户装：显示命令，自己复制到终端里跑
   function renderClaudeStepBody(setup) {
     const eng = pmEngine();
     const engName = pmEngineName();
@@ -965,11 +1327,11 @@
       );
     }
 
-    const steps = setup.steps || {};
+    const steps = stepsOf(setup);
     const doneMap = {
-      claude: !!steps.claude,
-      project: !!steps.project || st.reviewMode,
-      talk: !!steps.talk || st.reviewMode,
+      claude: steps.claude,
+      project: steps.project || st.reviewMode,
+      talk: steps.talk || st.reviewMode,
     };
     const activeKey = !doneMap.claude
       ? 'claude'
@@ -982,7 +1344,7 @@
             : null;
 
     const defs = [
-      { key: 'claude', num: 1, title: `连上 ${pmEngineName()}`, status: doneMap.claude ? '已连上' : '', body: () => renderClaudeStepBody(setup) },
+      { key: 'claude', num: 1, title: `连上 ${pmEngineName()}`, status: doneMap.claude ? '已连上' : '', body: () => (oneClick() ? renderSetupStepBody() : renderClaudeStepBody(setup)) },
       { key: 'project', num: 2, title: '建第一个项目', status: '', body: () => renderProjectStepBody() },
       { key: 'talk', num: 3, title: '跟项目经理说第一句话', status: '', body: () => renderTalkStepBody() },
     ];
@@ -1009,7 +1371,8 @@
             h('span', { class: 'ob-step-title', text: d.title }),
             d.status ? h('span', { class: 'ob-step-status', text: d.status }) : null,
           ),
-          isActive ? d.body() : null,
+          // 连上了、还差 Git：第一步照样打勾往下走，Git 那一行留着，不然就没地方装了
+          isActive ? d.body() : isDone && d.key === 'claude' && gitShown() ? h('div', { class: 'ob-step-body' }, setupBlock(`card-${page}`, 'git')) : null,
         );
       }),
     );
@@ -1055,12 +1418,12 @@
     return JSON.stringify([
       setup.done,
       setup.dismissed,
-      setup.steps || {},
+      stepsOf(setup),
       eng,
-      setup.engines?.[eng] || null,
+      // 按钮块自己会跟着状态改（syncBlocks），装的过程中不用整块重画；只有 Git 那一行在不在要看
+      oneClick() ? gitShown() : [setup.engines?.[eng] || null, st.checking],
       st.justDone,
       st.reviewMode,
-      st.checking,
       st.demoOpen,
       p?.name || '',
       p?.desc || '',
@@ -1189,12 +1552,17 @@
     const setup = setupData();
     const info = setup?.engines?.[eng];
     if (!info) return null;
-    if (info.state === 'missing') return { state: 'missing', label: '没装', fix: info.fix || null };
-    if (info.state === 'signed-out') return { state: 'signed-out', label: '没登录', fix: info.fix || null };
+    const state = oneClick() ? stateOf(eng) : info.state;
+    if (state === 'missing') return { state: 'missing', label: '没装', fix: info.fix || null };
+    if (state === 'signed-out') return { state: 'signed-out', label: '没登录', fix: info.fix || null };
     return null;
   }
 
   function renderEngineFixContent(eng, { onUpdated, onReady, onClose } = {}) {
+    // 同一套按钮块，自己跟着状态改；接上以后「怎么接上」没了，小窗跟着收起
+    if (oneClick()) {
+      return h('div', { class: 'ob-pop-body' }, setupBlock('pop', eng), h('div', { class: 'ts-acts' }, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => onClose?.() })));
+    }
     const setup = setupData();
     const info = setup?.engines?.[eng] || {};
     const fix = info.fix || null;
@@ -1293,6 +1661,8 @@
     nowSig,
     engineStatus,
     renderEngineFixContent,
+    setupCheck,
+    keepPlace,
     settingsSection,
     onProjectCreated,
     samples: () => st.samples || [],

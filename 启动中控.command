@@ -3,12 +3,19 @@
 cd "$(dirname "$0")/app" || exit 1
 [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
-if ! command -v node >/dev/null 2>&1; then
+# 先用中控自带的 Node，没有再找电脑上的
+RUNTIME="$(cd .. && pwd)/runtime"
+if [ -x "$RUNTIME/node" ]; then
+  NODE="$RUNTIME/node"
+  export PATH="$PATH:$RUNTIME"
+elif command -v node >/dev/null 2>&1; then
+  NODE=node
+else
   echo "没找到 Node.js，先运行 _zhongkong 里的「安装.command」。"
   read -r _
   exit 1
 fi
-PORT="$(node --input-type=module -e 'const C = await import(process.argv[1]); console.log(C.loadConfig().port || 7788)' "$(pwd)/../lib/core.mjs" 2>/dev/null)"
+PORT="$("$NODE" --input-type=module -e 'const C = await import(process.argv[1]); console.log(C.loadConfig().port || 7788)' "$(pwd)/../lib/core.mjs" 2>/dev/null)"
 PORT="${PORT:-7788}"
 URL="http://127.0.0.1:$PORT"
 VERSION="$(sed -n "s/^export const ZK_VERSION = '\([^']*\)'.*/\1/p" server.mjs)"
@@ -37,4 +44,4 @@ fi
 
 echo "正在启动中控（新版 $VERSION）……浏览器马上会打开。"
 (sleep 1.5 && open "$URL") &
-exec node server.mjs
+exec "$NODE" server.mjs

@@ -8,6 +8,7 @@ const fs = require('fs');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 const P = require('./platform.js');
+const B = require('./bundle.js');
 
 if (P.IS_WIN) {
   app.setAppUserModelId('local.zhongkong.app');
@@ -25,9 +26,7 @@ function readJSON(file) {
   return P.readJsonFile(file) || {};
 }
 
-// _zhongkong 文件夹在哪：
-// - Mac：打包时写进 zk-home.json；直接 npx electron . 运行时就是上一层（与原逻辑一致）
-// - Windows：按 ZK_HOME -> userData/home.json -> 常用目录 -> zk-home.json 查找；都找不到时启动后弹窗让用户选
+// _zhongkong 文件夹在哪：查找顺序见 platform.js 的 resolveZkHome，都找不到时启动后弹窗问用户（ensureZkHome）
 let ZK = null;
 let PORT = 7788;
 let APP_URL = `http://127.0.0.1:${PORT}/`;
@@ -58,20 +57,132 @@ function applyZkHome(dir) {
 
 const initialHome = P.resolveZkHome({
   appDir: __dirname,
-  userDataDir: P.IS_WIN ? safeUserDataDir() : '',
+  userDataDir: safeUserDataDir(),
   isPackaged: app.isPackaged,
 });
 if (initialHome) applyZkHome(initialHome);
 
-// Windows 上找不到 _zhongkong 时弹窗引导选择文件夹，选对了记进 userData/home.json，选错了说明缺什么并允许重选
+// 软件里带的中控代码和 Node（见 bundle.js）。用户自己打包的软件里没有，那时是空字符串，下面的放置和升级都跳过
+const packedBundle = app.isPackaged ? path.join(process.resourcesPath, 'bundle') : '';
+const BUNDLE = B.readManifest(packedBundle) ? packedBundle : '';
+
+// 找不到 _zhongkong：软件里带了代码就问放哪，没带就让用户选。返回 false 表示用户不想继续
 async function ensureZkHome() {
   if (ZK) return true;
+  if (!BUNDLE) return pickZkHome();
+  const auto = process.env.ZK_FIRST_RUN === 'place'; // GitHub 上的自动验证用：不弹窗，直接放
+  if (!auto) {
+    const ask = await dialog.showMessageBox({
+      type: 'question',
+      title: '第一次打开',
+      message: '第一次打开：把中控放到「个人文件夹/General」里？',
+      detail: '你的项目以后也放在这个文件夹。',
+      buttons: ['放这里', '我已经有中控了…'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (ask.response !== 0) return pickZkHome();
+  }
+  const home = P.defaultZkHome();
+  try {
+    B.placeCode({ bundleDir: BUNDLE, home });
+  } catch (e) {
+    console.error('没能放好中控：' + e.message);
+    if (auto) return false;
+    await dialog.showMessageBox({
+      type: 'error',
+      message: '没能把中控放好',
+      detail: `${e.message}\n\n位置：${home}\n如果那里就是你原来的中控，下一步选它就行。`,
+      buttons: ['好'],
+    });
+    return pickZkHome();
+  }
+  applyZkHome(home); // 自带的 Node 由接下来的 updateZkHome 放
+  return true;
+}
+
+// 放好自带的 Node。没放成时照样往下走：电脑上装过 Node 的还能用，没装过的后面会提示
+async function fillNode() {
+  try {
+    await B.ensureNode({ bundleDir: BUNDLE, home: ZK });
+  } catch (e) {
+    console.error('没能放好自带的 Node：' + e.message);
+    if (process.env.ZK_FIRST_RUN === 'place') return;
+    await dialog.showMessageBox({
+      type: 'warning',
+      message: '中控自带的 Node 没放好',
+      detail: `${e.message}\n\n先用电脑上装的 Node 打开。下次打开软件会再试一次。`,
+      buttons: ['好'],
+    });
+  }
+}
+
+// 打开之前：上次更新到一半的先还原，再看软件里带的代码是不是更新，是就换上。
+// 换不成就用还原好的旧版继续打开
+async function updateZkHome() {
+  const back = B.recoverUpdate(ZK);
+  if (back.reason) {
+    await dialog.showMessageBox({
+      type: 'warning',
+      message: '上次更新没做完，旧版也没能还原',
+      detail: `${back.reason}\n\n备份在：${path.join(ZK, 'state', 'code-backup')}\n下次打开软件会再试一次。`,
+      buttons: ['好'],
+    });
+    return;
+  }
+  if (!BUNDLE) return;
+  B.cleanOldNode(ZK);
+  const state = B.updateState({ bundleDir: BUNDLE, home: ZK });
+  if (state === 'git') return hintGitPull();
+  if (state !== 'newer') {
+    if (state !== 'busy' && B.nodeMissing(ZK)) await fillNode();
+    return;
+  }
+  if (await isZhongkongHealthz()) await stopOldServer();
+  let result;
+  try {
+    await B.ensureNode({ bundleDir: BUNDLE, home: ZK });
+    result = B.updateCode({ bundleDir: BUNDLE, home: ZK });
+  } catch (e) {
+    result = { ok: false, reason: e.message, restored: true };
+  }
+  if (result.ok) return;
+  console.error('没能换成新版：' + result.reason);
+  await dialog.showMessageBox({
+    type: 'warning',
+    message: '没能换成新版',
+    detail: result.restored
+      ? `${result.reason}\n\n已经退回原来的版本，照常能用，任务和设置都没动。下次打开软件会再试一次。`
+      : `${result.reason}\n\n任务和设置都没动。备份在：${path.join(ZK, 'state', 'code-backup')}\n关掉软件再打开，会接着还原。`,
+    buttons: ['好'],
+  });
+}
+
+// 用 git 装的不碰，软件里带的更新时提醒一句，每个版本只提醒一次
+async function hintGitPull() {
+  const { version } = B.readManifest(BUNDLE);
+  const prefs = P.readJsonFile(appPrefsPath()) || {};
+  if (prefs.gitHintVersion === version || B.compareVersions(version, B.homeVersion(ZK)) <= 0) return;
+  try {
+    P.writeJsonFile(appPrefsPath(), { ...prefs, gitHintVersion: version });
+  } catch {}
+  await dialog.showMessageBox({
+    type: 'info',
+    message: `有新版中控（${version}）`,
+    detail: `这份是用 git 装的，更新请运行 git pull。\n位置：${ZK}`,
+    buttons: ['知道了'],
+  });
+}
+
+// 让用户选已有的 _zhongkong 文件夹，选对了记进 userData/home.json，选错了说明缺什么并允许重选
+async function pickZkHome() {
   while (!ZK) {
     const pick = await dialog.showMessageBox({
       type: 'info',
       title: '找不到 _zhongkong 文件夹',
       message: '还没找到中控的 _zhongkong 文件夹',
-      detail: '请选择中控所在的 _zhongkong 文件夹（里面应包含 app\\server.mjs）。选好后会记住位置，下次不用再选。',
+      detail: `请选择中控所在的 _zhongkong 文件夹（里面应包含 ${path.join('app', 'server.mjs')}）。选好后会记住位置，下次不用再选。`,
       buttons: ['选择文件夹…', '退出'],
       defaultId: 0,
       cancelId: 1,
@@ -228,7 +339,7 @@ async function ensureServer() {
   const out = fs.openSync(logFile, 'a');
   if (P.IS_WIN) {
     const regPaths = P.readWindowsRegPaths();
-    const nodeExe = P.findWindowsNode({ readRegPaths: () => regPaths });
+    const nodeExe = P.findWindowsNode({ zkHome: ZK, readRegPaths: () => regPaths });
     if (!nodeExe) {
       try {
         fs.closeSync(out);
@@ -254,7 +365,8 @@ async function ensureServer() {
   }
   server.on('exit', () => (server = null));
   serverLog = logFile;
-  for (let i = 0; i < 40; i++) {
+  // 刚解出来的 Node 第一次运行，系统要先检查一遍，慢的电脑上要等十几秒
+  for (let i = 0; i < 100; i++) {
     await new Promise((r) => setTimeout(r, 300));
     if ((await healthy()) === true) return true;
     if (!server) break;
@@ -817,15 +929,13 @@ else {
   // 认领 zhongkong:// 网址（打包好的软件才登记，直接 npx electron . 运行时不登记）
   if (app.isPackaged) app.setAsDefaultProtocolClient('zhongkong');
   app.whenReady().then(async () => {
-    if (P.IS_WIN) {
-      const hasHome = await ensureZkHome();
-      if (!hasHome) {
-        isQuitting = true;
-        app.quit();
-        return;
-      }
+    if (!(await ensureZkHome())) {
+      isQuitting = true;
+      app.quit();
+      return;
     }
     buildMenu();
+    await updateZkHome();
     const ok = await ensureServer();
     if (ok === 'no-node') {
       await dialog.showMessageBox({

@@ -1,0 +1,28 @@
+# 在干净的 Mac 和 Windows 上，用「安装」按钮背后的代码真装三家工具，再看登录窗口有没有打开。不登录，不用密钥
+name: 安装按钮真装一遍
+on:
+  push:
+    branches: [win]
+    paths:
+      - 'lib/setup*.mjs'
+      - 'lib/platform.mjs'
+      - 'test/ci/**'
+      - '.github/workflows/setup-install.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 真装三家，再打开登录窗口
+        run: node test/ci/setup-install-real.mjs

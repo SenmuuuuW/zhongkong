@@ -5,12 +5,15 @@ cd "$(dirname "$0")" || exit 1
 ZK="$(pwd)"
 [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
+# 先用中控自带的 Node，没有再找电脑上的
+NODE=node
+[ -x "$ZK/runtime/node" ] && NODE="$ZK/runtime/node"
 mkdir -p state
 R="$ZK/state/selfcheck-report.txt"
 OUT="$ZK/state/.selfcheck.out"
 : > "$R"
 
-IFS=$'\t' read -r CLAUDE CM CODEX CW CR AGY GM < <(node --input-type=module -e '
+IFS=$'\t' read -r CLAUDE CM CODEX CW CR AGY GM < <("$NODE" --input-type=module -e '
 const C = await import(process.argv[1]);
 const c = C.loadConfig();
 console.log([c.claude.command, c.claude.model, c.codex.command, c.codex.write.model, c.codex.review.model, c.gemini.command, c.gemini.model].join("\t"));

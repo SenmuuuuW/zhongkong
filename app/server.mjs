@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile, insidePath, openPath, parsePickFolderResult, platformName, powershellArgs, powershellCommand, realPath, samePath, spawnSync, userHome } from '../lib/platform.mjs';
+import { ensureToolPaths, execFile, insidePath, openPath, parsePickFolderResult, platformName, powershellArgs, powershellCommand, realPath, samePath, spawnSync, userHome } from '../lib/platform.mjs';
 import { fileURLToPath } from 'node:url';
 import * as C from '../lib/core.mjs';
 import { jobTitle, projectEventStates, projectFeed, projectSessionList, projectSessionStates } from '../lib/feed.mjs';
@@ -26,6 +26,7 @@ import { answerInbox, checkAutoConfirm, chooseInbox } from '../lib/secretary.mjs
 import { applyPlan, assignRole, deletePlan, engineOff, engineOn, enginesOff, listPlans, savePlan } from '../lib/team-switch.mjs';
 import { ensureHealthSince, resolveFixedHealthInbox, runHealthCheck, setupHealth, syncHealthInbox, syncProjectSettingsInbox } from '../lib/health.mjs';
 import { checkSetup, dismissSetup, getSetup, openClaude, setupCheckDue, updateTips } from '../lib/setup.mjs';
+import { startInstall, startLogin, stopInstall } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +68,7 @@ function roleAvatars(roles, lib) {
 let cfg = C.loadConfig();
 const PORT = Number(process.env.ZK_PORT || cfg.port || 7788);
 // 版本号：启动脚本和 Mac 软件靠它认出还在跑的旧后台，换成新的
-export const ZK_VERSION = '63';
+export const ZK_VERSION = '64';
 export const STARTED_AT = Date.now();
 const HOST = '127.0.0.1';
 const TOKEN = crypto.randomBytes(16).toString('hex');
@@ -442,10 +443,27 @@ async function handleApi(req, res, url) {
   }
   if (parts[1] === 'setup') {
     if (method === 'GET' && parts.length === 2) return send(res, 200, getSetup());
-    if (method === 'POST' && parts.length === 3) {
-      if (parts[2] === 'check') return send(res, 200, await checkSetup());
-      if (parts[2] === 'dismiss') return send(res, 200, dismissSetup(body?.dismissed));
-      if (parts[2] === 'tips') return send(res, 200, updateTips(body));
+    if (method === 'POST') {
+      if (parts.length === 3 && parts[2] === 'check') return send(res, 200, await checkSetup());
+      if (parts.length === 3 && parts[2] === 'dismiss') return send(res, 200, dismissSetup(body?.dismissed));
+      if (parts.length === 3 && parts[2] === 'tips') return send(res, 200, updateTips(body));
+      if (parts.length === 3 && (parts[2] === 'install' || parts[2] === 'login')) {
+        if ('ZK_JOB' in process.env) return send(res, 403, { error: '外派任务里不能安装或登录工具' });
+        try {
+          const next = parts[2] === 'install' ? startInstall(body?.tool) : await startLogin(body?.tool);
+          return send(res, 200, next);
+        } catch (e) {
+          return send(res, e.status || (e.code ? 500 : 400), { error: e.message });
+        }
+      }
+      if (parts.length === 4 && parts[2] === 'install' && parts[3] === 'stop') {
+        if ('ZK_JOB' in process.env) return send(res, 403, { error: '外派任务里不能停止安装' });
+        try {
+          return send(res, 200, await stopInstall());
+        } catch (e) {
+          return send(res, e.status || (e.code ? 500 : 400), { error: e.message });
+        }
+      }
     }
   }
 
@@ -1006,6 +1024,7 @@ server.on('error', (e) => {
 });
 if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(process.argv[1]), realPath(fileURLToPath(import.meta.url)))) {
   C.ensureDirs();
+  ensureToolPaths();
   const invalidSettings = C.writeAllProjectSettings();
   // 全局钩子：新文件夹第一个对话就能接上中控。设置项 globalHooks.enabled 是 false 时去掉；顺手清掉 7 天没动静的 autolinked 记录。
   // 只在真的占到正式端口（server.listen 成功）的中控上做：端口被另一份中控占着时，这个进程马上就会退出，不能先把全局钩子改指到自己；

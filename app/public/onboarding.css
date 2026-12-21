@@ -320,6 +320,172 @@
   gap: 8px;
 }
 
+/* 点一下就装、点一下就登录：引导第一步、「怎么接上」小窗、系统检查共用。
+   选择器带上 .ob-setup：放进系统检查的清单里时，那边给段落定的间距和换行不能盖过来 */
+.ob-setup,
+.ob-setup-body {
+  min-width: 0;
+}
+.ob-setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-setup-body:focus-visible {
+  outline-offset: 4px;
+}
+.ob-setup .ob-setup-body p {
+  margin: 0;
+}
+.ob-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ob-setup-row > .btn {
+  flex: none;
+}
+.ob-setup-name {
+  flex: 1 1 130px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.ob-setup-name b {
+  font-weight: 600;
+}
+.ob-setup-ok {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--st-done);
+}
+.ob-setup-ok .ob-check-svg {
+  width: 10px;
+  height: 10px;
+}
+.ob-setup .ob-setup-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.ob-setup .ob-setup-note {
+  color: var(--ink3);
+}
+.ob-setup-note .link {
+  margin-left: 8px;
+  font-size: 12px;
+}
+.ob-setup .ob-manual-why {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--st-review) 82%, var(--ink));
+}
+.ob-setup .ob-setup-err {
+  color: var(--st-blocked);
+  overflow-wrap: anywhere;
+}
+
+/* 正在装：转圈、秒数、停止排一行，下面是最后一行输出（只占一行，太长省略，悬停看全） */
+.ob-run {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ob-run-text {
+  flex: 1 1 150px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.ob-run-time {
+  font-variant-numeric: tabular-nums;
+}
+.ob-run .btn:not(:hover) {
+  background: var(--card);
+}
+.ob-setup .ob-run-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink3);
+}
+
+/* 能展开的一行：「以后再装」「自己动手装」 */
+.ob-fold {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  text-align: left;
+}
+.ob-fold::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 150ms ease;
+}
+.ob-fold[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+.ob-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 4px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line2);
+}
+.ob-later-list {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ob-later-list .btn:not(:hover),
+.ob-later-list .ob-run,
+.ob-later-list .ob-cmd-row {
+  background: var(--card);
+}
+.ob-tools {
+  margin-top: 8px;
+}
+/* 一家一行，中间隔一条细线 */
+.ob-later-list .ob-setup + .ob-setup,
+.ob-tools .ob-setup + .ob-setup,
+.ob-step-body > .ob-setup + .ob-setup {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.ob-step-body > .ob-setup + .ob-setup {
+  margin-top: 0;
+}
+
 /* 3 个项目例子 */
 .ob-examples {
   display: flex;
