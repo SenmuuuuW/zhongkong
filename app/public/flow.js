@@ -101,7 +101,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const group = localStorage.getItem('zk.flowGroup') === 'person' ? 'person' : 'progress';
   // doneOpen：已完成的展开到图上没有（记在这台电脑上）；dayOpen：用户点开、整天铺开的那几天（日期），收回就从里面去掉，换项目时清掉
   const doneOpen = localStorage.getItem('zk.flowDone') === 'open';
-  const f = { group, doneOpen, dayOpen: new Set(), tx: 12, ty: 12, k: 1, sel: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
+  const f = { group, doneOpen, dayOpen: new Set(), tx: 12, ty: 12, k: 1, sel: null, selFrom: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
   const motions = new Set();
   let lastMove = 0;
   // 自动刷新重画后，正把键盘焦点放回原来的按钮上：这一下不许挪视图，不然正在别处看的每刷新一次就被拉回这个按钮
@@ -530,7 +530,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     // 最近做完的 3 件各是一个按钮，点了直接看那件任务
     const rows = done.slice(0, 3).map((t) => h('button', {
       class: 'done-preview', type: 'button', 'data-keep': `row:${t.id}`, title: `${t.title} · ${whoLabel(t.who)}`,
-      'aria-label': `${t.title}，${whoLabel(t.who)}，看详情`, onclick: (e) => select(t.id, '', e.detail === 0),
+      'aria-label': `${t.title}，${whoLabel(t.who)}，看详情`, onclick: (e) => select(t.id, '', e.detail === 0, `row:${t.id}`),
     },
     h('span', { class: 'done-title', text: t.title }), whoAvatar(t.who), h('small', { text: doneAge(doneTime(t)) })));
     // 键盘走到窄卡上的按钮时，窄卡要在看得见的地方（自动刷新重画后把焦点放回来的那一下不算，见 quiet）
@@ -824,6 +824,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     if (!all.length) {
       panel.hidden = true;
       f.sel = null;
+      f.selFrom = null;
       f.edge = null;
     }
     // 已完成的展开到图上：一天一块，最近做完的那 12 张和用户点开的那几天画成卡片，其余的收在摞卡里。
@@ -1356,13 +1357,33 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   }
 
   // ---------- 编辑面板 ----------
-  // who：从卡片的分工清单点过来的，是点了谁的那一行。面板里「分工」展开、那个人的那一块标出来，滚到看得见的地方
-  function select(id, who = '', keyboard = false) {
+  // 关面板时如果焦点原本在面板里，把焦点放回刚才那张卡（从窄卡那三行打开的放回那一行，不挪画布）；不在图上了就放回画布
+  function restoreFocus(id, keep) {
+    const fromRow = keep && !doneCard.hidden && doneCard.querySelector(`[data-keep="${CSS.escape(keep)}"]`);
+    if (fromRow) {
+      quiet = true;
+      try {
+        fromRow.focus({ preventScroll: true });
+      } finally {
+        quiet = false;
+      }
+      return;
+    }
+    const card = id && nodesEl.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    (card || canvas).focus({ preventScroll: true });
+  }
+  // who：从卡片的分工清单点过来的，是点了谁的那一行。面板里「分工」展开、那个人的那一块标出来，滚到看得见的地方；
+  // keep：从左边窄卡那三行点过来的，记下它的 data-keep，关面板时放回那一行
+  function select(id, who = '', keyboard = false, keep = '') {
     const wasHistory = f.history;
+    const prevSel = f.sel;
+    const prevKeep = f.selFrom;
+    const inPanel = !id && !panel.hidden && panel.contains(document.activeElement);
     f.history = false;
     f.historySig = '';
     listBtn?.setAttribute('aria-expanded', 'false');
     f.sel = id;
+    f.selFrom = id ? keep || null : null;
     f.edge = null;
     if (id) {
       MON.sel = id;
@@ -1377,12 +1398,21 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     const hot = who ? panel.querySelector('.pp.on') : null;
     if (hot) panel.scrollTop = Math.max(0, Math.round(hot.getBoundingClientRect().top - panel.getBoundingClientRect().top) - 12);
     if (f.L) renderEdges();
+    if (!id && !wasHistory && inPanel) restoreFocus(prevSel, prevKeep);
     if (id) reveal(id);
   }
   // 任务有变化时面板能不能整块重画：改了还没保存的（字、负责人、状态、等待的任务）不冲掉；
   // 焦点停在折叠按钮或某个人的分工上不算在改，照常刷新，keepFold 会按 data-fold 把焦点放回去
   panel.addEventListener('input', () => (f.dirty = true));
   panel.addEventListener('change', () => (f.dirty = true));
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    const t = e.target;
+    const type = String(t?.getAttribute?.('type') ?? t?.type ?? '').toLowerCase();
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type)) || t.isContentEditable)) return;
+    e.preventDefault();
+    select(null);
+  });
   function canRedraw() {
     if (!f.sel) return true;
     const a = document.activeElement;
@@ -1501,6 +1531,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
             try {
               await api(tasksUrl(T.project, `/${enc(t.id)}/delete`), { method: 'POST' });
               f.sel = null;
+              f.selFrom = null;
               await reload();
             } catch (e) {
               toast(e.message, true);
@@ -1862,6 +1893,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     },
     reset() {
       f.sel = null;
+      f.selFrom = null;
       f.edge = null;
       f.fitted = false;
       f.sig = '';
@@ -1893,6 +1925,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     selected(id) {
       if (f.visible || f.sel === id) return;
       f.sel = id;
+      f.selFrom = null;
       f.history = false;
       f.sig = '';
     },

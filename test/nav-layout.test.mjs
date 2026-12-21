@@ -2904,14 +2904,92 @@ test('分工的键盘顺序：回车、空格都先到第一人，Tab 依次经�
   await run("T.tasks[0].title = '改了'; views.flow.update()");
   assert.notEqual(panel.querySelector('h3'), heading);
   assert.equal(doc.activeElement, block('reviewer'));
-  doc.focusVisible = false;
   press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
   assert.equal(doc.activeElement, block('reviewer'));
-  assert.ok(!block('reviewer').matches(':focus-visible'));
   node('t2').focus();
   node('t2').fire('keydown', { key: 'Enter' });
   await settle();
   assert.equal(doc.activeElement, node('t2'), '没有分工时仍然留在卡上');
+});
+
+test('任务面板按 Esc 或点关闭：焦点回到原卡、窄卡对应行（画布不动）或画布；输入法组字和输入框里按 Esc 不关；接替的人念出接替谁', async () => {
+  const entry = { parts: exampleParts(), people: examplePeople };
+  const h = partsHarness({ list: () => ({ tasks: { t1: entry } }) });
+  const { run, $, doc, panel, node, block, press, textOf } = h;
+  await run("T.tasks = [task(1,'doing')]; showView('flow'); views.flow.update()");
+  const closeBtn = () => panel.querySelector('button');
+
+  // 键盘打开有分工的任务 → 焦点在第一个人 → Esc 关面板并回到那张卡
+  node('t1').focus();
+  node('t1').fire('keydown', { key: 'Enter' });
+  assert.equal(panel.hidden, false);
+  assert.equal(doc.activeElement, block('backend'));
+  // 输入法组字中（isComposing / keyCode 229）和标题输入框里按 Esc 不关
+  panel.fire('keydown', { key: 'Escape', isComposing: true, target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, block('backend')]);
+  panel.fire('keydown', { key: 'Escape', keyCode: 229, target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, block('backend')]);
+  const titleInput = panel.querySelector('input');
+  titleInput.focus();
+  panel.fire('keydown', { key: 'Escape', target: titleInput });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, titleInput]);
+  block('backend').focus();
+  panel.fire('keydown', { key: 'Escape', target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+
+  // 点清单一行打开 → Esc 关面板并回到那张卡；点「关闭」按钮同样把焦点放回去
+  press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
+  assert.equal(doc.activeElement, block('reviewer'));
+  panel.fire('keydown', { key: 'Escape', target: block('reviewer') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+  press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
+  assert.equal(textOf(closeBtn()), '关闭');
+  closeBtn().focus();
+  closeBtn().fire('click');
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+
+  // 从左边窄卡那一行打开 → 移走画布 → Esc / 关闭后焦点回到那一行且画布不动；历史「清单」面板按 Esc 回到「清单」按钮
+  const cover = [partSeg('c1', 'temp', 'cover', { coveringFor: 'backend', coveringName: '后端大师' })];
+  const narrow = partsHarness({ list: () => ({ tasks: { t1: { parts: cover, people: [{ who: 'temp', name: '小时工', engine: 'claude', parts: ['cover'], ms: 60000, jobs: 1 }] } } }) });
+  await narrow.run("T.tasks = [{ ...task(1, 'done'), statusSince: new Date(2026, 11, 19, 12, 1).toISOString() }, task(2, 'doing')]; showView('flow'); views.flow.update()");
+  const row = narrow.$('flowWorld').querySelector('.flow-done .done-preview');
+  const world = narrow.$('flowWorld');
+  const canvas = narrow.$('flowCanvas');
+  const home = world.style.transform;
+  row.focus();
+  row.fire('click', { detail: 0 });
+  assert.equal(narrow.panel.hidden, false);
+  assert.equal(narrow.doc.activeElement, narrow.block('temp'));
+  assert.equal(narrow.block('temp').getAttribute('aria-label'), '小时工 接替后端大师的分工', '读屏念得出接替谁');
+  canvas.fire('wheel', { deltaX: 400, deltaY: 300 });
+  const moved = world.style.transform;
+  assert.notEqual(moved, home);
+  narrow.panel.fire('keydown', { key: 'Escape', target: narrow.block('temp') });
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement, world.style.transform], [true, row, moved]);
+  row.fire('click', { detail: 0 });
+  narrow.panel.querySelector('button').focus();
+  narrow.panel.querySelector('button').fire('click');
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement, world.style.transform], [true, row, moved]);
+  const listBtn = narrow.$('flowWorld').querySelector('.done-listbtn');
+  listBtn.focus();
+  listBtn.fire('click');
+  assert.equal(narrow.panel.hidden, false);
+  narrow.panel.fire('keydown', { key: 'Escape', target: narrow.panel.querySelector('button') });
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement], [true, listBtn]);
+
+  // 卡片不在图上了（收在摞卡里）→ 焦点在面板里按 Esc → 焦点放回画布本身
+  const piled = partsHarness({
+    options: { local: { 'zk.flowDone': 'open' } },
+    list: () => ({ tasks: { t1: { parts: doneParts(), people: donePeople } } }),
+  });
+  await piled.run(`const fin = (n) => ({ ...task(n, 'done'), statusSince: new Date(2026, 11, 19, 12, n).toISOString() });
+    T.tasks = Array.from({ length: 13 }, (_, i) => fin(i + 1)); showView('flow'); views.flow.update()`);
+  assert.equal(piled.$('flowNodes').querySelector('.node[data-id="t1"]'), null);
+  piled.run("views.flow.focus('t1')");
+  assert.equal(piled.panel.hidden, false);
+  piled.block('backend').focus();
+  piled.panel.fire('keydown', { key: 'Escape', target: piled.block('backend') });
+  assert.deepEqual([piled.panel.hidden, piled.doc.activeElement], [true, piled.$('flowCanvas')]);
 });
 
 test('任务卡上的分工清单：一人一行写谁干了哪一部分，正在做的单独一行、带转圈和用时；还没人动过的只有负责人；人多了收成「还有 N 人」', async () => {
@@ -3380,6 +3458,10 @@ test('分工的样式：共用的在 style.css，只用现有的颜色变量、�
   assert.match(block, /\.pl-row \{[^}]*height: 20px/, '清单一行固定高，卡片多高只看有几行');
   assert.match(block, /\.pl-faces \{[^}]*height: 18px/, '已完成卡上那一排固定一行高');
   assert.match(block, /\.pp:focus-visible \{[^}]*outline: 2px solid var\(--accent\)/);
+  for (const file of ['style.css', 'flow.css', 'monitor.css', 'pause.css']) {
+    const clean = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(clean, /\.pp(?:\.[\w-]+|\[[^\]]*\])*:focus(?![\w-])/, `${file} 里 .pp 不能有单独的 :focus 规则`);
+  }
   assert.match(block, /\.pl-row\.is-live::before \{[^}]*var\(--accent-soft\)/, '正在做的那一行有底色');
   assert.match(block, /\.pl-who \{[^}]*text-overflow: ellipsis/);
   assert.match(block, /\.pu-cmd, \.pu-seen \{[^}]*text-overflow: ellipsis/);
