@@ -1116,3 +1116,131 @@ dialog::backdrop { background: rgba(20, 22, 40, 0.22); backdrop-filter: blur(3px
   .skl-engs { justify-content: flex-start; }
   .skl-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
 }
+
+/* 一件任务的分工：谁干了哪一部分、用了什么（monitor.js 的 partsList、partFacesEl、partsBox）。任务卡上的清单、已完成卡上的一排头像、
+   任务面板里一人一块都是这一套。颜色、圆角都用开头的变量，深浅色跟着走；这一段不加一直动的效果，转圈用现成的 .spin。
+   状态的类名都带 is-（is-ok、is-live 这些），不和别处的 .warn、.live 撞 */
+/* 状态记号：勾（做完了）、叹号（要处理）、叉（没做成）、空心圈（排队中） */
+.pl-mk { position: relative; flex: none; display: inline-block; width: 13px; height: 13px; border-radius: 50%; vertical-align: -2px; }
+.pl-mk::before, .pl-mk::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; }
+.pl-mk.is-ok { background: var(--st-done); }
+.pl-mk.is-ok::after { width: 6px; height: 3.5px; margin: -2.5px 0 0 -3px; border: solid var(--card); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+.pl-mk.is-bad { background: var(--st-blocked); }
+.pl-mk.is-bad::before, .pl-mk.is-bad::after { width: 7px; height: 1.5px; margin: -0.75px 0 0 -3.5px; border-radius: 1px; background: var(--card); transform: rotate(45deg); }
+.pl-mk.is-bad::after { transform: rotate(-45deg); }
+.pl-mk.is-warn { background: var(--st-review); }
+.pl-mk.is-warn::before { width: 1.6px; height: 4.5px; margin: -3.5px 0 0 -0.8px; border-radius: 1px; background: var(--card); }
+.pl-mk.is-warn::after { width: 1.8px; height: 1.8px; margin: 1.9px 0 0 -0.9px; border-radius: 50%; background: var(--card); }
+.pl-mk.is-queued { box-shadow: inset 0 0 0 1.5px var(--ink3); }
+
+/* 任务卡上的清单：一人一行，行高固定（卡片多高只看有几行）。名字那一列各行对齐，后面写干了哪一部分，最右边是状态；
+   写不下的省略，完整的停上去看。底色画在 ::before 上，往两边多出 4px，不占排版 */
+.pl { display: grid; grid-template-columns: 15px fit-content(40%) minmax(0, 1fr); column-gap: 5px; font-size: 11.5px; line-height: 20px; color: var(--ink2); }
+.pl-row { position: relative; isolation: isolate; grid-column: 1 / -1; display: grid; grid-template-columns: 15px fit-content(40%) minmax(0, 1fr); column-gap: 5px; align-items: center; height: 20px; white-space: nowrap; }
+@supports (grid-template-columns: subgrid) {
+  .pl-row { grid-template-columns: subgrid; }
+}
+.pl-row::before { content: ""; position: absolute; inset: 0 -4px; z-index: -1; border-radius: 6px; }
+.pl-row:hover::before { background: var(--hover); }
+.pl-row .av { width: 15px; height: 15px; }
+.pl-row .av.user, .pl-avs .av.user { font-size: 9px; }
+.pl-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.pl-rest { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pl-what { flex: 1 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; color: var(--ink3); }
+.pl-st { flex: 0 4 auto; display: inline-flex; align-items: center; gap: 4px; min-width: 13px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.pl-st > span:not(.spin) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pl-row.is-ok .pl-st { color: var(--ink3); }
+.pl-row:is(.is-warn, .is-queued) .pl-st { color: var(--st-review); }
+.pl-row.is-bad .pl-st { color: var(--st-blocked); }
+/* 正在做的那一行最显眼：有底色、字加粗，用时一秒一跳 */
+.pl-row.is-live { color: var(--st-doing); font-weight: 600; }
+.pl-row.is-live::before { background: var(--accent-soft); }
+.pl-row.is-live :is(.pl-who, .pl-what) { color: inherit; }
+.pl-row.is-live .pl-st { flex-shrink: 0; }
+.pl-more { grid-column: 2 / -1; height: 20px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 已完成的卡上：参与的人的小头像叠着排成一排，后面一句最短的话 */
+.pl-faces { display: flex; align-items: center; gap: 6px; height: 18px; min-width: 0; font-size: 11px; color: var(--ink3); white-space: nowrap; }
+.pl-avs { flex: none; display: inline-flex; align-items: center; }
+.pl-avs .av { width: 16px; height: 16px; box-shadow: 0 0 0 1.5px var(--card); }
+.pl-avs .av + .av { margin-left: -5px; }
+.pl-plus { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.pl-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* 面板里的「分工」：标题一行（收着时写谁在做什么，或者一共几个人、多久），点开一人一块（标题用 monitor.css 的 .fold-h） */
+.parts { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.parts > .parts-h { list-style: none; cursor: pointer; user-select: none; }
+.parts > .parts-h::-webkit-details-marker { display: none; }
+.parts > .parts-h.is-none { cursor: default; }
+.parts > .parts-h.is-none:hover { background: none; }
+.parts-lbl { flex: none; font-weight: 600; color: var(--ink3); }
+.parts-sum { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parts-sum.is-live { font-weight: 550; color: var(--st-doing); }
+.parts-h.is-none .parts-sum { color: var(--ink3); }
+details.parts[open] > .parts-h .fold-chev { transform: rotate(90deg); }
+.parts-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 2px; }
+.parts-total, .parts-note { font-size: 11.5px; line-height: 1.5; color: var(--ink3); }
+/* 一人一块：头像、名字、哪家哪个模型，右边是他的合计（放不下就换到下一行）；从任务卡的清单点过来的那个人描一圈 */
+.pp { padding: 8px 10px; border-radius: var(--r-ctl); background: var(--sunk); }
+.pp.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.pp-h > .av { width: 24px; height: 24px; }
+.pp-id { flex: 1 1 96px; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.pp-id b { font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-id small { font-size: 11px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-sum { margin-left: auto; font-size: 11.5px; color: var(--ink3); white-space: nowrap; }
+/* 他干的每一段：记号、干了什么、什么时候和多久；下面是结果、结果的第一句、点开看那一项外派 */
+.pp-segs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.pp-seg { display: grid; grid-template-columns: 13px minmax(0, 1fr); column-gap: 7px; align-items: start; }
+.pp-seg > :first-child { margin-top: 3px; }
+.pp-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pp-l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.pp-what { font-weight: 600; color: var(--ink); }
+.pp-when { margin-left: auto; font-size: 11.5px; color: var(--ink3); white-space: nowrap; }
+.pp-seg.is-live :is(.pp-what, .pp-when) { color: var(--st-doing); }
+.pp-res { font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.pp-seg.is-bad .pp-res { color: var(--st-blocked); }
+.pp-seg.is-warn .pp-res { color: var(--st-review); }
+.pp-said { font-size: 11.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-main > .link { align-self: flex-start; font-size: 11.5px; }
+/* 「用了什么」：收着时一行摘要，点开看工具、技能、改的文件、跑的检查。左边一列小标题，右边是内容 */
+.pp-used { margin: 6px -6px -4px; }
+.pp-used > .fold-h { font-size: 11.5px; }
+.pp-brief { flex: 1; min-width: 0; text-align: right; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-used > .fold-body { display: flex; flex-direction: column; gap: 7px; padding: 4px 6px 6px; }
+.pu { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); column-gap: 8px; align-items: start; font-size: 11.5px; line-height: 20px; }
+.pu-k, .pu-none { color: var(--ink3); }
+.pu-v { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* 工具：一个一个小标签，名字后面是次数，出过错的写出错几次；同一个来源的几个工具并成一行，点开再看 */
+.tool-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tool-chip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 7px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 11px; line-height: 19px; white-space: nowrap; }
+.tool-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-chip small { font-size: 10.5px; color: var(--ink3); }
+.tool-chip b, .tool-src > .fold-h b { flex: none; font-weight: 600; color: var(--ink); }
+.tool-chip i, .tool-src > .fold-h i { flex: none; font-style: normal; color: var(--st-blocked); }
+.tool-chip.is-bad { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-blocked) 45%, transparent); }
+.tool-src, .pu-rest { margin: 0 -6px; }
+.tool-src > .fold-h, .pu-rest > .fold-h { padding-block: 1px; font-size: 11.5px; }
+.tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-src > .fold-body { padding: 3px 6px 4px; }
+.pu-skill { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.pu-skill b { max-width: 100%; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pu-skill small { font-size: 11px; color: var(--ink3); }
+.pu-skill.is-warn small { color: var(--st-review); }
+.pu-skill.is-bad small { color: var(--st-blocked); }
+/* 文件路径长了从目录那一段省略，文件名尽量留着；命令长了从后面省略。完整的都能停上去看 */
+.pu-file { display: flex; min-width: 0; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.pu-dir { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink3); }
+.pu-base { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pu-rest > .fold-h { color: var(--ink3); }
+.pu-rest > .fold-body { display: flex; flex-direction: column; gap: 3px; padding: 3px 6px 2px; }
+.pu-check { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pu-cmd, .pu-seen { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pu-cmd { font-family: var(--mono); font-size: 11px; }
+.pu-check small { flex: none; font-size: 11px; color: var(--ink3); }
+/* 窄窗口：面板也跟着窄，小标题放到内容上面，内容用整行 */
+@container proj (max-width: 600px) {
+  .pp { padding-inline: 8px; }
+  .pu { grid-template-columns: minmax(0, 1fr); }
+  .pu-k { line-height: 1.5; }
+}

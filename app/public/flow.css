@@ -187,9 +187,12 @@ button.col-head:hover .col-fold, button.col-head:focus-visible .col-fold { color
 .node .nt { font-size: 13.5px; font-weight: 600; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .node .nm, .node-foot { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 11.5px; color: var(--ink2); }
 .node .nm .av { width: 18px; height: 18px; }
-.node .owner, .node .step, .node .wait > span, .node .sess-tag, .node .jobchip > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .owner, .node .step, .node .wait > span, .node .sess-tag { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .node .step { margin-top: 5px; font-size: 12px; color: var(--accent); }
-.node .jobchip { max-width: 100%; overflow-wrap: anywhere; }
+/* 分工清单（样子在 style.css 的 .pl）：和上面隔一条细线。待验收的那一句、等网络重试的那一句在清单下面单占一行 */
+.node .pl { margin-top: 7px; padding-top: 5px; border-top: 1px solid var(--line); }
+.node .pl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.node .pl-note { min-width: 0; font-size: 11px; line-height: 1.45; color: var(--st-review); overflow-wrap: anywhere; }
 .node .st-chip { flex: none; }
 .node-foot { color: var(--ink3); margin-top: 6px; }
 .node .id { flex: none; margin-left: auto; padding-left: 4px; font: 10.5px/1.4 var(--mono); color: var(--ink3); }
@@ -203,7 +206,8 @@ button.col-head:hover .col-fold, button.col-head:focus-visible .col-fold { color
 .node.past .nt { font-size: 12.5px; font-weight: 500; color: var(--ink2); }
 .node.past .nm { margin-top: 5px; font-size: 11px; color: var(--ink3); }
 .node.past .nm .av { width: 16px; height: 16px; }
-.node.past .jobs { margin-top: 5px; }
+/* 参与的人的一排小头像加一句话（样子在 style.css 的 .pl-faces）：固定一行高，卡片不会被撑得高高低低 */
+.node.past .pl-faces { margin-top: 5px; }
 .done-at { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .done-at svg { width: 11px; height: 11px; color: var(--st-done); }
 .flow-canvas.panning .node { cursor: grabbing; }
@@ -271,6 +275,19 @@ button.col-head:hover .col-fold, button.col-head:focus-visible .col-fold { color
 .deps label code { color: var(--ink3); font-size: 11px; }
 .field .deps input { width: auto; padding: 0; box-shadow: none; flex: none; }
 .panel-acts { display: flex; gap: 6px; justify-content: space-between; margin-top: 6px; }
+
+/* 面板里的「分工」（一人一块的样子在 style.css 的 .parts、.pp），和做完的任务收成一行的「进程」「编辑任务」（monitor.js 的 foldBox）：
+   都和「花了多少」一样，一行标题、下面一条细线，点标题展开 */
+.flow-panel .parts, .fold-sect { margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.flow-panel .parts > .parts-h, .fold-sect > .fold-h { width: calc(100% + 12px); margin: 0 -6px; }
+.fold-sect { font-size: 12px; }
+.fold-sect > .fold-h { list-style: none; cursor: pointer; font-weight: 600; color: var(--ink3); user-select: none; }
+.fold-sect > .fold-h::-webkit-details-marker { display: none; }
+.fold-sect > .fold-h .fold-chev { margin-left: auto; }
+details.fold-sect[open] > .fold-h .fold-chev { transform: rotate(90deg); }
+.fold-sect > .fs-body { padding-top: 8px; }
+.flow-panel .fold-sect .proc-wrap { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.fold-sect.edit-box { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 
 /* 花了多少：五段横条，下面列名称和数字（monitor.js 的 costBox、costParts）。用量报表「花在哪些任务上」也用这五段 */
 .cost-main { --cp: var(--accent); }

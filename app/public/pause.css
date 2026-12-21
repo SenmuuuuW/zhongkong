@@ -51,7 +51,3 @@ button.epause-setup:hover { background: color-mix(in srgb, var(--accent) 10%, va
 .pause-resume-btn:disabled { opacity: 0.55; cursor: default; }
 
 .js.queued { color: var(--st-review); }
-.node .jobchip.queued {
-  color: var(--st-review);
-  background: color-mix(in srgb, var(--st-review) 12%, transparent);
-}
