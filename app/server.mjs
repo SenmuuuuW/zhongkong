@@ -1079,8 +1079,12 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
   const runReports = reportScheduler(dispatchReport);
   const sampleQuota = quotaSampler(codexUsage);
   let ledgerReportWaitAt = null;
+  let ledgerReportTickAt = 0;
   function financeTick({ retrySync = true, now = Date.now() } = {}) {
     let computeNew = true;
+    // 等账本的 10 分钟不算电脑睡着的时间：离上次定时超过 3 分钟（睡过）或系统时间往回拨过，从现在重新计时
+    if (ledgerReportWaitAt != null && (now - ledgerReportTickAt > 3 * 60000 || now < ledgerReportWaitAt)) ledgerReportWaitAt = null;
+    ledgerReportTickAt = now;
     try {
       const gate = reportGate({ now, updated: ledgerUpdated(), due: hasDueReports(now), waitingSince: ledgerReportWaitAt });
       if (gate === 'wait') {

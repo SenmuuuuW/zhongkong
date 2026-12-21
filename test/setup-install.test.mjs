@@ -468,7 +468,9 @@ test('Unix 停止时停掉整棵进程树（包含子进程）', { skip: P.platf
     `const fs = require('node:fs');`,
     `const { spawn } = require('node:child_process');`,
     `const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });`,
-    `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    // 先写临时文件再改名：测试等到文件出现就读，直接写会偶尔读到空的
+    `fs.writeFileSync(${JSON.stringify(pidFile + '.tmp')}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    `fs.renameSync(${JSON.stringify(pidFile + '.tmp')}, ${JSON.stringify(pidFile)});`,
     `setInterval(() => {}, 1000);`,
   ].join('\n');
 
@@ -512,7 +514,9 @@ test('Unix 最外层先退出、子进程忽略 SIGTERM 时，按进程组强停
     `const fs = require('node:fs');`,
     `const { spawn } = require('node:child_process');`,
     `const grand = spawn(process.execPath, ['-e', ${JSON.stringify(grandScript)}], { stdio: 'ignore' });`,
-    `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    // 先写临时文件再改名：测试等到文件出现就读，直接写会偶尔读到空的
+    `fs.writeFileSync(${JSON.stringify(pidFile + '.tmp')}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    `fs.renameSync(${JSON.stringify(pidFile + '.tmp')}, ${JSON.stringify(pidFile)});`,
     `process.on('SIGTERM', () => process.exit(0));`,
     `setInterval(() => {}, 1000);`,
   ].join('\n');
@@ -565,7 +569,9 @@ test('后台收到 SIGTERM 退出时，正在跑的安装进程和子进程一�
     "import fs from 'node:fs';",
     "import { spawn } from 'node:child_process';",
     "const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
-    `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    // 先写临时文件再改名：测试等到文件出现就读，直接写会偶尔读到空的
+    `fs.writeFileSync(${JSON.stringify(pidFile + '.tmp')}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    `fs.renameSync(${JSON.stringify(pidFile + '.tmp')}, ${JSON.stringify(pidFile)});`,
     'setInterval(() => {}, 1000);',
   ].join('\n'));
   fs.writeFileSync(path.join(fakeBin, 'curl'), `#!/bin/sh\nexec ${f.C.shQuote(process.execPath)} ${f.C.shQuote(fakeCurlJs)}\n`, { mode: 0o755 });

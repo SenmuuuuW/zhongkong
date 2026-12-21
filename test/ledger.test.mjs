@@ -689,4 +689,14 @@ test('原始账文件末尾是半行时，下次补记先补换行，新条目�
   assert.equal(rawEntries.has('hl-m1'), true);
   assert.equal(rawEntries.has('hl-m2'), true);
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, 30);
+  // 半行没有留成永久的坏行：再同步一次不报格式错误
+  assert.deepEqual((await f.L.syncLedger({ now: at(3, 8, 5) })).errors, []);
+  assert.doesNotMatch(fs.readFileSync(rawFile, 'utf8'), /half-written/);
+
+  // 末尾是完整的一条、只差换行：留着，不截掉
+  fs.writeFileSync(rawFile, fs.readFileSync(rawFile, 'utf8').trimEnd());
+  fs.appendFileSync(file, lines(assistant(at(2, 1, 3), 'hl-m3', [toolBash('u3', 'zk task done t1')], { input_tokens: 5, output_tokens: 0 })) + '\n');
+  await f.L.syncLedger({ now: at(3, 8, 10) });
+  assert.deepEqual((await f.L.syncLedger({ now: at(3, 8, 15) })).errors, []);
+  assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, 35);
 });
