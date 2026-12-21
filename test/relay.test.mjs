@@ -230,3 +230,26 @@ test('只读的位子：审查由 Claude Code 接着审，结果照常解析；�
   assert.deepEqual([j.status, j.substitutedBy, C.loadTasks('甲').tasks[0].status], ['failed', undefined, 'blocked']);
   assert.equal(C.listInbox().find((i) => i.key === `failover:${lone}`).title, '调研员套餐额度用完了，没人能接着做');
 });
+
+test('跨项目额度接替：原单带 fromProject，接替单和事件都保留 fromProject', async (t) => {
+  const { C, root, zk, project, settled } = await setup(t);
+  const dirB = path.join(root, '乙');
+  fs.mkdirSync(dirB);
+  C.writeJSON(path.join(dirB, C.PROJECT_META), { created: C.now() });
+  C.writeSessionState({ session: 'sess-b-relay', project: '乙', event: 'prompt', t: Date.now() });
+  const out = zk(['codex', 'write', project, '跨项目接替测试', '--project', '甲'], undefined, { ZK_SESSION: 'sess-b-relay' });
+  const id = out.match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
+  const orig = C.getJob(id);
+  const sub = await settled(orig.substitutedBy);
+  assert.deepEqual([orig.project, orig.fromProject], ['甲', '乙']);
+  assert.deepEqual([sub.project, sub.fromProject, sub.status], ['甲', '乙', 'done']);
+  const origEvs = C.recentEvents().filter((e) => e.job === id);
+  const subEvs = C.recentEvents().filter((e) => e.job === sub.id);
+  const failoverEv = origEvs.find((e) => e.event === 'failover');
+  assert.ok(failoverEv, '应有 failover 事件');
+  assert.deepEqual([failoverEv.project, failoverEv.fromProject, failoverEv.newJob], ['甲', '乙', sub.id]);
+  assert.ok(origEvs.every((e) => e.project === '甲' && e.fromProject === '乙'));
+  assert.ok(subEvs.some((e) => e.event === 'dispatch'));
+  assert.ok(subEvs.every((e) => e.project === '甲' && e.fromProject === '乙'));
+});

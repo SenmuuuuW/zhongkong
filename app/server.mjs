@@ -129,13 +129,37 @@ function cachedHealthCheck({ nowMs, rolesSnap, off, jobs, usage, cfg, setupEngin
   return value;
 }
 
+// 等网络重试的进程已经不在时，只在返回结果里去掉 retrying，不改磁盘文件
+function dropDeadRetry(j) {
+  if (!j?.retrying || !j.netRetryAt || C.waitingNetworkRetry(j)) return j;
+  const { retrying: _, ...rest } = j;
+  return rest;
+}
+
 function snapshotState() {
   const usage = engineUsage();
   cfg = C.loadConfig();
   const records = C.readSessionStates();
   const events = C.recentEvents();
   const states = projectStates(records, events);
-  const jobs = C.listJobs(200);
+  const sessionProjects = new Map();
+  for (const r of records || []) {
+    const sid = C.cleanSession(r?.session);
+    if (sid && r.project) sessionProjects.set(sid, r.project);
+  }
+  const jobs = C.listJobs(200).map((j) => {
+    const out = dropDeadRetry(j);
+    if (j.source === 'finance' || j.source === 'task-plan') {
+      if (!Object.hasOwn(out, 'fromProject')) return out;
+      const { fromProject: _, ...rest } = out;
+      return rest;
+    }
+    const from = j.fromProject || (j.session ? sessionProjects.get(C.cleanSession(j.session)) : null);
+    if (from && from !== j.project) return out.fromProject === from ? out : { ...out, fromProject: from };
+    if (!Object.hasOwn(out, 'fromProject')) return out;
+    const { fromProject: _, ...rest } = out;
+    return rest;
+  });
   const inbox = C.listInbox();
   const contexts = claudeContexts();
   const lib = C.avatarLibrary();
@@ -153,7 +177,7 @@ function snapshotState() {
       since: s?.since ?? null,
       approvals: s?.approvals || [],
       mainAction: state === 'working' && isClaudeSession && mainEng === 'claude' ? mainActionFor(p, s.transcript) : null,
-      runningJobs: jobs.filter((j) => j.project === p.name && j.status === 'running').length,
+      runningJobs: jobs.filter((j) => (j.project === p.name || j.fromProject === p.name) && j.status === 'running').length,
       context: s?.transcript && isClaudeSession ? projectContext(p.name, s, contexts) : null,
       sessions: projectSessions(p, records, contexts, nowMs),
     };
@@ -872,7 +896,7 @@ async function handleApi(req, res, url) {
     if (!job) return send(res, 404, { error: '没有这项外派任务' });
     const action = parts[3];
     if (method === 'GET' && !action)
-      return send(res, 200, { job, maxFollowRound: C.maxFollowRound(job), result: C.readText(C.jobResult(job.id)), hasDiff: !!(job.worktree || job.diffFile) });
+      return send(res, 200, { job: dropDeadRetry(job), maxFollowRound: C.maxFollowRound(job), result: C.readText(C.jobResult(job.id)), hasDiff: !!(job.worktree || job.diffFile) });
     if (method === 'GET' && action === 'log') {
       const from = Number(url.searchParams.get('from') || 0);
       return send(res, 200, C.readFrom(C.jobLog(job.id), from));
