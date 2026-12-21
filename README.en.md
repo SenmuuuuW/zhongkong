@@ -77,7 +77,7 @@ Running out of quota isn’t an accident. It happens every day. There are four l
 
 - **Running low**: at 85% of the 5-hour quota it starts asking for handover notes, then swaps someone in or asks you first, whichever you chose.
 - **Nearly full**: at 90% that AI gets no new work, so what’s left goes to the jobs already running.
-- **Used up**: if another AI is available, a stand-in continues in the same copy of the code instead of starting over.
+- **Used up**: if another AI is available, a stand-in continues in the same copy of the code instead of starting over. A handover card shows who stopped, who took over and which files came along.
 - **Offline**: it retries after 1, 3 and 10 minutes, and finished edits are still there.
 
 <picture>
@@ -92,6 +92,8 @@ Running out of quota isn’t an accident. It happens every day. There are four l
 | **Small** | Technical details, review suggestions | The project manager decides and makes a note |
 | **Big** | Merging code | It saves a version to go back to first, so you can undo it later |
 | **Yours** | Deleting, spending, publishing, changing direction | It stops and waits for you |
+
+If the project manager is about to run something you can’t take back, such as a force push or deleting files outside the project, ZhongKong stops it and asks you first.
 
 Everything waiting on you, from every project, sits on one page. Click an option, or type a reply if you have more to say. No digging through chats.
 
@@ -111,7 +113,7 @@ Each task is a card. From left to right you see what’s in progress, what’s r
 
 ### 5. Nobody signs off their own work
 
-Every coding role works in an isolated copy that is merged only after it passes. The project manager checks it against the agreed criteria, and bigger changes go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
+Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: ZhongKong has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and bigger changes go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
 
 ## Park it at the edge of your screen
 
