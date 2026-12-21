@@ -407,6 +407,7 @@ test('历史：需要人工干预的交回算出问题并标出来；技能卡�
   const quota = () => H.healthChecks({ Claude: Date.now(), Codex: undefined }).checks.find((c) => c.key === 'quota');
   assert.match(quota().detail, /^Claude Code /);
   assert.deepEqual([quota().ok, /Codex 尚未使用过，使用一次后自动更新/.test(quota().detail)], [true, true]);
+  assert.match(H.healthChecks({ Claude: Date.now(), Codex: null }, Date.now(), { auto: { Codex: true } }).checks.find((c) => c.key === 'quota').detail, /Codex 还没查到，每 10 分钟自动查一次/);
   // 调研员没分配技能 a，用了也不算进「分配给」
   fs.mkdirSync(path.join(home, 'skills', 'a'), { recursive: true });
   fs.writeFileSync(path.join(home, 'skills', 'a', 'SKILL.md'), '技能甲');

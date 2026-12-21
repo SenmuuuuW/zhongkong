@@ -195,6 +195,7 @@ test('待处理带等待时间文案和直达链接；接替的外派任务显�
       ['gemini', 90, 'red', null], // Antigravity 只有当前 1 条点，记录不够不显示
     ],
   );
+  assert.deepEqual(data.quotas.map((q) => q.auto), [true, false, true]);
 
   // 在干活的：只含 3 个运行中外派任务 + 1 个工作中的主控对话，不含已完成与空闲的
   assert.equal(data.working.length, 4);
@@ -287,6 +288,28 @@ test('sidebar.enabled 默认 true，可在 config.json 关闭；GET /api/sidebar
   assert.equal(C.loadConfig().sidebar.enabled, false);
   const disabled = await request('/api/sidebar');
   assert.equal(disabled.body.enabled, false);
+});
+
+test('侧边栏 quotas 每家带 auto：Claude Code、Antigravity 为 true，Codex 跟随 usage.codex.auto', async (t) => {
+  const f = await fixture(t);
+  const { buildSidebar } = await import(pathToFileURL(path.join(f.home, 'lib/sidebar.mjs')));
+  const data = buildSidebar({
+    now: NOW,
+    usage: {
+      claude: null,
+      codex: { updated: NOW, short: { used: 30, resetsAt: NOW + HOUR }, shortLabel: '5 小时', auto: true },
+      gemini: null,
+    },
+    jobs: [],
+    inbox: [],
+    projects: [],
+    sessions: [],
+  });
+  assert.deepEqual(data.quotas.map((q) => [q.engine, q.auto]), [
+    ['claude', true],
+    ['codex', true],
+    ['gemini', true],
+  ]);
 });
 
 test('侧边栏样式、闪烁样式和 Electron 配置符合无障碍与安全规范', () => {
