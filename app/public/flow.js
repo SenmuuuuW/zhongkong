@@ -1,9 +1,93 @@
 'use strict';
 // 任务图和当前进展按同一套步骤排列。按人查看时可以拖动换人。
+
+// ---------- 已完成的怎么分列：不碰页面的纯函数，测试直接用 ----------
+// 完成时间落在电脑本地的哪一天，写成 '2026-12-21'；没有完成时间、认不出来的给 ''
+function doneDayKey(at) {
+  const d = new Date(at ?? NaN);
+  if (!Number.isFinite(d.getTime())) return '';
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+// 那一天离今天几天，按本地日期算、不按 24 小时算：今天 0、昨天 1；没有日期给 -1
+function doneDayAge(key, now = Date.now()) {
+  if (!key) return -1;
+  const [y, m, d] = key.split('-').map(Number);
+  const today = new Date(now);
+  return Math.max(0, Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(y, m - 1, d)) / 86400000));
+}
+// 列头和摞卡上写的日期：今天、昨天、12 月 19 日；隔了快一年、分不清是哪年的带上年份；没有日期写「时间未知」
+function doneDayLabel(key, now = Date.now()) {
+  if (!key) return '时间未知';
+  const age = doneDayAge(key, now);
+  if (age === 0) return '今天';
+  if (age === 1) return '昨天';
+  const [y, m, d] = key.split('-').map(Number);
+  return `${age > 300 ? `${y} 年 ` : ''}${m} 月 ${d} 日`;
+}
+const DONE_RECENT = 12; // 已完成的展开到图上时，默认铺开最近做完的多少张
+const DONE_PER = 6; // 按进度看：已完成的一小列最多几张
+const DONE_PER_LANE = 3; // 按人看：一行里同一天的卡最多摞几张高
+// 一天里铺开的卡分成几小列，给出从左到右的每一小列（列里从早到晚）。tasks 已经是从早到晚的。
+// 每一行（按进度看只有一行）自己每 per 张一小列，零头放最左边一小列：最右一小列总是最新的那几张、挨着「正在做」，
+// 整天铺开或收回时，右边那几整列的卡还在原来那一小列里。各行都往右靠齐，行里卡少的也挨着右边。
+function doneSmallCols(tasks, per = DONE_PER, lane = () => '') {
+  const rows = new Map();
+  for (const t of tasks) {
+    const key = lane(t);
+    if (!rows.has(key)) rows.set(key, []);
+    rows.get(key).push(t);
+  }
+  const count = Math.max(0, ...[...rows.values()].map((row) => Math.ceil(row.length / per)));
+  const cols = Array.from({ length: count }, () => []);
+  for (const row of rows.values()) {
+    const mine = Math.ceil(row.length / per);
+    const odd = row.length - (mine - 1) * per; // 这一行最左边那一小列放几张
+    row.forEach((t, i) => cols[count - mine + (i < odd ? 0 : 1 + Math.floor((i - odd) / per))].push(t));
+  }
+  const order = new Map(tasks.map((t, i) => [t, i]));
+  for (const col of cols) col.sort((a, b) => order.get(a) - order.get(b));
+  return cols;
+}
+// 已完成的怎么排到图上：一天是一块，从早到晚排（画出来越新越靠右、挨着「正在做」）。每一天给出：
+// tasks 这一天全部（从早到晚）、spread 铺开成卡片的、piled 收在摞卡里的、cols 铺开的分成哪几小列、
+// recent 这一天有几张在最近做完的 limit 张里、opened 是不是用户点开的。
+// 默认只铺开最近做完的 limit 张，按张算：可以只是最近一天的一部分，也可以跨几天。一天里没铺开的（更早的那些）收成一张摞卡；
+// 整天都不在这 limit 张里的，就只有一张摞卡。open 里是用户点开的那几天，整天铺开；从里面去掉就回到默认的样子。
+// 没有完成时间的归到最早的一块（key 是 ''）
+function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created, open = new Set(), limit = DONE_RECENT, per = DONE_PER, lane } = {}) {
+  const byDay = new Map();
+  for (const t of done) {
+    const key = doneDayKey(at(t));
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(t);
+  }
+  const time = (t) => Date.parse(at(t)) || 0;
+  const num = (t) => parseInt(String(t.id || '').slice(1), 10) || 0;
+  const days = [...byDay.keys()].sort().map((key) => ({ key, tasks: byDay.get(key).sort((a, b) => time(a) - time(b) || num(a) - num(b)) }));
+  let left = Math.max(0, limit);
+  for (let i = days.length - 1; i >= 0; i--) {
+    const day = days[i];
+    const n = day.tasks.length;
+    day.recent = Math.min(n, left);
+    left -= day.recent;
+    // 点开了、而且确实比默认多铺开了几张，才算点开的（块头上才有「收回」）
+    day.opened = open.has(day.key) && day.recent < n;
+    const shown = day.opened ? n : day.recent;
+    day.piled = day.tasks.slice(0, n - shown);
+    day.spread = day.tasks.slice(n - shown);
+    day.cols = doneSmallCols(day.spread, per, lane);
+  }
+  return days;
+}
+
 (() => {
   const ROW_GAP = 14;
   const LANE_PAD = 9;
   const HEAD_H = 42;
+  const PILE_PEEK = 8; // 摞卡底下露出来的那两层占的高度（flow.css 的 .done-stack）
+  const ALLSET_H = 110; // 「都做完了」那一块大约多高（flow.css 的 .flow-allset）
+  const FIT_MIN = 0.45; // 已完成的展开在图上时，「看全部」最小缩到多少：再小就看不清了
   const NS = 'http://www.w3.org/2000/svg';
   const ST = TASK_ST; // 和其他视图同一套说法（monitor.js）
   const ST_ICON = {
@@ -15,9 +99,14 @@
   };
   // drag：拖卡片换泳道；pan：拖画布；link：从小圆点拉线；edge：选中的那条线 { from, to }（to 要等 from）
   const group = localStorage.getItem('zk.flowGroup') === 'person' ? 'person' : 'progress';
-  const f = { group, tx: 12, ty: 12, k: 1, sel: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
+  // doneOpen：已完成的展开到图上没有（记在这台电脑上）；dayOpen：用户点开、整天铺开的那几天（日期），收回就从里面去掉，换项目时清掉
+  const doneOpen = localStorage.getItem('zk.flowDone') === 'open';
+  const f = { group, doneOpen, dayOpen: new Set(), tx: 12, ty: 12, k: 1, sel: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
   const motions = new Set();
   let lastMove = 0;
+  // 自动刷新重画后，正把键盘焦点放回原来的按钮上：这一下不许挪视图，不然正在别处看的每刷新一次就被拉回这个按钮
+  let quiet = false;
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const canvas = $('flowCanvas');
   const instructions = canvas.getAttribute('aria-label').replace('Command', IS_WIN ? 'Ctrl' : 'Command');
@@ -26,11 +115,12 @@
   const edgesEl = $('flowEdges');
   const nodesEl = $('flowNodes');
   const panel = $('flowPanel');
-  const historyBtn = h('button', { class: 'flow-done', type: 'button', hidden: true, onclick: showHistory });
-  historyBtn.addEventListener('focus', () => {
-    if (historyBtn.matches(':focus-visible')) revealBox({ x: 0, y: 0, h: historyBtn.offsetHeight }, historyBtn.offsetWidth, 0);
-  });
-  world.insertBefore(historyBtn, edgesEl);
+  // 已完成：收起时是最左边一张窄卡（跟着画布走）；展开到图上以后窄卡不画，换成左下角一条小横条管「收起」和「清单」
+  const doneCard = h('div', { class: 'flow-done', hidden: true });
+  world.insertBefore(doneCard, edgesEl);
+  const doneBar = h('div', { class: 'flow-donebar glass', hidden: true });
+  canvas.append(doneBar);
+  let listBtn = null; // 「清单」按钮，窄卡上或小横条上的那一个
   const zoomValue = h('button', { type: 'button', title: '默认大小', 'aria-label': '默认大小', onclick: () => zoomBy(1 / f.k) });
   const zoom = h('div', { class: 'flow-zoom glass', hidden: true },
     h('button', { type: 'button', text: '－', title: '缩小', 'aria-label': '缩小', onclick: () => zoomBy(1 / 1.2) }),
@@ -94,6 +184,7 @@
 
   // 卡片上的实时信息：派出去的活（最近 3 个）、项目经理正在做的那一步（live：liveActions 给的，每个对话在做的那张卡写它自己的）、
   // 开着两个及以上对话时被哪个对话认领了（sess）
+  const NO_LIVE = new Map(); // 已完成的卡没有「正在干的那一步」
   function extrasOf(t, live) {
     const jobs = taskJobs(t);
     const chips = jobs.filter((j) => !j.netRetryAt || !j.retriedBy).slice(-3);
@@ -127,57 +218,131 @@
   }
 
   // 先按最终宽度排好卡片内容，再一次读完高度。标题、对话和外派任务换行都会计入行高。
-  function layout(tasks, level, nodes, done) {
+  // days：已完成的展开到图上时，一天一块（doneColumns 给的，从早到晚），排在「正在做」左边；每一块带着铺开的卡片（day.nodes，
+  // 分成 day.cols 那几小列）和这一天没铺开的那张摞卡（day.el，没有就是 null）。没展开时是空的，画法和以前一样
+  function layout(tasks, level, nodes, done, days) {
     const width = canvas.getBoundingClientRect().width;
     const compact = width < 600;
-    const people = f.group === 'person' && tasks.length > 0;
+    const open = days.length > 0;
+    const piles = days.filter((d) => d.el);
+    const people = f.group === 'person' && (tasks.length > 0 || days.some((d) => d.nodes.length));
     const doneW = compact ? 112 : width < 700 ? 140 : 154;
-    const doneSpace = done.length ? doneW + (compact ? 14 : 18) : 0;
+    const doneSpace = done.length && !open ? doneW + (compact ? 14 : 18) : 0;
     const labelW = people ? (compact ? 72 : width < 700 ? 92 : 154) : 0;
     const nodeW = compact ? (people ? 148 : 178) : width < 700 ? 198 : 208;
+    const stackW = compact ? 100 : 116;
     const gap = compact ? 30 : width < 700 ? 38 : 44;
+    // 同一天的几小列之间留的空：比块和块之间（gap）窄，看得出哪几小列是同一天的
+    const sub = Math.round(gap * 0.45);
     const colW = nodeW + gap;
-    const x0 = doneSpace + labelW || gap / 2;
+    // 最左边一列前面留的地方：职位名片，没有名片就留半个列缝
+    const pad = labelW || gap / 2;
     canvas.style.setProperty('--node-w', nodeW + 'px');
     canvas.style.setProperty('--label-w', labelW + 'px');
-    historyBtn.style.width = doneW + 'px';
-    fill(nodesEl, nodes);
-    const heights = nodes.map((node) => node.offsetHeight);
+    canvas.style.setProperty('--stack-w', stackW + 'px');
+    doneCard.style.width = doneW + 'px';
+    // 页面里的先后就是键盘走的先后：以前做完的 → 最近做完的 → 没完成的；一天里先是「更早的」那张摞卡，再是铺开的卡（从早到晚）
+    const els = [...days.flatMap((d) => (d.el ? [d.el, ...d.nodes] : d.nodes)), ...nodes];
+    fill(nodesEl, els);
+    const high = new Map(els.map((el) => [el.dataset.id, el.offsetHeight]));
+    // 已完成的从左到右一天一块：这一天没铺开的那张摞卡在块的最左边，后面是铺开的几小列。stops 是每张摞卡、每一小列的左边，从左到右
+    const stops = [];
+    let x = open ? pad : doneSpace + labelW || gap / 2;
+    for (const day of days) {
+      day.x = x;
+      if (day.el) {
+        stops.push(x);
+        x += stackW + (day.cols.length ? sub : gap);
+      }
+      day.colX = day.cols.map((_, i) => x + i * (nodeW + sub));
+      stops.push(...day.colX);
+      if (day.cols.length) x += day.cols.length * (nodeW + sub) - sub + gap;
+      day.w = x - gap - day.x;
+    }
+    const x0 = x;
     const cols = [...new Set(tasks.map((t) => level.get(t.id)))];
     const colX = new Map(cols.map((lv, i) => [lv, x0 + i * colW]));
     const pos = new Map();
     const rows = new Map();
-    tasks.forEach((t, i) => {
+    // gl、gr：这张卡左右两边的空有多宽（连线的竖段走在空里）；没写的就是 gap
+    const put = (t, x, gl, gr) => {
       const lane = people ? laneOf(t) : '';
       if (!rows.has(lane)) rows.set(lane, { key: lane, height: 0, stack: new Map() });
       const row = rows.get(lane);
-      const x = colX.get(level.get(t.id));
       const y = row.stack.get(x) || 0;
-      pos.set(t.id, { x, y, h: heights[i], lane });
-      row.stack.set(x, y + heights[i] + ROW_GAP);
-      row.height = Math.max(row.height, y + heights[i] + 2 * LANE_PAD);
-    });
-    let bottom = HEAD_H;
+      const tall = high.get(t.id);
+      pos.set(t.id, { x, y, h: tall, lane, gl, gr });
+      row.stack.set(x, y + tall + ROW_GAP);
+      row.height = Math.max(row.height, y + tall + 2 * LANE_PAD);
+    };
+    // 先排没完成的：按人看时，手上有活的人排在上面，只有做完的活的人排在下面
+    for (const t of tasks) put(t, colX.get(level.get(t.id)));
+    for (const day of days) {
+      day.cols.forEach((col, i) => {
+        const gl = i || day.el ? sub : gap;
+        const gr = i < day.cols.length - 1 ? sub : gap;
+        for (const t of col) put(t, day.colX[i], gl, gr);
+      });
+    }
+    // 摞卡不属于哪个人：按人看时单独占最上面一条，不挤进各人的行里，行高不受它影响
+    const pileH = Math.max(0, ...piles.map((d) => high.get(d.el.dataset.id) + PILE_PEEK));
+    let bottom = HEAD_H + (people && piles.length ? pileH + 2 * LANE_PAD : 0);
     for (const row of rows.values()) {
       row.top = bottom;
       bottom += row.height;
     }
     for (const ps of pos.values()) ps.y += rows.get(ps.lane).top + LANE_PAD;
+    for (const day of piles) {
+      const id = day.el.dataset.id;
+      pos.set(id, { x: day.x, y: HEAD_H + LANE_PAD, h: high.get(id), w: stackW, lane: '', gr: day.cols.length ? sub : gap });
+    }
     const lanes = people ? [...rows.values()] : [];
-    const height = Math.max(bottom, done.length ? historyBtn.offsetHeight : 0);
-    return { viewport: width, lanes, pos, cols, colX, nodeW, colW, gap, doneSpace, labelW, x0, width: x0 + cols.length * colW - gap, height };
+    // 都做完了、已完成的又展开在图上：原来「正在做」那一列的位置放一句话和「智能加任务」
+    const allSet = open && !tasks.length;
+    const height = Math.max(bottom, doneSpace ? doneCard.offsetHeight : 0, piles.length ? HEAD_H + pileH + 2 * LANE_PAD : 0, allSet ? HEAD_H + ALLSET_H : 0);
+    // recentX：最近做完的那 12 张（默认铺开的）从哪一小列起
+    const oldest = days.find((d) => d.recent);
+    const recentTasks = new Set(oldest?.tasks.slice(-oldest.recent));
+    const recentCol = oldest ? oldest.cols.findIndex((col) => col.some((t) => recentTasks.has(t))) : -1;
+    const recentX = recentCol < 0 ? stops[stops.length - 1] ?? 0 : oldest.colX[recentCol];
+    // 视图停在哪（画布上的横坐标，要放到窗口左边的那个位置）：home 是没展开时打开停的地方（最左边的窄卡）；展开着的时候只拿它算打开时的缩放
+    // （「正在做」起；都做完了就从最近做完的那几小列起），停在哪由 nearDone 定。fitLeft 是「看全部」的左边界：最早铺开的那一块起，
+    // 它左边更早几天的摞卡放得下才算进去（见 fit）
+    const home = !open ? 0 : cols.length ? x0 - pad : recentX - pad;
+    const firstSpread = days.find((d) => d.cols.length);
+    const fitLeft = firstSpread ? firstSpread.x - pad : home;
+    return {
+      viewport: width, open, allSet, lanes, pos, cols, colX, nodeW, stackW, colW, gap, pad, doneSpace, labelW, labelX: open ? 0 : doneSpace, x0, stops, recentX, home, fitLeft,
+      // 每一块的最左边：dayX 从左到右，dayAt 按日期查
+      dayX: days.map((d) => d.x), dayAt: new Map(days.map((d) => [d.key, d.x])),
+      width: x0 + (allSet ? nodeW : cols.length * colW - gap), height,
+    };
   }
+
+  const hasGraph = () => !!f.L && f.L.nodes.length + f.L.stacks.length > 0;
 
   function applyView() {
     world.style.transform = `translate(${f.tx}px, ${f.ty}px) scale(${f.k})`;
     // 泳道横条只跟着纵向缩放，横着始终铺满画布
     lanesEl.style.transform = `translate(0px, ${f.ty}px) scaleY(${f.k})`;
-    const left = Math.max(0, f.tx + f.L.doneSpace * f.k);
+    const left = Math.max(0, f.tx + f.L.labelX * f.k);
     labelsEl.style.transform = `translate(${left}px, ${f.ty}px) scale(${f.k})`;
     const percent = Math.round(f.k * 100) + '%';
     if (zoomValue.textContent !== percent) {
       zoomValue.textContent = percent;
       zoomValue.setAttribute('aria-label', `缩放 ${percent}，恢复默认大小`);
+    }
+    stickHeads();
+  }
+  // 已完成的一天铺开得宽时，块头贴着这一块看得见的那部分的左边跟着走：拖到右边几小列也看得到日期和「收回」，最远走到这一块最后一小列上面。
+  // 只改块头上的一个样式变量（flow.css 用它平移块头、把块头下面那条线截短），卡片不重排
+  function stickHeads() {
+    const from = (stickAt() - f.tx) / f.k;
+    for (const head of f.L.heads) {
+      const dx = Math.round(Math.max(0, Math.min(head.room, from - head.x)));
+      if (dx === head.dx) continue;
+      head.dx = dx;
+      head.el.style.setProperty('--day-dx', dx + 'px');
     }
   }
 
@@ -187,9 +352,9 @@
     motions.clear();
   }
 
-  function placeNodes(nodes, previous) {
-    const animate = previous && !f.pan && !f.drag && !f.link && Date.now() - lastMove > 220 &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // shift：这次重画整张图在画布上往右让了多少（已完成的那几列有增减），视图已经跟着让过了，卡片在屏幕上没动的不用过渡
+  function placeNodes(nodes, previous, shift = 0) {
+    const animate = previous && !f.pan && !f.drag && !f.link && Date.now() - lastMove > 220 && !reducedMotion();
     for (const node of nodes) {
       const id = node.dataset.id;
       const ps = f.L.pos.get(id);
@@ -197,14 +362,29 @@
       node.style.top = ps.y + 'px';
       if (!animate) continue;
       const old = previous.pos.get(id);
-      if (old && old.x === ps.x && old.y === ps.y) continue;
+      const dx = old ? old.x + shift - ps.x : 0;
+      if (old && !dx && old.y === ps.y) continue;
       const frames = old
-        ? [{ transform: `translate(${old.x - ps.x}px, ${old.y - ps.y}px)` }, { transform: 'translate(0, 0)' }]
+        ? [{ transform: `translate(${dx}px, ${old.y - ps.y}px)` }, { transform: 'translate(0, 0)' }]
         : [{ opacity: 0 }, { opacity: 1 }];
       const motion = node.animate(frames, { duration: 220, easing: 'ease-out' });
       motions.add(motion);
       motion.onfinish = () => motions.delete(motion);
     }
+  }
+  // 视图平滑移过去（move 里改 f.tx、f.ty、f.k）；开了减少动态效果就直接到位。中途滚动、拖动会停下（stopMotion）
+  function glide(move) {
+    const layers = [world, lanesEl, labelsEl];
+    const from = layers.map((el) => el.style.transform);
+    move();
+    applyView();
+    if (!world.animate || reducedMotion()) return;
+    layers.forEach((el, i) => {
+      if (!from[i] || from[i] === el.style.transform) return;
+      const motion = el.animate([{ transform: from[i] }, { transform: el.style.transform }], { duration: 260, easing: 'ease-out' });
+      motions.add(motion);
+      motion.onfinish = () => motions.delete(motion);
+    });
   }
 
   function svgPath(d, cls) {
@@ -214,16 +394,18 @@
     return p;
   }
 
-  // 跨列和回连时，竖段只走列间空隙，横段取沿途所有卡片之间最近的空档。
+  // 跨列和回连时，竖段只走列间空隙，横段取沿途所有卡片之间最近的空档。摞卡比任务卡窄，位置里带着自己的宽度（w）；
+  // 已完成的同一天几小列之间的空比别处窄，位置里带着左右两边的空有多宽（gl、gr）。
   function connector(a, b) {
-    const { nodeW, gap, colW, pos } = f.L;
-    const x1 = a.x + nodeW, y1 = a.y + a.h / 2;
+    const { nodeW, gap, pos } = f.L;
+    const ga = a.gr ?? gap, gb = b.gl ?? gap;
+    const x1 = a.x + (a.w || nodeW), y1 = a.y + a.h / 2;
     const x2 = b.x - 4, y2 = b.y + b.h / 2;
     const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    if (b.x - a.x === colW) {
+    if (b.x - x1 === ga) {
       return { d: `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`, mx, my };
     }
-    const out = x1 + gap / 2, into = b.x - gap / 2;
+    const out = x1 + ga / 2, into = b.x - gb / 2;
     const blocks = [...pos.values()].filter((p) => p.x > Math.min(out, into) && p.x < Math.max(out, into));
     let above = my, below = my;
     blocks.sort((p, q) => p.y - q.y);
@@ -231,7 +413,8 @@
     for (const p of blocks.reverse()) if (above > p.y - 6 && above < p.y + p.h + 6) above = p.y - 6;
     const y = above >= HEAD_H && my - above <= below - my ? above : below;
     const dir = Math.sign(into - out);
-    const r1 = Math.min(7, Math.abs(y - y1) / 2), r2 = Math.min(7, Math.abs(y - y2) / 2);
+    // 拐弯的圆角不超出空隙：窄的空里圆角小一些，进卡片前留一小段直的，箭头才朝右
+    const r1 = Math.min(7, ga / 2, Math.abs(y - y1) / 2), r2 = Math.min(7, Math.max(0, x2 - into - 1), Math.abs(y - y2) / 2);
     const dy1 = Math.sign(y - y1) * r1, dy2 = Math.sign(y2 - y) * r2;
     const d = `M${x1} ${y1} H${out - r1} Q${out} ${y1} ${out} ${y1 + dy1} V${y - dy1} Q${out} ${y} ${out + dir * r1} ${y}` +
       ` H${into - dir * r2} Q${into} ${y} ${into} ${y + dy2} V${y2 - dy2} Q${into} ${y2} ${into + r2} ${y2} H${x2}`;
@@ -262,7 +445,7 @@
   }
 
   function renderEdges() {
-    const { up, pos, byId, width, height } = f.L;
+    const { up, pos, byId, pileOf, width, height } = f.L;
     edgesEl.setAttribute('width', width + 40);
     edgesEl.setAttribute('height', height + 40);
     const ancestors = new Map();
@@ -285,17 +468,34 @@
     paths.push(defs);
     let cut = null;
     f.L.edges = [];
+    // 线画到哪张卡上：铺开的就是它自己，没铺开的画到那天的摞卡上；同一对卡之间只画一条，pairs 记着它代表哪几对任务
+    const end = (id) => pileOf.get(id) || id;
+    const drawn = new Map();
     for (const [to, parents] of up) {
       for (const from of parents) {
-        const picked = f.edge?.from === from && f.edge?.to === to;
+        // 有一头是已完成的：颜色淡一些，只能看（点不中、断不开）
+        const past = !byId.has(from) || !byId.has(to);
+        const picked = !past && f.edge?.from === from && f.edge?.to === to;
         if (!picked && f.sel !== from && f.sel !== to && indirect(from, parents)) continue;
-        const c = connector(pos.get(from), pos.get(to));
-        const hit = svgPath(c.d, 'hit');
-        hit.dataset.from = from;
-        hit.dataset.to = to;
-        const path = svgPath(c.d, 'wire' + (isFrozen(byId.get(from)) ? ' cold' : '') + (picked ? ' pick' : ''));
-        f.L.edges.push({ from, to, path, picked });
-        paths.push(hit, path);
+        const a = end(from), b = end(to);
+        if (a === b) continue;
+        const same = drawn.get(a + '>' + b);
+        if (same) {
+          same.pairs.push([from, to]);
+          continue;
+        }
+        const c = connector(pos.get(a), pos.get(b));
+        if (!past) {
+          const hit = svgPath(c.d, 'hit');
+          hit.dataset.from = from;
+          hit.dataset.to = to;
+          paths.push(hit);
+        }
+        const path = svgPath(c.d, 'wire' + (past ? ' past' : isFrozen(byId.get(from)) ? ' cold' : '') + (picked ? ' pick' : ''));
+        const edge = { pairs: [[from, to]], path, picked };
+        drawn.set(a + '>' + b, edge);
+        f.L.edges.push(edge);
+        paths.push(path);
         if (picked) cut = { x: c.mx, y: c.my, from, to };
       }
     }
@@ -308,18 +508,25 @@
 
   function highlight() {
     if (!f.L) return;
-    const { up, down, edges, nodes } = f.L;
+    const { up, down, edges, nodes, stacks } = f.L;
     const id = f.link || f.drag?.moved ? null : f.hover || f.focus || f.sel;
     const active = up.has(id);
     const before = active && chain(id, up);
     const after = active && chain(id, down);
+    const onChain = (key) => before.has(key) || after.has(key);
     for (const n of nodes) {
       const key = n.dataset.id;
-      n.classList.toggle('dim', active && !before.has(key) && !after.has(key));
-      n.classList.toggle('related', active && (before.has(key) || after.has(key)));
+      n.classList.toggle('dim', active && !onChain(key));
+      n.classList.toggle('related', active && onChain(key));
     }
-    for (const { from, to, path, picked } of edges) {
-      const hot = active && ((before.has(from) && before.has(to)) || (after.has(from) && after.has(to)));
+    // 摞卡里有这条链上的任务，就跟着一起亮
+    for (const { el, ids } of stacks) {
+      const lit = active && ids.some(onChain);
+      el.classList.toggle('dim', active && !lit);
+      el.classList.toggle('related', lit);
+    }
+    for (const { pairs, path, picked } of edges) {
+      const hot = active && pairs.some(([from, to]) => (before.has(from) && before.has(to)) || (after.has(from) && after.has(to)));
       path.classList.toggle('hot', hot);
       path.classList.toggle('dim', active && !hot && !picked);
       path.setAttribute('marker-end', hot || picked ? 'url(#arrHot)' : 'url(#arr)');
@@ -331,17 +538,113 @@
     const days = Math.floor((Date.now() - Date.parse(at)) / 86400000);
     return days > 0 ? `${days} 天前` : ago(at);
   }
-  function renderDone(done) {
-    historyBtn.hidden = !done.length;
-    historyBtn.setAttribute('aria-expanded', String(f.history));
-    historyBtn.setAttribute('aria-label', `已完成 ${done.length}，查看全部`);
-    fill(historyBtn, h('span', { class: 'done-heading' }, '已完成', h('b', { text: done.length }), icon('chev')),
-      done.slice(0, 3).map((t) => {
-        const at = doneTime(t);
-        return h('span', { class: 'done-preview', title: `${t.title} · ${whoLabel(t.who)}` },
-          h('span', { class: 'done-title', text: t.title }), whoAvatar(t.who),
-          h('small', { text: doneAge(at) }));
-      }));
+  // 已完成的两个入口：「展开到图上」（展开以后是「收起」）和「清单」。open：这会儿是不是展开在图上
+  function renderDone(done, open) {
+    const n = done.length;
+    doneCard.hidden = !n || open;
+    doneBar.hidden = !n || !open;
+    const openBtn = h('button', { class: 'done-act done-open', type: 'button', 'data-keep': 'done:open', 'aria-expanded': String(open),
+      'aria-label': open ? `已完成 ${n} 件，收起` : `已完成 ${n} 件，展开到图上`,
+      text: open ? '收起' : '展开到图上', onclick: () => setDoneOpen(!open) });
+    listBtn = h('button', { class: 'done-act done-listbtn', type: 'button', 'data-keep': 'done:list', 'aria-expanded': String(f.history),
+      'aria-label': `已完成 ${n} 件，清单`, text: '清单', onclick: showHistory });
+    if (open) {
+      fill(doneCard);
+      fill(doneBar, h('span', { class: 'done-count' }, '已完成', h('b', { text: n })), openBtn, listBtn);
+      return;
+    }
+    fill(doneBar);
+    // 最近做完的 3 件各是一个按钮，点了直接看那件任务
+    const rows = done.slice(0, 3).map((t) => h('button', {
+      class: 'done-preview', type: 'button', 'data-keep': `row:${t.id}`, title: `${t.title} · ${whoLabel(t.who)}`,
+      'aria-label': `${t.title}，${whoLabel(t.who)}，看详情`, onclick: () => select(t.id),
+    },
+    h('span', { class: 'done-title', text: t.title }), whoAvatar(t.who), h('small', { text: doneAge(doneTime(t)) })));
+    // 键盘走到窄卡上的按钮时，窄卡要在看得见的地方（自动刷新重画后把焦点放回来的那一下不算，见 quiet）
+    for (const btn of [openBtn, listBtn, ...rows]) {
+      btn.addEventListener('focus', () => {
+        if (!quiet && btn.matches(':focus-visible')) revealBox({ x: 0, y: 0, h: doneCard.offsetHeight }, doneCard.offsetWidth, 0);
+      });
+    }
+    fill(doneCard, h('span', { class: 'done-heading' }, '已完成', h('b', { text: n })),
+      h('span', { class: 'done-acts' }, openBtn, listBtn), rows);
+  }
+
+  // 重画前记下键盘焦点停在哪个按钮上（展开、清单、窄卡上最近做完的那几行、摞卡、点开的那一天的块头），重画后放回去
+  const keepers = () => [...world.querySelectorAll('[data-keep]'), ...doneBar.querySelectorAll('[data-keep]')];
+  function keptFocus() {
+    const a = document.activeElement;
+    return a?.dataset?.keep && (world.contains(a) || doneBar.contains(a)) ? a.dataset.keep : null;
+  }
+  function refocus(keep) {
+    if (keep) keepers().find((el) => el.dataset.keep === keep)?.focus({ preventScroll: true });
+  }
+
+  // 窗口里横着能放下画布上多宽（右边的面板挡住的不算）
+  function roomFor(k = f.k) {
+    return (canvas.getBoundingClientRect().width - 24 - (panel.hidden ? 0 : panel.offsetWidth + 14)) / k;
+  }
+  // 已完成的展开着时默认看哪里（打开任务图、点「展开到图上」都停在这）：给出该放到窗口左边的那个横坐标。
+  // 「正在做」整列看得见的前提下，往左带上最近做完的那 12 张所在的几小列；窗口窄就少带几列，至少带挨着它的那一小列。
+  // 带到的那一小列所在的那一块整块放得下，就从这一块的最左边起：「更早的」那张摞卡和块头不被窗口左边切掉一截
+  function nearDone(k = f.k) {
+    const L = f.L;
+    const room = roomFor(k);
+    const fits = (x) => L.x0 + L.nodeW - (x - L.pad) <= room;
+    const stop = Math.max(L.stops.find(fits) ?? L.stops[L.stops.length - 1], L.recentX);
+    const block = Math.max(...L.dayX.filter((x) => x <= stop));
+    return (fits(block) ? block : stop) - L.pad;
+  }
+  // 画布上看得见的那部分从屏幕上哪里起（横着）：按人看时职位名片盖着左边一条，从名片右边起
+  const stickAt = () => (f.L.lanes.length ? Math.max(0, f.tx + f.L.labelX * f.k) + f.L.labelW * f.k : 12);
+  // 没完成的那几列横着在不在视野里：「正在做」那一列的左边没出窗口右边就算（正拖到后面几列在看也算）；
+  // 它整列在窗口右边外面（正在左边看更早几天）才不算。被右边面板挡住的地方不算窗口里
+  function undoneSeen(L) {
+    const wide = canvas.getBoundingClientRect().width - (panel.hidden ? 0 : panel.offsetWidth + 14);
+    return L.x0 * f.k + f.tx < wide;
+  }
+  // 视野里有没有卡（没完成的、已完成的、摞卡都算；被右边面板挡住的不算）
+  function anySeen() {
+    const r = canvas.getBoundingClientRect();
+    const wide = r.width - (panel.hidden ? 0 : panel.offsetWidth + 14);
+    const x1 = -f.tx / f.k, x2 = (wide - f.tx) / f.k;
+    const y1 = -f.ty / f.k, y2 = (r.height - f.ty) / f.k;
+    for (const p of f.L.pos.values()) {
+      if (p.x + (p.w || f.L.nodeW) > x1 && p.x < x2 && p.y + p.h > y1 && p.y < y2) return true;
+    }
+    return false;
+  }
+  // 收起、铺开、收回这类重排之后：视野里一张卡都没有，就回到打开时停的地方（「正在做」那一列），不让人对着一块空白
+  function backIfBlank() {
+    if (hasGraph() && !anySeen()) fit(true);
+  }
+
+  // 展开到图上、收起：记在这台电脑上，下次打开还是这样
+  function setDoneOpen(open) {
+    f.doneOpen = open;
+    localStorage.setItem('zk.flowDone', open ? 'open' : 'closed');
+    render('done');
+    glide(() => {
+      // 展开的那一下，移到最近做完的那一块和「正在做」都看得到的地方；收起以后窄卡在最左边：
+      // 正看着「正在做」或更早那几列的，带回到窄卡和「正在做」都看得到的地方；已经拖到后面几列去看的不动
+      if (f.L.open) f.tx = 12 - nearDone() * f.k;
+      else if (f.tx > 12 - f.L.x0 * f.k) f.tx = 12;
+      backIfBlank();
+    });
+    refocus('done:open');
+  }
+  // 点摞卡，那一天整天铺开；点那一天的块头，收回到默认的样子（最近做完的那几张留着，更早的回到摞卡）。点的那一块留在原地，右边的跟着让
+  function setDay(key, open) {
+    if (open) f.dayOpen.add(key);
+    else f.dayOpen.delete(key);
+    render('day');
+    glide(() => {
+      // 收回时可能正拖到这一块右边几小列在看（块头是跟着视野走的）：这一块窄回去了，把它的最左边带回视野里，就在刚才块头在的地方
+      const x = open ? undefined : f.L.dayAt.get(key);
+      if (x !== undefined && x * f.k + f.tx < stickAt()) f.tx = stickAt() - x * f.k;
+      backIfBlank();
+    });
+    refocus(`${open ? 'day' : 'stack'}:${key}`);
   }
 
   function showHistory() {
@@ -349,7 +652,7 @@
     select(null);
     closeMonPanel();
     f.history = true;
-    historyBtn.setAttribute('aria-expanded', 'true');
+    listBtn?.setAttribute('aria-expanded', 'true');
     renderHistory(true);
     panel.scrollTop = 0;
     panel.querySelector('button')?.focus({ preventScroll: true });
@@ -415,11 +718,88 @@
       ex.sess ? h('span', { class: 'sess-tag', text: sessionLabel(ex.sess, 10), title: `${sessionLabel(ex.sess)}在做` }) : null,
       id),
     port(t, 'in'), port(t, 'out'));
+    return bindNode(node, t);
+  }
+
+  // 已完成的卡：比没完成的安静、矮，只写标题、负责人、完成时间和外派小标签；只读，没有拉线的小圆点，不能拖去换人
+  function doneNode(t) {
+    const name = whoLabel(t.who);
+    const at = doneTime(t);
+    const day = doneDayKey(at);
+    // 哪一天块头上写着，卡上只写几点：同一天的几小列里看得出先后
+    const when = day ? hhmm(at) : '';
+    const tick = h('span', { class: 'done-at', title: day ? `${ST.done} · ${new Date(at).toLocaleString('zh-CN')}` : ST.done });
+    tick.innerHTML = `<svg viewBox="0 0 12 12" role="img" aria-label="${ST.done}">${ST_ICON.done}</svg>`;
+    if (when) tick.append(h('time', { text: when }));
+    // 外派小标签照现有的画，但不转圈
+    const chips = extrasOf(t, NO_LIVE).chips.map((j) => {
+      const chip = jobChip(j);
+      chip.querySelector('.spin')?.remove();
+      return chip;
+    });
+    const node = h('div', {
+      class: `node past st-done${f.sel === t.id ? ' sel' : ''}${flashing(t.id) ? ' flash' : ''}`,
+      'data-id': t.id, tabindex: '0', role: 'button', title: t.note || t.title,
+    },
+    h('div', { class: 'nt', text: t.title, title: t.title }),
+    h('div', { class: 'nm' }, whoAvatar(t.who), h('span', { class: 'owner', text: name, title: name }), tick),
+    chips.length ? h('div', { class: 'jobs' }, chips) : null);
+    return bindNode(node, t);
+  }
+
+  // 摞卡：一天里没铺开的那些，写日期、件数和做得最多的几个负责人。整天都没铺开的写「12 月 17 日 5 件」；
+  // 只铺开了最近几张的，放在这一块的最左边，写「今天更早的 33 件」。点一下，这一天整天铺开
+  function stackCard(day, now) {
+    const label = doneDayLabel(day.key, now);
+    const part = day.spread.length > 0;
+    const name = part ? `${label}更早的` : label;
+    const n = day.piled.length;
+    const count = new Map();
+    for (const t of day.piled) count.set(laneOf(t), (count.get(laneOf(t)) || 0) + 1);
+    const who = [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([lane]) => lane);
+    const id = `day:${day.key}`;
+    const el = h('button', {
+      class: 'done-stack', type: 'button', 'data-id': id, 'data-keep': `stack:${day.key}`, 'aria-expanded': 'false',
+      'aria-label': `${name} ${n} 件，铺开这一天`, title: `${name} · ${n} 件（${who.map(whoLabel).join('、')}${count.size > who.length ? ' 等' : ''}），点一下铺开`,
+      onclick: () => setDay(day.key, true),
+    },
+    // 日期和「更早的」各是一段：放不下一行时整段换到下一行，不从中间断开
+    h('span', { class: 'ds-day' }, h('span', { text: label }), part ? h('span', { text: '更早的' }) : null),
+    h('span', { class: 'ds-meta' }, h('b', { text: `${n} 件` }), h('span', { class: 'ds-faces' }, who.map((w) => whoAvatar(w)))));
+    el.addEventListener('focus', () => {
+      if (!quiet && el.matches(':focus-visible')) revealBox(f.L.pos.get(id));
+    });
+    return el;
+  }
+
+  // 已完成那一天的块头：写日期和这一天一共几件（铺开的加摞卡里的），画在这一块的最左边，样子和别的列头一样。
+  // 一块不止一列宽时（span）下面有一条细线画到这一块的右边，块头还会跟着视野走（stickHeads）。整天是用户点开的才是按钮，点一下收回到默认的样子
+  function dayHead(day, now) {
+    const label = doneDayLabel(day.key, now);
+    const n = day.tasks.length;
+    const attrs = { class: 'col-head past' + (day.w > f.L.nodeW ? ' span' : ''), style: { left: day.x + 'px', '--day-w': day.w + 'px' } };
+    const kids = [h('span', { class: 'cn', text: label }), h('span', { class: 'col-count', text: n })];
+    if (!day.opened) return h('div', attrs, kids);
+    const head = h('button', {
+      ...attrs, type: 'button', 'data-keep': `day:${day.key}`, 'aria-expanded': 'true',
+      'aria-label': `${label} ${n} 件，收回这一天`, title: '收回这一天', onclick: () => setDay(day.key, false),
+    },
+    kids, h('span', { class: 'col-fold', text: '收回' }));
+    head.addEventListener('focus', () => {
+      // 块头跟着视野走过的，按它现在在的地方算
+      if (!quiet && head.matches(':focus-visible')) revealBox({ x: day.x + (f.L.heads.find((s) => s.el === head)?.dx || 0), y: 0, h: HEAD_H });
+    });
+    return head;
+  }
+
+  // 没完成的卡和已完成的卡共用：悬停、聚焦点亮前后整条链，点击或回车打开右边的面板
+  function bindNode(node, t) {
     node.addEventListener('pointerdown', (e) => nodeDown(e, t, node));
     node.addEventListener('pointerenter', () => { f.hover = t.id; highlight(); });
     node.addEventListener('pointerleave', () => { f.hover = null; highlight(); });
     node.addEventListener('focus', () => {
-      if (!f.drag && !f.link && f.focus !== t.id) {
+      // 鼠标按下时焦点也会落上来：正按着拖（拖卡片、按着做完的卡拖画布、拉线）就不挪视图，不然和拖动打架
+      if (!f.drag && !f.pan && !f.link && f.focus !== t.id) {
         f.hover = null;
         reveal(t.id);
       }
@@ -436,13 +816,18 @@
     return node;
   }
 
-  function render() {
+  // by：这次重画是谁引起的，决定画面上哪里不动。
+  //   'day'：点摞卡、点块头，点的那一块留在原地；
+  //   'done'：点展开、收起，没完成的各列在屏幕上不动（接着 setDoneOpen 再挪到该看的地方）；
+  //   不写：自动刷新这类。没完成的那几列在视野里，它们在屏幕上不动；「正在做」整列在窗口右边外面（正在左边看更早几天），视图不动，眼前的卡留在原地
+  function render(by = '') {
     const all = T.tasks;
     const level = taskLevels(all);
     const tasks = taskOrder(all, level);
     const done = all.filter((t) => t.status === 'done').sort((a, b) => (Date.parse(doneTime(b)) || 0) - (Date.parse(doneTime(a)) || 0) || taskNum(b) - taskNum(a));
     const previous = f.L;
     const focused = nodesEl.contains(document.activeElement) ? f.focus : null;
+    const kept = keptFocus();
     f.focus = f.hover = null;
     if (!done.length) {
       f.history = false;
@@ -453,13 +838,19 @@
       f.sel = null;
       f.edge = null;
     }
+    // 已完成的展开到图上：一天一块，最近做完的那 12 张和用户点开的那几天画成卡片，其余的收在摞卡里。
+    // 按进度看一小列最多 6 张；按人看各行排各的，一行里最多摞 3 张高
+    const now = Date.now();
+    const person = f.group === 'person';
+    const days = f.doneOpen ? doneColumns(done, { at: doneTime, open: f.dayOpen, per: person ? DONE_PER_LANE : DONE_PER, lane: person ? laneOf : undefined }) : [];
+    const open = days.length > 0;
     renderBar(all);
     renderFreezeBar(all);
     renderTicker();
-    renderDone(done);
-    zoom.hidden = !tasks.length;
+    renderDone(done, open);
+    zoom.hidden = !tasks.length && !open;
     const empty = $('flowEmpty');
-    empty.hidden = !!tasks.length;
+    empty.hidden = !!tasks.length || open;
     if (!tasks.length) {
       fill(empty, h('div', { class: 'empty-card' },
         done.length ? null : h('div', { class: 'empty-faces' }, S.roles.slice(0, 5).map((r) => avatar(r))),
@@ -471,26 +862,60 @@
     const live = liveActions(tasks);
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const nodes = tasks.map((t) => taskNode(t, live, byId));
-    const L = f.L = { ...layout(tasks, level, nodes, done), ...dependencies(tasks), nodes, byId, done };
+    for (const day of days) {
+      day.nodes = day.spread.map(doneNode);
+      day.el = day.piled.length ? stackCard(day, now) : null;
+    }
+    const piles = days.filter((d) => d.el);
+    const L = f.L = {
+      ...layout(tasks, level, nodes, done, days),
+      // 展开时已完成的也算在前后关系里（线照画、整条链照亮）；没展开时和以前一样只看没完成的
+      ...dependencies(open ? [...tasks, ...done] : tasks),
+      nodes: [...days.flatMap((d) => d.nodes), ...nodes],
+      stacks: piles.map((d) => ({ el: d.el, ids: d.piled.map((t) => t.id) })),
+      // 没铺开的任务 → 它那天的摞卡
+      pileOf: new Map(piles.flatMap((d) => d.piled.map((t) => [t.id, d.el.dataset.id]))),
+      byId, done,
+      // 会跟着视野走的块头（不止一列宽的那几块），下面画好了再填
+      heads: [],
+    };
     empty.style.left = done.length ? L.doneSpace + 12 + 'px' : '';
-    placeNodes(nodes, previous);
+    // 已完成的那几列有增减时，「正在做」往后的各列在屏幕上不动
+    let shift = by !== 'day' && previous && f.fitted && (previous.open || L.open) ? L.x0 - previous.x0 : 0;
+    // 自动刷新时「正在做」那一列在窗口右边外面（正在左边看更早几天，刚好又做完一件）：更早那几天在画布上的位置本来就不变，视图不动，眼前的卡就留在原地
+    if (shift && !by && !undoneSeen(previous)) shift = 0;
+    f.tx -= shift * f.k;
+    placeNodes([...L.nodes, ...L.stacks.map((s) => s.el)], previous, shift);
     labelsEl.hidden = !L.lanes.length;
     labelsEl.style.height = L.height + 'px';
     fill(lanesEl, L.lanes.map((l) => h('div', { class: 'lane', 'data-lane': l.key, style: { top: l.top + 'px', height: l.height + 'px' } })));
+    const busy = new Set(tasks.map(laneOf));
     fill(labelsEl, L.lanes.map((l) => {
       const r = l.key === 'user' ? null : roleById(l.key);
       const name = l.key === 'user' ? '你' : r?.name || '原职位已删除';
-      const detail = l.key === 'user' ? '拍板、验收' : r ? prettyModel(r.model) : '记得把任务改派给别人';
-      return h('div', { class: 'lane-label', title: `${name} · ${detail}`, style: { top: l.top + l.height / 2 + 'px' } },
-        l.key === 'user' ? avatar('user') : avatar(r), h('div', {}, h('b', { text: name }), h('small', { text: detail })));
+      // 职位删掉了、这一行只剩做完的活：没有要改派的
+      const detail = l.key === 'user' ? '拍板、验收' : r ? prettyModel(r.model) : busy.has(l.key) ? '记得把任务改派给别人' : '';
+      return h('div', { class: 'lane-label', title: detail ? `${name} · ${detail}` : name, style: { top: l.top + l.height / 2 + 'px' } },
+        l.key === 'user' ? avatar('user') : avatar(r), h('div', {}, h('b', { text: name }), detail ? h('small', { text: detail }) : null));
     }));
-    fill(colsEl, L.cols.map((lv) => colHead(tasks.filter((t) => level.get(t.id) === lv), lv, L.colX.get(lv))));
+    const spreadDays = days.filter((d) => d.nodes.length);
+    const dayHeads = spreadDays.map((d) => dayHead(d, now));
+    L.heads = spreadDays.map((d, i) => ({ el: dayHeads[i], x: d.x, room: d.w - L.nodeW, dx: 0 })).filter((s) => s.room > 0);
+    fill(colsEl, dayHeads,
+      L.cols.map((lv) => colHead(tasks.filter((t) => level.get(t.id) === lv), lv, L.colX.get(lv))),
+      L.allSet ? h('div', { class: 'flow-allset', style: { left: L.x0 + 'px' } }, h('b', { text: '都做完了' }),
+        h('button', { class: 'btn small primary', type: 'button', text: '智能加任务', onclick: openPlan })) : null);
     renderEdges();
-    if (!f.fitted || !tasks.length) fit(true);
+    if (!f.fitted || !hasGraph()) fit(true);
     else applyView();
     if (focused && L.pos.has(focused)) {
       f.focus = focused;
-      nodes.find((n) => n.dataset.id === focused).focus({ preventScroll: true });
+      L.nodes.find((n) => n.dataset.id === focused).focus({ preventScroll: true });
+    } else {
+      // 自动刷新把焦点放回原来的按钮：不挪视图。用户自己点的展开、收起、铺开、收回不拦（键盘按的，焦点落到的按钮要看得见）
+      quiet = !by;
+      refocus(kept);
+      quiet = false;
     }
   }
 
@@ -614,13 +1039,29 @@
     const availW = r.width - 24 - (panel.hidden ? 0 : panel.offsetWidth + 14);
     const availH = r.height - (ticker.hidden ? 62 : 108);
     if (!readable) stopMotion();
-    const all = Math.max(0.01, Math.min(1, availW / L.width, availH / L.height));
+    // 从画布上的 from 起往右全放进窗口，要缩到多少
+    const scale = (from) => Math.max(0.01, Math.min(1, availW / (L.width - from), availH / L.height));
+    // 「看全部」把铺开的已完成也算进去，从最早铺开的那一块算起；它左边更早几天的摞卡很小，一起放进来还不低于 FIT_MIN 就也算上
+    const far = L.open ? L.stops[0] - L.pad : L.fitLeft;
+    let left = readable ? L.home : scale(far) >= FIT_MIN ? far : L.fitLeft;
+    const all = scale(left);
     // 首屏至少放下前两列；再远的列可以平移查看。
-    const first = L.x0 + Math.min(2, L.cols.length) * L.colW - L.gap;
+    const first = L.x0 - left + Math.min(2, L.cols.length) * L.colW - L.gap;
     f.k = readable && all < 0.85 ? Math.max(0.85, Math.min(1, availW / first)) : all;
-    if (!L.nodes.length) f.k = 1;
-    f.tx = f.ty = 12;
-    f.fitted = !!L.nodes.length;
+    // 「看全部」时已完成的铺开得多、装不下：不缩到看不清，停在 FIT_MIN。没完成的各列放得下就都留着，再往左能带几小列、几张摞卡就带几个；
+    // 连没完成的都放不下，就保证「正在做」和它左边最近的那几小列在视野里，其余的拖着看
+    if (!readable && L.open && all < FIT_MIN) {
+      f.k = FIT_MIN;
+      const whole = L.stops.find((x) => L.width - (x - L.pad) <= availW / FIT_MIN);
+      left = whole === undefined ? nearDone(FIT_MIN) : whole - L.pad;
+    }
+    // 打开时已完成的展开着：停的地方和刚点完「展开到图上」一样（「正在做」和它左边最近的那一块），不用自己往左拖才看得到
+    if (readable && L.open) left = nearDone(f.k);
+    const any = hasGraph();
+    if (!any) f.k = 1;
+    f.tx = 12 - left * f.k;
+    f.ty = 12;
+    f.fitted = any;
     applyView();
   }
   function zoomBy(m, cx, cy) {
@@ -639,7 +1080,7 @@
     const ps = f.L?.pos.get(id);
     if (ps) revealBox(ps);
   }
-  function revealBox(ps, width = f.L.nodeW, inset = labelsEl.hidden ? 0 : labelsEl.offsetWidth) {
+  function revealBox(ps, width = ps.w || f.L.nodeW, inset = labelsEl.hidden ? 0 : labelsEl.offsetWidth) {
     const r = canvas.getBoundingClientRect();
     const left = inset * f.k + 12;
     const right = r.width - (panel.hidden ? 16 : panel.offsetWidth + 26);
@@ -660,7 +1101,7 @@
     'wheel',
     (e) => {
       e.preventDefault();
-      if (!f.L?.nodes.length) return;
+      if (!hasGraph()) return;
       const r = canvas.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
       else {
@@ -674,8 +1115,8 @@
     { passive: false },
   );
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node, button') || e.button !== 0 || f.link) return;
-    if (!f.L?.nodes.length) return select(null);
+    if (e.target.closest('.node, button, .flow-donebar') || e.button !== 0 || f.link) return;
+    if (!hasGraph()) return select(null);
     stopMotion();
     // 按在线上：没拖动就算点中这条线，拖了就是拖画布
     const hit = e.target.closest('path.hit');
@@ -697,11 +1138,20 @@
   const endPointer = (e) => {
     if (f.link) linkEnd(e.type === 'pointercancel');
     else if (f.pan) {
-      const { moved, edge } = f.pan;
+      const { moved, edge, open } = f.pan;
       f.pan = null;
       canvas.classList.remove('panning');
-      if (!moved && edge) pickEdge(edge);
-      else if (!moved && (f.sel || f.edge || f.history)) select(null);
+      if (moved) {
+        // 按着已完成的卡拖了画布：按下时焦点落到了这张卡上，松手拿掉。不然它那条链一直亮着，别的卡一直是淡的
+        const a = document.activeElement;
+        if (open && a?.dataset?.id === open && nodesEl.contains(a)) a.blur();
+        return;
+      }
+      // 按在已完成的卡上没拖动：点开这件任务
+      if (open) {
+        if (e.type !== 'pointercancel') select(open);
+      } else if (edge) pickEdge(edge);
+      else if (f.sel || f.edge || f.history) select(null);
     } else if (f.drag) dragEnd(e);
   };
   canvas.addEventListener('pointerup', endPointer);
@@ -729,7 +1179,11 @@
     if (e.button !== 0 || f.link) return;
     e.stopPropagation();
     stopMotion();
-    f.drag = { t, node, x: e.clientX, y: e.clientY, moved: false, lane: laneOf(t) };
+    // 已完成的卡只读，不能拖去换人：按住拖动就是拖画布，没拖动算点开
+    if (t.status === 'done') {
+      f.pan = { x: e.clientX, y: e.clientY, tx: f.tx, ty: f.ty, moved: false, edge: null, open: t.id };
+      canvas.classList.add('panning');
+    } else f.drag = { t, node, x: e.clientX, y: e.clientY, moved: false, lane: laneOf(t) };
     canvas.setPointerCapture(e.pointerId);
   }
   function dragMove(e) {
@@ -787,6 +1241,8 @@
     for (const id of f.L.byId.keys()) {
       why.set(id, id === t.id ? '不能连自己' : linked.has(id) ? '已经连着了' : blocked.has(id) ? '会互相等待' : '');
     }
+    // 铺在图上的已完成的卡只读，线连不到它上面
+    for (const n of f.L.nodes) if (!why.has(n.dataset.id)) why.set(n.dataset.id, '已经做完了');
     f.link = { id: t.id, side, ax: side === 'out' ? ps.x + f.L.nodeW : ps.x, ay: ps.y + ps.h / 2, cx: e.clientX, cy: e.clientY, why, over: null };
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
@@ -914,7 +1370,7 @@
     const wasHistory = f.history;
     f.history = false;
     f.historySig = '';
-    historyBtn.setAttribute('aria-expanded', 'false');
+    listBtn?.setAttribute('aria-expanded', 'false');
     f.sel = id;
     f.edge = null;
     if (id) {
@@ -926,7 +1382,7 @@
     panel.scrollTop = 0;
     if (f.L) renderEdges();
     if (id) reveal(id);
-    if (wasHistory) (id ? panel.querySelector('button') : historyBtn)?.focus({ preventScroll: true });
+    if (wasHistory) (id ? panel.querySelector('button') : listBtn)?.focus({ preventScroll: true });
   }
   // 任务有变化时面板能不能整块重画：改了还没保存的（字、负责人、状态、等待的任务）不冲掉；
   // 焦点停在折叠按钮上不算在改，照常刷新，keepFold 会把焦点放回去
@@ -1349,9 +1805,10 @@
     if (!f.visible || f.drag || f.link || f.pan) return;
     syncProject();
     const p = currentProject();
-    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t]);
+    // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去
+    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now())]);
     if (sig === f.sig) {
-      historyBtn.querySelectorAll('small').forEach((el, i) => {
+      doneCard.querySelectorAll('small').forEach((el, i) => {
         if (!f.L?.done[i]) return;
         const age = doneAge(doneTime(f.L.done[i]));
         if (el.textContent !== age) el.textContent = age;
@@ -1381,6 +1838,7 @@
       f.sig = '';
       f.history = false;
       f.historySig = '';
+      f.dayOpen = new Set();
       f.L = null;
       f.flash = null;
       panel.hidden = true;
