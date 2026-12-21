@@ -193,6 +193,30 @@
 .field .deps input { width: auto; padding: 0; box-shadow: none; flex: none; }
 .panel-acts { display: flex; gap: 6px; justify-content: space-between; margin-top: 6px; }
 
+/* 花了多少：五段横条，下面列名称和数字（monitor.js 的 costBox、costParts）。用量报表「花在哪些任务上」也用这五段 */
+.cost-main { --cp: var(--accent); }
+.cost-first { --cp: var(--st-done); }
+.cost-review { --cp: var(--ink3); }
+.cost-redo { --cp: var(--st-review); }
+.cost-failed { --cp: var(--st-blocked); }
+.cost-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.cost-bar i { min-width: 3px; background: var(--cp); }
+.cost-list { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cost-list > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cost-list i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--cp); }
+.cost-list b { font-weight: 600; color: var(--ink); }
+.cost { margin: 2px 0 12px; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.flow-panel .cost { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cost-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.cost-sum b { font-size: 15px; font-weight: 650; color: var(--ink); }
+.cost-sum small { font-size: 11.5px; color: var(--ink3); }
+.cost .cost-bar { margin: 6px 0; }
+.cost .cost-list { flex-direction: column; }
+.cost .cost-list b { margin-left: auto; }
+.cost-eng { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.cost-eng span { white-space: nowrap; }
+.cost-note { margin-top: 4px; line-height: 1.5; color: var(--ink3); }
+
 /* 冻结 */
 .flow-freeze { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 12.5px; color: color-mix(in srgb, var(--frozen) 75%, var(--ink)); background: color-mix(in srgb, var(--frozen) 9%, var(--card)); border-bottom: 1px solid color-mix(in srgb, var(--frozen) 22%, transparent); }
 .flow-freeze > .snow { width: 14px; height: 14px; color: var(--frozen); }

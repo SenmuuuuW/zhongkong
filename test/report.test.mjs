@@ -73,7 +73,7 @@ function reportPage(post) {
   const daily = { kind: 'daily', id: '2026-12-16', from: now, to: now + 86400000, status: 'text-failed' };
   const older = { ...daily, id: '2026-12-15' };
   const reports = [daily, older, { ...daily, kind: '7d' }, { ...daily, kind: 'weekly' }];
-  const posts = [], messages = [];
+  const posts = [], messages = [], jumps = [];
   const bar = {}, body = { dataset: {}, classList: { add() {}, remove() {} } };
   const ctx = vm.createContext({
     ENGINE_NAME,
@@ -84,6 +84,11 @@ function reportPage(post) {
     h: (tag, attrs, ...kids) => ({ tag, ...attrs, kids: kids.flat().filter(Boolean) }),
     fill: (el, ...kids) => { el.kids = kids.flat().filter(Boolean); },
     icon: () => null,
+    setInterval: () => 0,
+    S: { projects: [{ name: '甲' }, { name: '乙' }] },
+    mainRole: () => null,
+    showPage: (name) => jumps.push(`页面 ${name}`),
+    showView: (name) => jumps.push(`视图 ${name}`),
     toast: (...args) => messages.push(args),
     api: async (url, opts) => {
       if (opts?.method === 'POST') {
@@ -95,12 +100,17 @@ function reportPage(post) {
       return { ...r };
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(REPO, 'app/public/report.js'), 'utf8'), ctx, { filename: 'report.js' });
+  // 五段横条（costParts）在 monitor.js 里，和 index.html 一样先载入它
+  for (const file of ['monitor.js', 'report.js']) vm.runInContext(fs.readFileSync(path.join(REPO, 'app/public', file), 'utf8'), ctx, { filename: file });
+  ctx.openTaskIn = (project, id) => jumps.push(`任务 ${project} ${id}`);
   const view = ctx.views.report;
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   const nodes = (el) => [el, ...(el.kids || []).flatMap(nodes)];
   return {
-    daily, posts, messages, bar, reports, ctx, body,
+    daily, posts, messages, jumps, bar, reports, ctx, body,
+    all: (cls) => nodes(body).filter((el) => String(el.class || '').split(' ').includes(cls)),
+    titles: () => nodes(body).filter((el) => el.tag === 'h3').map((el) => el.text),
+    say: (el) => nodes(el).map((x) => x.text || (typeof x === 'string' ? x : '')).filter(Boolean).join(' '),
     button: () => nodes(body).find((el) => el.tag === 'button'),
     text: () => nodes(body).map((el) => el.text || (typeof el === 'string' ? el : '')).join(''),
     open: async (r) => { view.open(r.kind, r.id); await flush(); },
@@ -178,4 +188,58 @@ test('最近 7 天补写出错用页面提示，409 跟进真实进度，晚到�
   await p.flush();
   assert.equal(p.button().text, '正在写…');
   assert.deepEqual(p.posts, Array(3).fill('/api/reports/7d/2026-12-16/retry'));
+});
+
+// 花在哪些任务上：各行加起来正好是这一期总用量 100 万
+const withTasks = () => ({
+  status: 'numbers-only', series: [], numbers: { total: 1000000, prevTotal: null, cacheRate: null, cached: 0, waste: 0 },
+  byTask: [
+    { project: '甲', task: 't83', title: '大改导航', total: 500000, parts: { main: 200000, first: 0, review: 50000, redo: 150000, failed: 100000 } },
+    { project: '乙', task: 't1', title: '先记账', total: 200000, parts: { main: 0, first: 195000, review: 5000, redo: 0, failed: 0 } },
+    { project: '甲', task: 't12', title: '', total: 100000, parts: { main: 100000, first: 0, review: 0, redo: 0, failed: 0 } },
+  ],
+  taskOther: { rest: 50000, none: 150000 },
+});
+
+test('报表：各项目占比下面列出最贵的任务，五段写名称和数字、为 0 的不列，最后是其他任务和没归到任务的', async () => {
+  const p = reportPage();
+  Object.assign(p.daily, withTasks());
+  await p.open(p.daily);
+  assert.deepEqual(p.titles(), ['各时段用量', '各职位占比', '各项目占比', '花在哪些任务上', '额度变化']);
+  assert.deepEqual(p.all('rp-task').map(p.say), [
+    '大改导航 甲 · t83 50.0 万 50% 项目经理 20.0 万 审查 5.0 万 返工和接替 15.0 万 没做成 10.0 万',
+    '先记账 乙 · t1 20.0 万 20% 首次 19.5 万 审查 5,000',
+    '已删的任务 t12 甲 10.0 万 10% 项目经理 10.0 万',
+    '其他任务 5.0 万 5%',
+    '没归到任务的 15.0 万 15%',
+  ]);
+  assert.deepEqual(p.all('cost-bar')[0].kids.map((el) => [el.class, el.style.flex]), [['cost-main', '200000'], ['cost-review', '50000'], ['cost-redo', '150000'], ['cost-failed', '100000']]);
+  assert.deepEqual(p.all('rp-task').map((el) => el.style?.['--w']), ['100.0%', '40.0%', '20.0%', undefined, undefined], '横条按最贵的那件比');
+});
+
+test('报表：点一件任务先切到任务图再打开它；已删的任务点不了；项目不在了留在报表', async () => {
+  const p = reportPage();
+  Object.assign(p.daily, withTasks());
+  await p.open(p.daily);
+  const rows = p.all('rp-task');
+  assert.deepEqual(rows.map((el) => el.tag), ['button', 'button', 'div', 'div', 'div']);
+  rows[1].onclick();
+  assert.deepEqual(p.jumps, ['页面 project', '视图 flow', '任务 乙 t1']);
+  p.jumps.length = 0;
+  p.ctx.S.projects = [];
+  rows[0].onclick();
+  assert.deepEqual(p.jumps, ['任务 甲 t83'], '由 openTaskIn 提示找不到项目，不离开报表');
+});
+
+test('报表：没有 byTask 的旧报表不出这张卡；其他任务、没归到任务的为 0 时不列', async () => {
+  const p = reportPage();
+  Object.assign(p.daily, withTasks(), { taskOther: { rest: 0, none: 0 } });
+  await p.open(p.daily);
+  assert.equal(p.all('rp-task').length, 3);
+  assert.doesNotMatch(p.text(), /其他任务|没归到任务的/);
+  delete p.daily.byTask;
+  delete p.daily.taskOther;
+  await p.open(p.daily);
+  assert.deepEqual(p.titles(), ['各时段用量', '各职位占比', '各项目占比', '额度变化']);
+  assert.equal(p.all('rp-task').length, 0);
 });

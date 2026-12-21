@@ -703,6 +703,64 @@ function processView(t) {
   );
 }
 
+// ---------- 一件任务花了多少 ----------
+// 10 万以上不带小数，和右栏「对话容量」一个写法
+const tokenText = (n) => (n >= 100000 ? `${Math.round(n / 10000).toLocaleString('zh-CN')} 万` : n >= 10000 ? `${(n / 10000).toFixed(1)} 万` : Math.round(n || 0).toLocaleString('zh-CN'));
+// 五段横条，下面列名称和数字（为 0 的不列）；颜色在 flow.css 的 .cost-*。用量报表「花在哪些任务上」也用，数字按报表的写法传 num。
+// 报表里整行是一个按钮，所以里面全用 span
+function costParts(parts, num = tokenText) {
+  const names = { main: pmName(), first: '首次', review: '审查', redo: '返工和接替', failed: '没做成' };
+  const rows = Object.entries(names).filter(([k]) => parts?.[k] > 0);
+  return [
+    h('span', { class: 'cost-bar', 'aria-hidden': 'true' }, rows.map(([k]) => h('i', { class: `cost-${k}`, style: { flex: String(parts[k]) } }))),
+    h('span', { class: 'cost-list' }, rows.map(([k, name]) => h('span', {}, h('i', { class: `cost-${k}` }), h('span', { text: name }), h('b', { text: num(parts[k]) })))),
+  ];
+}
+
+// 每个项目的账：项目名 → { at, tasks, reading }。两处面板共用，1 分钟内读过（没读到也算）就不再读，同时要的合成一次。
+// 没读到时留着上次的数字；一次都没读到过（旧后台没有这个接口）就是空的，页面上不出现这一块
+const LEDGER_FRESH = 60000;
+const ledgers = new Map();
+function loadLedger(project) {
+  if (!ledgers.has(project)) ledgers.set(project, { at: 0, tasks: {}, reading: null });
+  const c = ledgers.get(project);
+  if (c.reading || Date.now() - c.at < LEDGER_FRESH) return c;
+  c.at = Date.now();
+  c.reading = api(`/api/projects/${enc(project)}/ledger`)
+    .then((d) => (c.tasks = d.tasks || {}))
+    .catch(() => {})
+    .then(() => (c.reading = null));
+  return c;
+}
+// 手上有数字就马上画好，正在读的等读到再画。只画自己这一块：面板里别的地方不动，换了任务以后旧的这块已经不在页面上了
+function costBox(t) {
+  const box = h('div', { class: 'cost', hidden: true });
+  const c = loadLedger(T.project);
+  const draw = () => paintCost(box, c.tasks[t.id]);
+  draw();
+  c.reading?.then(draw);
+  return box;
+}
+function paintCost(box, c) {
+  const show = c?.total > 0 || c?.unmetered > 0 || c?.running > 0;
+  box.hidden = !show;
+  if (!show) return fill(box);
+  const engines = Object.entries(ENGINE_NAME).filter(([k]) => c.engines?.[k] > 0);
+  const notes = [
+    c.inferred > 0 ? `${pmName()}这部分有 ${tokenText(c.inferred)}${c.inferred >= 10000 ? '' : ' '}是按前后文推算的` : '',
+    c.unmetered > 0 ? `有 ${c.unmetered} 项外派没有用量记录，没算进来` : '',
+    c.running > 0 ? `还有 ${c.running} 项在跑，做完再算` : '',
+  ].filter(Boolean);
+  fill(
+    box,
+    h('div', { class: 'block-title', text: '花了多少' }),
+    c.total > 0 ? h('div', { class: 'cost-sum' }, h('b', { text: `合计 ${tokenText(c.total)}` }), c.cached > 0 ? h('small', { text: `另有重复读取 ${tokenText(c.cached)}` }) : null) : null,
+    c.total > 0 ? costParts(c.parts) : null,
+    engines.length ? h('div', { class: 'cost-eng' }, engines.map(([k, name]) => h('span', { text: `${name} ${tokenText(c.engines[k])}` }))) : null,
+    notes.map((text) => h('div', { class: 'cost-note', text })),
+  );
+}
+
 // 交给你的任务：做完了自己标（当前进展的「待你处理」和进程面板里都有）
 function userDoneBtn(project, t) {
   const btn = h('button', {
@@ -783,6 +841,7 @@ function drawMonPanel() {
     t.note ? h('div', { class: 'mp-note', text: t.note }) : null,
     h('div', { class: 'block-title', text: '进程' }),
     processView(t),
+    costBox(t),
     h(
       'div',
       { class: 'mp-acts' },

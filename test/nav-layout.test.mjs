@@ -1535,6 +1535,141 @@ test('验收单和交接卡的样式：一行不撑宽、颜色走变量、没�
   assert.match(fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8'), /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
 });
 
+// ---------- 一件任务花了多少 ----------
+const COST = {
+  total: 4540000, cached: 51200000, parts: { main: 1200000, first: 0, review: 540000, redo: 1620000, failed: 1180000 },
+  engines: { claude: 1340000, codex: 3200000, gemini: 0 }, inferred: 380000, jobs: 9, unmetered: 1, running: 2,
+};
+const COST_TEXT = '花了多少 合计 454 万 另有重复读取 5,120 万 项目经理 120 万 审查 54 万 返工和接替 162 万 没做成 118 万 Claude Code 134 万 Codex 320 万 '
+  + '项目经理这部分有 38 万是按前后文推算的 有 1 项外派没有用量记录，没算进来 还有 2 项在跑，做完再算';
+const okJson = (body) => ({ ok: true, status: 200, json: async () => body });
+// 甲有 t1、t2、t3。reply(第几次)：记账接口这次回什么；asked 记下问过的地址；clock 是页面上的钟
+function costHarness(reply) {
+  const asked = [];
+  const h = flowHarness({
+    fetchImpl: async (url) => {
+      if (!String(url).endsWith('/ledger')) return okJson({ items: [], events: [], context: [], tasks: [] });
+      asked.push(decodeURIComponent(String(url)));
+      return reply(asked.length);
+    },
+  });
+  h.run("T.tasks = [task(1, 'doing'), task(2, 'doing'), task(3, 'doing')]; globalThis.clock = Date.now(); Date.now = () => clock;");
+  return Object.assign(h, {
+    asked,
+    cost: (panel) => h.$(panel).querySelector('.cost'),
+    // 在任务图里点开一件
+    pick: async (id) => {
+      if (!h.$('flowNodes').children.length) {
+        h.run('views.flow.show()');
+        await h.run('views.flow.update()');
+      }
+      h.$('flowNodes').querySelector(`[data-id="${id}"]`).fire('keydown', { key: 'Enter' });
+    },
+  });
+}
+
+test('花了多少：在「进程」下面写合计、五段、按工具分和三句说明，为 0 的不列；同一个项目 1 分钟内只读一次', async () => {
+  const running = { ...COST, total: 0, cached: 0, parts: {}, engines: {}, inferred: 0, unmetered: 0, running: 1 };
+  const { run, $, textOf, asked, cost, pick } = costHarness(() => okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST, t2: running } }));
+  await pick('t1');
+  await settle();
+  const box = cost('flowPanel');
+  assert.equal(box.hidden, false);
+  assert.equal($('flowPanel').children.indexOf(box), 2, '紧跟在标题、进程后面');
+  assert.equal(textOf(box), COST_TEXT);
+  assert.deepEqual(box.querySelector('.cost-bar').children.map((el) => [el.className, el.style.flex]),
+    [['cost-main', '1200000'], ['cost-review', '540000'], ['cost-redo', '1620000'], ['cost-failed', '1180000']]);
+
+  await pick('t2');
+  assert.equal(textOf(cost('flowPanel')), '花了多少 还有 1 项在跑，做完再算', '一笔都没记上、还在跑：不写「合计 0」');
+  await pick('t3');
+  assert.deepEqual([cost('flowPanel').hidden, textOf(cost('flowPanel'))], [true, ''], '没有这件任务的数据：整块不出现');
+  assert.deepEqual(asked, ['/api/projects/甲/ledger']);
+  run('clock += 61000');
+  await pick('t1');
+  assert.equal(asked.length, 2);
+  assert.equal(textOf(cost('flowPanel')), COST_TEXT, '再读的时候先放着上次的数字');
+
+  assert.equal(run("[0, 3200, 12345, 380000, 51200000].map(tokenText).join('、')"), '0、3,200、1.2 万、38 万、5,120 万');
+  run("S.roles[0].name = '老王'");
+  await pick('t1');
+  assert.match(textOf(cost('flowPanel')), /老王 120 万.*老王这部分有 38 万是按前后文推算的/, '项目经理改过名字时写改过的');
+});
+
+test('花了多少：读到一半换了任务，只画现在这件的；正在写的字、光标都不动', async () => {
+  const later = Promise.withResolvers();
+  const { $, doc, textOf, asked, cost, pick } = costHarness(() => later.promise);
+  await pick('t1');
+  assert.equal(cost('flowPanel').hidden, true, '还没读到：不占地方');
+  await pick('t2');
+  const desc = $('flowPanel').querySelector('textarea');
+  desc.value = '改到一半';
+  desc.focus();
+  const second = { ...COST, total: 20000, parts: { ...COST.parts, main: 0, first: 20000, review: 0, redo: 0, failed: 0 }, engines: { codex: 20000 } };
+  later.resolve(okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST, t2: second } }));
+  await settle();
+  assert.equal($('flowPanel').querySelectorAll('.cost').length, 1);
+  assert.match(textOf(cost('flowPanel')), /合计 2\.0 万 .*首次 2\.0 万/);
+  assert.doesNotMatch(textOf(cost('flowPanel')), /454/);
+  assert.equal($('flowPanel').querySelector('textarea'), desc, '输入框没被重画');
+  assert.equal(desc.value, '改到一半');
+  assert.equal(doc.activeElement, desc);
+  assert.equal(asked.length, 1, '两件任务要的是同一份账');
+});
+
+test('花了多少：旧后台没有接口、读失败、还没算过时整块不出现，不报错，1 分钟内也不再问', async () => {
+  const replies = {
+    404: () => ({ ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) }),
+    500: () => ({ ok: false, status: 500, json: async () => ({}) }),
+    断网: () => { throw new Error('Failed to fetch'); },
+    还没算过: () => okJson({ updated: null, tasks: {} }),
+  };
+  for (const [name, reply] of Object.entries(replies)) {
+    const { run, $, textOf, asked, cost, pick } = costHarness(reply);
+    run("openProcess('t1')");
+    await settle();
+    run('renderMonPanel()');
+    assert.deepEqual([cost('monPanel').hidden, textOf(cost('monPanel'))], [true, ''], name);
+    await pick('t1');
+    await settle();
+    assert.deepEqual([cost('flowPanel').hidden, textOf(cost('flowPanel'))], [true, ''], name);
+    assert.equal(asked.length, 1, name);
+    assert.equal(textOf($('toasts')), '', name);
+  }
+});
+
+test('花了多少：「当前进展」里点开的面板也有，跟着刷新重画时不重读、不闪；和任务图共用一份', async () => {
+  const again = Promise.withResolvers();
+  const { run, textOf, asked, cost, pick } = costHarness((n) => (n === 1 ? okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST } }) : again.promise));
+  run("openProcess('t1'); renderMonPanel(); renderMonPanel()");
+  await settle();
+  assert.equal(textOf(cost('monPanel')), COST_TEXT);
+  run('renderMonPanel()');
+  assert.equal(textOf(cost('monPanel')), COST_TEXT, '重画完马上就有，不用等');
+  assert.equal(asked.length, 1);
+  run('clock += 61000; renderMonPanel(); renderMonPanel()');
+  assert.equal(asked.length, 2);
+  assert.equal(textOf(cost('monPanel')), COST_TEXT, '再读的时候先放着上次的数字');
+  again.resolve({ ok: false, status: 500, json: async () => ({}) });
+  await settle();
+  run('renderMonPanel()');
+  assert.equal(textOf(cost('monPanel')), COST_TEXT, '这次没读到：留着上次的');
+  await pick('t1');
+  assert.equal(textOf(cost('flowPanel')), COST_TEXT);
+  assert.equal(asked.length, 2);
+});
+
+test('花了多少的样式：五段各用一个现有的颜色变量，段和段之间留缝，很小的一段也看得见', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'flow.css'), 'utf8');
+  const block = css.slice(css.indexOf('/* 花了多少'), css.indexOf('/* 冻结 */'));
+  const colors = [...block.matchAll(/^\.cost-(\w+) \{ --cp: (var\(--[\w-]+\)); \}/gm)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(colors.map(([k]) => k), ['main', 'first', 'review', 'redo', 'failed']);
+  assert.equal(new Set(colors.map(([, v]) => v)).size, 5);
+  assert.match(block, /\.cost-bar \{[^}]*gap: 2px/);
+  assert.match(block, /\.cost-bar i \{[^}]*min-width: 3px/);
+  assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b/);
+});
+
 // ---------- 对话在甲里、活记在乙名下：两边都看得到；等外派时不写「空闲」 ----------
 const awayJob = (extra = {}) => ({
   id: 'cx-7', project: '乙', fromProject: '甲', session: 's-1', role: { id: 'backend' }, kind: 'codex', mode: 'write', status: 'running', taskId: 't1',

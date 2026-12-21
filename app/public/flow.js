@@ -1019,6 +1019,7 @@
       panel,
       h('h3', {}, `任务 ${t.id}`, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => select(null) })),
       procBox,
+      costBox(t),
       h('div', { class: 'edit-fold', text: '编辑任务' }),
       h('label', { class: 'field' }, h('span', { text: '任务名称' }), title),
       h('label', { class: 'field' }, h('span', { text: '任务描述' }), desc),
