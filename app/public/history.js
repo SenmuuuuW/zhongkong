@@ -866,8 +866,11 @@
   }
   // 那个分页开着时每 2 秒调一次：正在影响使用的问题（S.health）变了才重画，不请求接口
   function systemSync() {
-    if (sys.sig !== JSON.stringify(S.health || [])) paintSys();
+    if (sys.sig !== sysSig()) paintSys();
   }
+  // 「三家能不能用」：后台能替用户装时换成每家一行、带按钮的（onboarding.js 画，和引导里是同一套，自己跟着状态改）；不能时是 null，照旧写文字
+  const setupItem = () => window.onboarding?.setupCheck?.() || null;
+  const sysSig = () => JSON.stringify([S.health || [], setupItem()?.ok]);
   async function loadSys(what) {
     const mine = (sys[what] = { items: sys[what]?.items || null });
     paintSys();
@@ -884,7 +887,14 @@
     paintSys();
   }
   // 排最前面的是正在影响使用的问题（/api/state 带的 S.health，左栏「设置」上的红点看的就是它），后面是检查清单，需留意的在前
-  const checkItems = () => [...(S.health || []).map((x) => ({ ...x, ok: false })), ...[...(sys.checks?.items || [])].sort((a, b) => a.ok - b.ok)];
+  function checkItems() {
+    const own = setupItem();
+    const rest = (list) => (list || []).filter((c) => !own || (c.id || c.key) !== 'setup');
+    const bad = rest(S.health).map((x) => ({ ...x, ok: false }));
+    const checks = rest(sys.checks?.items);
+    if (own) (own.ok ? checks : bad).unshift(own);
+    return [...bad, ...checks.sort((a, b) => a.ok - b.ok)];
+  }
   function healthText() {
     const line = (c) => [`【${c.ok ? '正常' : '需留意'}】${c.title}${c.detail ? '：' + c.detail : ''}`, c.fix ? `处理办法：${c.fix}` : '', c.cmd].filter(Boolean).join('\n');
     return [`中控系统检查（${whenText(Date.now())}）`, ...checkItems().map(line)].join('\n');
@@ -898,7 +908,7 @@
         'div',
         {},
         h('div', { class: 'hk-t' }, h('b', { text: c.title }), h('span', { class: 'hk-st', text: c.ok ? '正常' : '需留意' })),
-        c.detail ? h('p', { text: c.detail }) : null,
+        c.body || (c.detail ? h('p', { text: c.detail }) : null),
         c.fix ? h('p', { text: c.fix }) : null,
       ),
     );
@@ -944,7 +954,7 @@
   const sysFail = (text, what) => h('div', { class: 'warn st-fail' }, h('span', { text }), h('button', { class: 'btn small', type: 'button', text: '重试', onclick: () => loadSys(what) }));
   function paintSys() {
     if (!sys.box?.isConnected) return;
-    sys.sig = JSON.stringify(S.health || []);
+    sys.sig = sysSig();
     const { checks, contexts } = sys;
     const rows = checkItems();
     const bad = rows.filter((c) => !c.ok).length;
@@ -962,7 +972,7 @@
     // 用得多的在前，没记录的排在最后
     const list = [...(contexts?.items || [])].sort((a, b) => (pctOf(b) ?? -1) - (pctOf(a) ?? -1));
     const high = list.filter((x) => pctOf(x) >= 80).length;
-    fill(
+    keepSetup(() => fill(
       sys.box,
       sysSection(
         '检查清单',
@@ -983,7 +993,7 @@
               ? h('ul', { class: 'cx-list' }, list.map(ctxRow))
               : h('div', { class: 'hd-none', text: '暂无对话和外派任务的上下文记录' }),
       ),
-    );
+    ));
   }
 
   // ---------- 进出 ----------

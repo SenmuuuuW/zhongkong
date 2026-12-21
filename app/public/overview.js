@@ -513,18 +513,17 @@
 
     if (!m.projectCount && !m.waiting.length && !m.activeItems.length && !m.recentDone.length) {
       if (sub) sub.textContent = '';
-      fill(body, window.onboarding?.renderOverviewEmpty?.() || renderGuide());
+      keepSetup(() => fill(body, window.onboarding?.renderOverviewEmpty?.() || renderGuide()));
       return;
     }
 
     if (sub) sub.textContent = m.projectCount ? `共 ${m.projectCount} 个项目` : '还没有项目';
 
     const prevScroll = body.scrollTop;
-    const obTop = window.onboarding?.renderOverviewTop?.() || null;
-    // 重画后光标放回原来那个回复框（打了一半的字在 inboxDrafts 里）
-    keepReplyFocus(() => fill(
+    // 重画后光标放回原来那个回复框（打了一半的字在 inboxDrafts 里）、引导里原来那个按钮
+    keepReplyFocus(() => keepSetup(() => fill(
       body,
-      obTop,
+      window.onboarding?.renderOverviewTop?.() || null,
       renderSummary(m.counts),
       renderSection({
         cls: 'ov-sec-wait',
@@ -548,7 +547,7 @@
         empty: '最近 24 小时还没有刚做完的事',
         items: m.recentDone.map(renderDoneRow),
       }),
-    ));
+    )));
     const target = revealId && [...body.querySelectorAll('[data-inbox-id]')].find((el) => el.dataset.inboxId === revealId);
     if (target) {
       revealId = null;

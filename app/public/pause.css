@@ -28,6 +28,9 @@
   opacity: 0.55;
   filter: grayscale(0.8);
 }
+button.epause-setup { border: 0; text-align: left; transition: background 0.15s; }
+button.epause-setup:hover { background: color-mix(in srgb, var(--accent) 10%, var(--sunk)); }
+.epause-go { flex: none; color: var(--accent); font-weight: 550; }
 .epause-txt {
   flex: 1 1 auto;
   min-width: 0;

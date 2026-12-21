@@ -132,7 +132,7 @@
 
   function position() {
     if (!P.kind) return;
-    if (page !== 'roles') return close();
+    if (page !== 'roles' && !P.anywhere) return close();
     const anchor = getAnchor();
     if (!anchor?.getClientRects().length) return close();
     const r = anchor.getBoundingClientRect();
@@ -179,7 +179,7 @@
     if (refocus) anchor?.focus({ preventScroll: true });
   }
 
-  function openPop({ kind, key, anchor, anchorSel, placement = 'below', align = 'left', cls = '', label = '' }) {
+  function openPop({ kind, key, anchor, anchorSel, placement = 'below', align = 'left', anywhere = false, cls = '', label = '' }) {
     if (P.key === key) {
       close();
       return null;
@@ -192,6 +192,7 @@
     P.anchorSel = anchorSel;
     P.placement = placement;
     P.align = align;
+    P.anywhere = anywhere;
     pop.className = 'ts-pop' + (cls ? ' ' + cls : '');
     if (label) pop.setAttribute('aria-label', label);
     else pop.removeAttribute('aria-label');
@@ -350,16 +351,18 @@
     fill(box, h('div', { class: 'ts-engines' }, caps), plansBtn);
   }
 
-  function openSetupPop(engine, anchor) {
-    const key = 'setup:' + engine;
+  // side：从右侧额度面板点开的，不在团队页也能用
+  function openSetupPop(engine, anchor, { side = false } = {}) {
+    const key = (side ? 'side-setup:' : 'setup:') + engine;
     const engName = ENGINE_NAME[engine] || engine;
     const seq = openPop({
       kind: 'setup',
       key,
       anchor,
-      anchorSel: `#teamSwitchBar [data-ts-act="${CSS.escape(key)}"]`,
+      anchorSel: side ? `.engine[data-engine="${CSS.escape(engine)}"] .epause-setup` : `#teamSwitchBar [data-ts-act="${CSS.escape(key)}"]`,
       placement: 'below',
-      align: 'left',
+      align: side ? 'right' : 'left',
+      anywhere: side,
       cls: 'ts-pop-setup',
       label: `接上 ${engName}`,
     });
@@ -1055,6 +1058,11 @@
     },
     renderBar,
     openRolePop,
+    openSetupPop,
+    // 从右侧额度面板弹出的安装小窗：接上了就收起
+    setupReady(engine) {
+      if (P.key === 'side-setup:' + engine) close();
+    },
     close,
     syncAnchor,
     isEngineOff,

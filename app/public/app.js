@@ -770,6 +770,9 @@ function keepReplyFocus(render) {
   } catch {}
 }
 
+// 引导的安装、登录按钮块（onboarding.js）在整块重画时是同一个节点搬过去的：焦点和选中的文字放回原处
+const keepSetup = (draw) => (window.onboarding?.keepPlace ? window.onboarding.keepPlace(draw) : draw());
+
 // 回复送没送到：后台按发问的对话现在的状态写好了，对话已经关了的用红色
 function deliveryToast(res) {
   const el = h('div', { class: 'toast wide' + (res.delivery === 'offline' ? ' err' : ''), text: res.deliveryText || '已记下' });
@@ -1285,10 +1288,9 @@ function renderHead() {
     ]);
     if (sig === projectEmptySig && emptyEl.children.length) return;
     projectEmptySig = sig;
-    const obCard = window.onboarding?.renderOverviewTop?.();
-    fill(
+    keepSetup(() => fill(
       emptyEl,
-      obCard ||
+      window.onboarding?.renderOverviewTop?.() ||
         h(
           'div',
           { class: 'empty-card' },
@@ -1297,7 +1299,7 @@ function renderHead() {
           h('p', { text: '每个项目对应一个独立文件夹。你只跟项目经理说，它来安排，把活派给其他职位。' }),
           h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '新建项目', onclick: () => openNewProject() })),
         ),
-    );
+    ));
     return;
   }
   if (projectEmptySig || emptyEl.children.length) {

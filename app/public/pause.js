@@ -20,7 +20,25 @@
     const p = S.pauses?.[engine];
     if (p?.window === 'off' || S.enginesOff?.[engine]) {
       // 没装、没登录而自动停用的，照实说缺什么，不写「已停用」，新用户没停过它
-      const why = { missing: '没装', 'signed-out': '没登录' }[S.enginesOff?.[engine]?.auto];
+      const auto = S.enginesOff?.[engine]?.auto;
+      const why = { missing: '没装', 'signed-out': '没登录' }[auto];
+      // 引导第一步过了以后，这里就是最显眼的入口：点一下弹出安装、登录的小窗
+      if (why && window.onboarding?.engineStatus?.(engine) && window.teamSwitch?.openSetupPop) {
+        const act = auto === 'missing' ? '安装' : '登录';
+        return h(
+          'button',
+          {
+            class: 'epause epause-off epause-setup',
+            type: 'button',
+            'aria-haspopup': 'dialog',
+            'aria-label': `${ENGINE_NAME[engine] || engine} ${why}，点一下${act}`,
+            title: `${why}，点一下就能${act}，好了自动启用`,
+            onclick: (e) => window.teamSwitch.openSetupPop(engine, e.currentTarget, { side: true }),
+          },
+          h('span', { class: 'epause-txt', text: why }),
+          h('span', { class: 'epause-go', text: act }),
+        );
+      }
       return h(
         'div',
         { class: 'epause epause-off', title: why ? `${why}，在「团队」页看怎么接上，接上后自动启用` : '已手动停用，可在「团队」页重新启用' },
