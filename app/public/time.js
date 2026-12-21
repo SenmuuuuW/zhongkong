@@ -105,7 +105,7 @@
     const [from, to] = windowOf();
     const now = Date.now();
     const events = MON.events;
-    const jobs = S.jobs.filter((j) => j.project === p.name && new Date(j.ended || now).getTime() >= from && new Date(j.started).getTime() <= to);
+    const jobs = S.jobs.filter((j) => jobIn(j, p.name) && new Date(j.ended || now).getTime() >= from && new Date(j.started).getTime() <= to);
     const main = mainRole();
     // 行：你、主控，再加这段时间里干过活的职位（按职位表顺序）
     const rows = [{ key: 'user', label: '你', sub: '拍板、回复', av: avatar('user') }, { key: 'main', label: pmName(), sub: '派活、验收', av: avatar(main) }];
@@ -139,9 +139,10 @@
         from: new Date(j.started).getTime(),
         to: end,
         cls: waiting ? 'waitbar open' : j.status === 'running' ? 'running' : j.needsHuman || j.status === 'failed' || j.status === 'lost' ? 'bad' : '',
-        label: `${j.taskId ? j.taskId + ' ' : ''}${[coverLabel(j), networkNote(j) || (waiting ? queueText(j) : jobKindBase(j))].filter(Boolean).join(' · ')}${bits.length ? ' · ' + bits.join('，') : ''}`,
+        label: `${awayProject(j) ? awayText(j) + ' · ' : ''}${j.taskId ? j.taskId + ' ' : ''}${[coverLabel(j), networkNote(j) || (waiting ? queueText(j) : jobKindBase(j))].filter(Boolean).join(' · ')}${bits.length ? ' · ' + bits.join('，') : ''}`,
         tint: waiting ? 'var(--st-review)' : ENGINE_COLOR[j.kind] || 'var(--ink3)',
-        task: j.taskId,
+        // 记在别的项目的不挂任务号（会对到这里同号的任务上），点了看外派详情
+        task: awayProject(j) ? null : j.taskId,
         job: j,
       });
     }
@@ -191,7 +192,7 @@
     for (const j of jobs) {
       const ri = rowIdx.get(seatRole(j)?.id);
       if (ri == null) continue;
-      const hot = sel && j.taskId === sel;
+      const hot = sel && j.taskId === sel && !awayProject(j);
       const top = (a, b) => Math.min(a, b) * ROW_H + ROW_H / 2;
       const height = Math.abs(ri - mi) * ROW_H;
       const st = new Date(j.started).getTime();
@@ -262,7 +263,7 @@
         h('div', { class: 'block-title', style: { marginTop: '10px' }, text: '进程' }),
         processView(t),
       ),
-      h('div', { class: 'box2' }, h('div', { class: 'col-h' }, h('span', { text: '该任务的动态' })), feedList(feedItems(MON.events.filter((e) => e.taskId === t.id), 12), { empty: '该任务暂无动态' })),
+      h('div', { class: 'box2' }, h('div', { class: 'col-h' }, h('span', { text: '该任务的动态' })), feedList(feedItems(MON.events.filter((e) => e.taskId === t.id && !awayProject(e)), 12), { empty: '该任务暂无动态' })),
     );
   }
 
@@ -272,7 +273,7 @@
     if (!visible) return;
     await loadFeed();
     const p = currentProject();
-    const s = JSON.stringify([p?.name, T.tasks, S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.status, j.ended, j.mustFix, j.queueReason, j.statusNote, jobCardSig(j)]), MON.events.length, MON.events[MON.events.length - 1]?.t, sel, range]);
+    const s = JSON.stringify([p?.name, T.tasks, S.jobs.filter((j) => jobIn(j, p?.name)).map((j) => [j.id, j.fromProject, j.status, j.ended, j.mustFix, j.queueReason, j.statusNote, jobCardSig(j)]), MON.events.length, MON.events[MON.events.length - 1]?.t, sel, range]);
     // 跑着的条要跟着时间变长：没变化时也每 15 秒重画一次
     if (s !== sig || Date.now() - lastPaint > 15000) {
       sig = s;

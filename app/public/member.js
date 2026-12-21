@@ -22,6 +22,7 @@
       return st.text.startsWith('额度快用完') ? '额度快用完' : '等你批准';
     }
     if (st.text === '未运行' || st.text.endsWith('已停用')) return st.text;
+    if (r.main && st.text.endsWith('等外派')) return '等外派'; // 前面可能有项目名，或者「2 个对话」
     if (S.covers?.[r.id] && !S.pauses?.[S.covers[r.id].engine]?.paused) return '顶班中';
     return '空闲';
   }
@@ -40,7 +41,7 @@
       // 没给对话号的 mainDoing 按当前项目判断开着几个对话，这里可能是别的项目，所以按这个项目自己的对话数直接挑
       const task = (s.session && mainDoing(tasks, s.session)) || (single ? pickDoing(tasks) : null);
       return {
-        title: s.session ? sessionLabel(s) : '当前对话', status: sessionStateText(s),
+        title: s.session ? sessionLabel(s) : '当前对话', status: single && pmWaiting(p) ? '等外派' : sessionStateText(p, s),
         taskId: task?.id, taskTitle: task?.title, since: s.state === 'working' ? s.since : null,
         action: s.state === 'working' ? s.action?.text : '', approval: s.approval?.message, used: s.context?.used,
       };
@@ -53,6 +54,9 @@
       (e.action === 'add' || (e.action === 'update' && (!e.fields || e.fields.includes('status')))));
     return e ? evTime(e) : t.updated;
   }
+
+  // 外派挂着的任务：全局页按项目对上；项目页里记在别的项目的不找，那边的 t1 不是这里的 t1
+  const taskOf = (j, tasks, all) => tasks.find((t) => t.id === j.taskId && (all ? t.project === j.project : !awayProject(j)));
 
   // /api/state 只给最近一批外派，不能据此断言覆盖了整周。all：全局页，按全部项目算
   function coverStats(jobs, all) {
@@ -91,7 +95,7 @@
     }
     for (const j of jobs) {
       if (j.status !== 'queued' || seatRole(j)?.id !== r.id) continue;
-      notes.push({ job: j.id, text: [all ? j.project : '', j.taskId || firstLine(j.title || j.task, 60), coverLabel(j), queueText(j)].filter(Boolean).join(' · ') });
+      notes.push({ job: j.id, text: [all ? j.project : awayText(j), j.taskId || firstLine(j.title || j.task, 60), coverLabel(j), queueText(j)].filter(Boolean).join(' · ') });
     }
     if (r.id === 'temp') {
       const text = coverStats(jobs, all);
@@ -122,10 +126,11 @@
       if (j.mustFix != null) bits.push(j.mustFix ? `${j.mustFix} 项必改` : '没有必改项');
       if (j.suggestions) bits.push(`${j.suggestions} 条建议`);
       if (j.changes) bits.push(`改了 ${j.changes.length} 个文件`);
-      const title = tasks.find((t) => t.id === j.taskId && (!all || t.project === j.project))?.title || firstLine(j.title || j.task, 60) || '外派任务';
+      const title = taskOf(j, tasks, all)?.title || firstLine(j.title || j.task, 60) || '外派任务';
+      const away = all ? '' : awayText(j);
       rows.push({
-        job: j.id, time: j.ended || j.started, title: where(j.project) + [j.taskId, title].filter(Boolean).join(' '),
-        cover: coverLabel(j), result: bits.join('，') || firstLine(plainText(j.summary || ''), 90), tag: resultTag(j),
+        job: j.id, time: j.ended || j.started, title: where(j.project) + [away ? '' : j.taskId, title].filter(Boolean).join(' '),
+        away: away && [away, j.taskId].filter(Boolean).join(' · '), cover: coverLabel(j), result: bits.join('，') || firstLine(plainText(j.summary || ''), 90), tag: resultTag(j),
       });
     }
     for (const t of tasks) {
@@ -190,7 +195,7 @@
       const b = link(item.job ? 'job' : 'task', item.job || item.task, 'member-submission',
         h('span', { class: 'member-line' }, h('b', { text: item.title }), pill(...item.tag)),
         item.result ? h('span', { text: item.result }) : null,
-        h('small', { class: 'member-meta', text: [item.cover, item.when].filter(Boolean).join(' · ') }));
+        h('small', { class: 'member-meta', text: [item.away, item.cover, item.when].filter(Boolean).join(' · ') }));
       if (item.project) b.dataset.project = item.project;
       return b;
     })
@@ -246,7 +251,7 @@
     const all = hudAll();
     const p = all ? null : currentProject();
     const tasks = all ? allTasks() : p && T.project === p.name ? T.tasks : [];
-    const jobs = all ? S.jobs : p ? S.jobs.filter((j) => j.project === p.name) : [];
+    const jobs = all ? S.jobs : p ? S.jobs.filter((j) => jobIn(j, p.name)) : [];
     const running = jobs.filter((j) => j.status === 'running');
     const st = memberStatus(r, p, all);
     const status = statusText(st, r);
@@ -295,9 +300,9 @@
     const actions = loose.length && !all ? liveActions(tasks) : new Map();
     const newWork = updatePart(work, {
       jobs: running.filter((j) => seatRole(j)?.id === r.id).map((j) => ({
-        id: j.id, task: j.taskId, since: j.started, kind: [jobKindBase(j), coverLabel(j)].filter(Boolean).join(' · '),
-        title: tasks.find((t) => t.id === j.taskId && (!all || t.project === j.project))?.title || firstLine(j.title || j.task, 60),
-        project: all ? j.project || '' : '',
+        id: j.id, task: j.taskId, since: j.started, kind: [jobKindBase(j), coverLabel(j), all ? '' : awayText(j)].filter(Boolean).join(' · '),
+        title: taskOf(j, tasks, all)?.title || firstLine(j.title || j.task, 60),
+        project: all ? j.project || '' : awayProject(j),
       })),
       sessions,
       // 全局页的计时和总览那一行用同一个起点
@@ -348,7 +353,7 @@
     const id = btn.dataset.id;
     if (btn.dataset.kind === 'job') openJob(id);
     // 全局页里别的项目的任务：先切到那个项目（任务图读回来以后）再看进程
-    else if (btn.dataset.project && btn.dataset.project !== current) selectProject(btn.dataset.project).then(() => openProcess(id));
+    else if (btn.dataset.project && btn.dataset.project !== current) openTaskIn(btn.dataset.project, id);
     else {
       if (page !== 'project') showPage('project');
       openProcess(id);

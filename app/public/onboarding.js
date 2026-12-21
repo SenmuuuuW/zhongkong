@@ -490,7 +490,7 @@
     if (p.since != null) return true;
     if (Array.isArray(p.sessions) && p.sessions.length > 0) return true;
     if (p.context != null) return true;
-    if ((S.jobs || []).some((j) => j && j.project === p.name)) return true;
+    if ((S.jobs || []).some((j) => j && jobIn(j, p.name))) return true;
     if (typeof T !== 'undefined' && T.project === p.name && Array.isArray(T.tasks) && T.tasks.length > 0 && !untouchedSample(p)) return true;
     if (typeof MON !== 'undefined' && MON.project === p.name) {
       if ((MON.context || []).length > 0) return true;
