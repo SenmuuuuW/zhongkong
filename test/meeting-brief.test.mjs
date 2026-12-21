@@ -122,11 +122,11 @@ test('没有主控对话记录、记录文件不在：照样拼出材料，写�
   const { C, B, R } = await setup(t);
   let material = B.briefMaterial({ project:'甲', topic:'议题', transcript:B.findTranscript('甲') });
   assert.ok(material.text.startsWith('议题：议题'));
-  assert.deepEqual(material.missing, ['主控对话（没找到这个项目的主控对话记录）', '共享上下文（还没有记录）', '任务图（还没有任务）']);
+  assert.deepEqual(material.missing, ['项目经理对话（没找到这个项目的对话记录）', '共享上下文（还没有记录）', '任务图（还没有任务）']);
   // 记录指向的文件不在了
   C.writeSessionState({ session:'gone', project:'甲', event:'prompt', t:Date.now(), transcript:path.join(C.STATE, '不在.jsonl') });
   assert.deepEqual(B.findTranscript('甲').files.map((x) => x.file), [path.join(C.STATE, '不在.jsonl')]);
-  assert.equal(B.fallbackBrief({ project:'甲', topic:'议题' }).missing[0], '主控对话（主控对话记录读不到了）');
+  assert.equal(B.fallbackBrief({ project:'甲', topic:'议题' }).missing[0], '项目经理对话（对话记录读不到了）');
   // 共享上下文和任务图：进行中、待做、待验收、卡住的全列，完成的只带最近 5 条
   fs.mkdirSync(path.dirname(R.contextFile('甲')), { recursive:true });
   fs.writeFileSync(R.contextFile('甲'), L({ t:Date.now(), engine:'codex', role:{ name:'后端大师' }, task:'登录接口', status:'done', summary:'接口改完了', job:'cx-1' }) + '\n');
@@ -137,7 +137,7 @@ test('没有主控对话记录、记录文件不在：照样拼出材料，写�
   fs.mkdirSync(path.dirname(C.tasksFile('甲')), { recursive:true });
   C.writeJSON(C.tasksFile('甲'), { project:'甲', next:11, tasks });
   material = B.briefMaterial({ project:'甲', topic:'议题', transcript:B.findTranscript('甲') });
-  assert.deepEqual(material.missing, ['主控对话（主控对话记录读不到了）']);
+  assert.deepEqual(material.missing, ['项目经理对话（对话记录读不到了）']);
   assert.match(material.text, /接口改完了/);
   for (const s of ['t1 进行中', 't2 待做', 't3 待验收', 't4 卡住', '完成5', '完成1']) assert.ok(material.text.includes(s), s);
   assert.ok(!material.text.includes('完成0'));
@@ -161,7 +161,7 @@ test('用假的 claude 压缩：简报进前情和第一条消息，席位看不
   assert.equal(brief.args[brief.args.indexOf('--settings') + 1], '{"disableAllHooks":true}');
   assert.ok(brief.args.includes('--strict-mcp-config'));
   for (const dir of [root, home, room.dir]) assert.ok(!fs.realpathSync.native(brief.cwd).startsWith(fs.realpathSync.native(dir)), dir);
-  assert.match(brief.text, /用户：先把登录页做了\n主控：好的，配色等你定/);
+  assert.match(brief.text, /用户：先把登录页做了\n项目经理：好的，配色等你定/);
   // 第一轮等简报好了才开始：每个席位都在假命令写出简报之后才被叫起来
   assert.ok(seats.length && seats.every((c) => !c.brief && c.t >= briefDone()));
   const first = seats.find((c) => c.model === cfg.seats.content.model);
@@ -180,7 +180,7 @@ test('压缩失败（退出码 1）：用原文摘录，标成 fallback，第一
   assert.equal(room.meta.briefStatus, 'fallback');
   assert.ok(room.meta.brief.startsWith('议题：登录页怎么改'));
   assert.ok([...room.meta.brief].length <= 2500);
-  assert.match(room.meta.briefMissing[0], /^主控对话/);
+  assert.match(room.meta.briefMissing[0], /^项目经理对话/);
   const message = room.messages.find((m) => m.kind === 'brief');
   assert.deepEqual([message.text, message.fallback], [room.meta.brief, true]);
   room.startRound('say', { text:'开始吧' });
@@ -207,7 +207,7 @@ test('原文摘录按块分字数：对话很长时，最近的对话、共享�
   assert.equal(room.meta.briefStatus, 'fallback');
   assert.ok([...brief].length <= 2500, String([...brief].length));
   assert.ok(brief.startsWith('议题：登录页怎么改'));
-  assert.ok(brief.includes('主控：第59条'), '最后一条对话');
+  assert.ok(brief.includes('项目经理：第59条'), '最后一条对话');
   assert.ok(!brief.includes('第0条'), '最早的对话不要');
   assert.ok(brief.includes('做完第9件'), '最近的共享上下文');
   assert.ok(brief.includes('t1 进行中') && brief.includes('t2 卡住'), '任务图');
@@ -238,17 +238,17 @@ test('同项目开着几个主控对话：每个对话一小节、带各自最�
   assert.equal([...brief.brief.matchAll(/### 对话「/g)].length, 2);
   for (const s of ['### 对话「额度显示改进」', '### 对话「登录页重构」', '甲的最后一句', '乙的最后一句']) assert.ok(brief.brief.includes(s), s);
   assert.ok(!brief.brief.includes('丙的最后一句'));
-  assert.ok(!brief.missing.some((m) => m.startsWith('主控对话')));
+  assert.ok(!brief.missing.some((m) => m.startsWith('项目经理对话')));
   const material = await B.makeBrief({ project:'甲', topic:'议题' });
   assert.ok(material.brief.includes('甲的最后一句') && material.brief.includes('乙的最后一句'));
   // 一个读不到：只带另一个，不加小节标题
   fs.rmSync(b);
   const one = B.fallbackBrief({ project:'甲', topic:'议题' });
   assert.ok(one.brief.includes('甲的最后一句') && !one.brief.includes('### 对话「'));
-  assert.ok(!one.missing.some((m) => m.startsWith('主控对话')));
+  assert.ok(!one.missing.some((m) => m.startsWith('项目经理对话')));
   // 都读不到
   fs.rmSync(a);
-  assert.equal(B.fallbackBrief({ project:'甲', topic:'议题' }).missing[0], '主控对话（主控对话记录读不到了）');
+  assert.equal(B.fallbackBrief({ project:'甲', topic:'议题' }).missing[0], '项目经理对话（对话记录读不到了）');
 });
 
 test('压缩超时：到点杀掉，用原文摘录', async (t) => {

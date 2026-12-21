@@ -44,6 +44,7 @@ const GOOD_CATALOG = {
   gemini: [
     { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon（极高）' },
     { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon（高）' },
+    { id: 'gemini-helium-xhigh', label: 'Gemini Helium（极高）' },
   ],
 };
 
@@ -125,7 +126,7 @@ test('批量写设置跳过坏文件，其他项目照写，启动和定时自�
   assert.equal(C.getInbox(item.id).status, 'resolved');
 });
 
-test('职位模型检查：不在可用列表里标严重并给页面修法（不写命令和模型 id）；命令仅在 cmd 与 zk health 输出；读不到列表按未知不误报；主控处理与停用工具跳过', async (t) => {
+test('职位模型检查：不在可用列表里标严重并给页面修法（不写命令和模型 id）；命令仅在 cmd 与 zk health 输出；读不到列表按未知不误报；项目经理兼任与停用工具跳过', async (t) => {
   const f = await fixture(t);
   fakeModelCommands(f);
   const { H, M } = await load(f);
@@ -415,6 +416,14 @@ test('日报检查：10 点前不查；生成中不到 1 小时跳过，满 1 �
   assert.deepEqual(missing.map((p) => [p.id, p.level]), [['report:2026-12-06', 'bad']]);
   assert.match(missing[0].title, /2026-12-06 日报还没生成/);
   assert.doesNotMatch(missing[0].fix, /zk /);
+  assert.match(missing[0].fix, /财务官或文案高手/);
+  const renamed = H.runHealthCheck(baseOpts({
+    now: after10, roles: [{ id: 'cfo', name: '账房', mode: 'read', engine: 'codex', model: 'gpt-6.2-sol' }],
+    getReport: () => ({ status: 'cfo', created: iso(after10 - 2 * HOUR) }),
+  }));
+  assert.match(renamed[0].title, /账房写要点/);
+  assert.match(renamed[0].fix, /账房和文案高手/);
+  assert.doesNotMatch(H.formatHealthReport(renamed), /主控|首席财务官/);
 
   // text-failed（即使刚创建不久也要报）
   const textFailed = H.runHealthCheck(baseOpts({
@@ -467,7 +476,7 @@ test('外派失败扫描：按接力链首去重，排除额度/网络/手动停
     // 仅 summary 含 not supported（无 model 字样）：按普通失败报，不当模型故障
     { id: 'cx-not-model', kind: 'codex', role: { id: 'backend', name: '后端大师' }, model: 'gpt-6.2-astra', task: '执行构建', status: 'failed', started: iso(now - HOUR), ended: iso(now - HOUR), summary: 'this command is not supported' },
     // 财务出报失败（source: finance）：应报
-    { id: 'cx-fin', kind: 'codex', source: 'finance', role: { id: 'cfo', name: '首席财务官' }, task: '写日报（2026-12-06）的要点\n本期数据', status: 'failed', started: iso(now - HOUR), ended: iso(now - HOUR), firstError: 'schema validation failed' },
+    { id: 'cx-fin', kind: 'codex', source: 'finance', role: { id: 'cfo', name: '财务官' }, task: '写日报（2026-12-06）的要点\n本期数据', status: 'failed', started: iso(now - HOUR), ended: iso(now - HOUR), firstError: 'schema validation failed' },
     // 接力/续接链：a -> b 连续失败，只报一条，id 用链首 job:cx-chain-a，内容用链尾报错
     { id: 'cx-chain-a', kind: 'codex', role: { id: 'backend', name: '后端大师' }, task: '重构导入', status: 'failed', started: iso(now - 2 * HOUR), ended: iso(now - 2 * HOUR), substitutedBy: 'gm-chain-b', quota: { reason: '额度用完' } },
     { id: 'gm-chain-b', kind: 'gemini', role: { id: 'backend', name: '后端大师' }, task: '重构导入', status: 'failed', started: iso(now - HOUR), ended: iso(now - HOUR), substituteFor: 'cx-chain-a', firstError: 'permission denied on disk' },
@@ -504,7 +513,7 @@ test('外派失败扫描：按接力链首去重，排除额度/网络/手动停
   assert.match(chain.detail, /permission denied on disk/);
 
   const fin = problems.find((p) => p.id === 'job:cx-fin');
-  assert.match(fin.detail, /首席财务官/);
+  assert.match(fin.detail, /财务官/);
   assert.match(fin.detail, /schema validation failed/);
 
   // 模型报错的失败单：职位换了工具或换了模型就不再报；还用着旧工具+旧模型才报
@@ -512,7 +521,7 @@ test('外派失败扫描：按接力链首去重，排除额度/网络/手动停
     id: 'cx-cfo-model',
     kind: 'codex',
     source: 'finance',
-    role: { id: 'cfo', name: '首席财务官' },
+    role: { id: 'cfo', name: '财务官' },
     model: 'gpt-5-old',
     task: '写日报（2026-12-06）的要点',
     status: 'failed',
@@ -520,9 +529,9 @@ test('外派失败扫描：按接力链首去重，排除额度/网络/手动停
     ended: iso(now - HOUR),
     firstError: "The 'gpt-5-old' model is not supported",
   };
-  const cfoSame = [...baseOpts().roles, { id: 'cfo', name: '首席财务官', engine: 'codex', mode: 'read', model: 'gpt-5-old' }];
-  const cfoNewEngine = [...baseOpts().roles, { id: 'cfo', name: '首席财务官', engine: 'claude', mode: 'read', model: 'claude-opus-5-5' }];
-  const cfoNewModel = [...baseOpts().roles, { id: 'cfo', name: '首席财务官', engine: 'codex', mode: 'read', model: 'gpt-6.2-astra' }];
+  const cfoSame = [...baseOpts().roles, { id: 'cfo', name: '财务官', engine: 'codex', mode: 'read', model: 'gpt-5-old' }];
+  const cfoNewEngine = [...baseOpts().roles, { id: 'cfo', name: '财务官', engine: 'claude', mode: 'read', model: 'claude-opus-5-5' }];
+  const cfoNewModel = [...baseOpts().roles, { id: 'cfo', name: '财务官', engine: 'codex', mode: 'read', model: 'gpt-6.2-astra' }];
 
   const sameHit = H.runHealthCheck(baseOpts({ now, roles: cfoSame, cachedModels: null, jobs: [cfoModelFail], getReport }));
   const jobHit = sameHit.find((p) => p.id === 'job:cx-cfo-model');
@@ -602,11 +611,11 @@ test('真实外派失败立即进待处理（含财务出报失败），同链�
   C.writeJSON(path.join(finDir, 'daily', '2026-12-06.json'), {
     kind: 'daily', id: '2026-12-06', status: 'cfo', jobs: { cfo: finId, copy: null },
   });
-  zk(['role', '首席财务官', finDir, '写日报（2026-12-06）的要点'], undefined, { ZK_FINANCE_JOB: finId });
+  zk(['role', '财务官', finDir, '写日报（2026-12-06）的要点'], undefined, { ZK_FINANCE_JOB: finId });
   assert.equal(await until(() => C.getJob(finId)?.status === 'failed', 8000), true);
   const finItem = C.listInbox().find((i) => i.key === `health:job:${finId}`);
   assert.ok(finItem, '财务出报失败也要进待处理');
-  assert.match(finItem.detail, /首席财务官/);
+  assert.match(finItem.detail, /财务官/);
   assert.match(finItem.detail, /boom: database locked/);
   assert.match(finItem.detail, /重新写一次/);
 });

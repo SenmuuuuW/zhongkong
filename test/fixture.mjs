@@ -119,6 +119,12 @@ export async function fixture(t) {
   return { root, home, C, H, project, config, zk, env };
 }
 
+// 固定用 Codex 跑审查和调研，供测试假命令、顶班及接力的用例使用。
+export function codexReviewAndResearch(C) {
+  C.saveRoles(C.loadRoles().map((r) => ['reviewer', 'research'].includes(r.id)
+    ? { ...r, engine: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' } : r));
+}
+
 // 等到 check() 返回真值（最多 timeout 毫秒）
 export async function until(check, timeout = 5000) {
   const end = Date.now() + timeout;

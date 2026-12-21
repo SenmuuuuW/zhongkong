@@ -54,6 +54,9 @@ test('三家互换：self 职位一起换、外派不动、换回还原、每家
   assert.equal(r1.ok, true);
   assert.equal(r1.main.engine, 'codex');
   assert.equal(r1.main.from, 'claude');
+  const change = C.recentEvents().find((e) => e.event === 'main-switch');
+  assert.match(change.text, /项目经理从 Claude Code 换到 Codex（一起换了 [0-9]+ 个兼任职位）/);
+  assert.doesNotMatch(change.text, /主控/);
   assert.ok(r1.changed.length >= selfIds.length);
   assert.ok(C.loadRoles().filter((r) => selfIds.includes(r.id)).every((r) => r.engine === 'codex' && r.mode === 'self'));
   assert.deepEqual(C.loadRoles().filter((r) => r.mode !== 'self'), dispatchedBefore, '外派职位不动');
@@ -169,7 +172,7 @@ test('没装、没登录、停用时拒绝；满了允许换；停用当前项�
   // 当前项目经理是 Codex 时：手动停用 Codex 只停外派，项目经理照常；自动停用不动 Codex；上手第 1 步和自查都按 Codex 算
   T.engineOff('codex');
   assert.equal(C.mainEngine(), 'codex');
-  assert.equal(C.loadRoles().find((r) => r.id === 'editor').engine, 'codex', '主控处理的职位不换');
+  assert.equal(C.loadRoles().find((r) => r.id === 'editor').engine, 'codex', '项目经理兼任的职位不换');
   assert.notEqual(C.loadRoles().find((r) => r.id === 'backend').engine, 'codex', '外派职位换到别家');
   T.engineOn('codex');
   assert.equal(T.engineOff('codex', { auto: 'missing' }), undefined);

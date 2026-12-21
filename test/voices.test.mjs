@@ -16,11 +16,11 @@ test('外派任务结束：标题是「项目 · 职位名 + 动词 +「任务�
 
   const cases = [
     [{ role: { id: 'checker' } }, '核查员核完了', '逐项核完了，结果已提交。'],
-    [{ role: { id: 'cfo' } }, '首席财务官算完了', '账算清了，明细已提交。'],
+    [{ role: { id: 'cfo' } }, '财务官算完了', '账算清了，明细已提交。'],
     [{ role: { id: 'ideas' }, kind: 'gemini', mode: 'plan' }, '点子王想好了', '想出新路子了，点开看看！'],
     [{ role: { id: 'copywriter' }, kind: 'gemini', mode: 'copy' }, '文案高手写完了', '写顺了，稿子已提交。'],
     [{ role: { id: 'sage' }, kind: 'claude', mode: 'consult' }, '大贤者看完了', '想透了，建议已提交。'],
-    [{ role: { id: 'backend' }, mode: 'write' }, '后端大师写完了', '写妥了，就等主控验收。'],
+    [{ role: { id: 'backend' }, mode: 'write' }, '后端大师写完了', '写妥了，就等项目经理验收。'],
     [{ role: { id: 'reviewer' }, mode: 'review', mustFix: 2 }, '审查官审完了', '拦下2处必改，点开看。'],
     [{ role: { id: 'reviewer' }, mode: 'review', mustFix: 0 }, '审查官审完了', '审完了，无必改，可放行。'],
     [{ role: { id: 'backend' }, mode: 'write', status: 'failed' }, '后端大师没做完', '已失败，没跑通，点开看。'],
@@ -107,14 +107,24 @@ test('其余通知：标题是「项目 · 发送者：短事由」，发送者�
     { title: '中控 · 项目经理：等你批准', body: '运行 rm 命令。去 Claude 桌面软件批准。', sender: 'pm' });
   assert.equal(notice('approval', { 项目: '中控', 内容: '' }, roles).body, '有操作等你批准，去 Claude 桌面软件确认。');
   assert.deepEqual(notice('stall', { 项目: null, 分钟: 30 }, roles),
-    { title: '中控 · 进度监控：主控可能已卡住', body: '主控已 30 分钟没动静，可能已卡住。去 Claude 桌面软件看一眼。', sender: undefined });
-  assert.deepEqual(notice('daily', { 头条: '今天花得不多' }, roles), { title: '中控 · 首席财务官：日报已出', body: '今天花得不多', sender: 'cfo' });
+    { title: '中控 · 进度监控：项目经理可能已卡住', body: '项目经理已 30 分钟没动静，可能已卡住。去 Claude 桌面软件看一眼。', sender: undefined });
+  assert.deepEqual(notice('daily', { 头条: '今天花得不多' }, roles), { title: '中控 · 财务官：日报已出', body: '今天花得不多', sender: 'cfo' });
   assert.equal(notice('weekly', { 头条: null }, roles).body, '点开看报表。');
   assert.equal(notice('freeze-quiet', { 项目: '甲', 时长: 125 * 60000 }, roles).body, '任务已冻结 2 小时 5 分 没动过，点开看看要不要解冻，免得耽误进度。');
   assert.equal(notice('meeting', { 项目: '甲', 议题: '一二三四五六七八九十一二三四五六七八九十' }, roles).body, '议题「一二三四五六七八九十一二三四五六七八…」，人齐了，点开进会议室。');
   const mainRenamed = roles.map((r) => (r.main ? { ...r, name: '经理' } : r));
   assert.equal(notice('ask', { 项目: '甲', 内容: '选哪个' }, mainRenamed).title, '甲 · 经理：需要你拍板');
   assert.equal(notice('ask', { 项目: '甲', 内容: '选哪个' }, []).title, '甲 · 项目经理：需要你拍板', '职位表里找不到也有名字');
+  assert.equal(notice('daily').title, '中控 · 财务官：日报已出');
+  const renamed = mainRenamed.map((r) => r.id === 'cfo' ? { ...r, name: '账房' } : r);
+  assert.equal(notice('7d', {}, renamed).title, '中控 · 账房：最近 7 天报告已出');
+  assert.equal(notice('stall', { 分钟: 5 }, renamed).title, '中控 · 进度监控：经理可能已卡住');
+  assert.deepEqual(notice('approval-wait', {}, renamed), {
+    title: '中控 · 进度监控：经理还在等批准', body: '经理一直在等你批准，请去 Claude 桌面软件处理。', sender: undefined,
+  });
+  for (const id of ['backend', 'frontend']) {
+    assert.match(jobNotice(job({ role: { id }, mode: 'write' }), null, { roles: renamed }).body, /等经理验收/);
+  }
   assert.throws(() => notice('没有这种'), /没有这种通知/);
   // 同一项目开着几个主控对话：完成通知写是哪个对话；只有一个对话时不写
   assert.equal(notice('main-done', { 项目: '甲', 对话: '额度显示改进' }, roles).body, '「额度显示改进」这轮活已处理完，去 Claude 桌面软件看结果。');
@@ -125,7 +135,7 @@ test('其余通知：标题是「项目 · 发送者：短事由」，发送者�
 // 用户定的：通知里只说职位，不出现模型名或工具名（「Claude 桌面软件」是用户自己用的软件，正文里可以提）
 test('通知文字里不出现模型名、工具名，占位和情形都是认得的', () => {
   const TOOL = /Claude Code|Codex|Antigravity|Gemini|GPT|ChatGPT|gpt-|claude-|gemini-|Opus|Fable|Astra|Sol\b|Neon/i;
-  const KNOWN = new Set(['任务', '必改', '用时', '单号', '职位', '分钟', '比例', '内容', '议题', '状态', '小时', '头条', '个数', '时长', '对话']);
+  const KNOWN = new Set(['任务', '必改', '用时', '单号', '职位', '分钟', '比例', '内容', '议题', '状态', '小时', '头条', '个数', '时长', '对话', '项目经理']);
   const KINDS = new Set(['done', 'write-done', 'review-mustfix', 'review-clean', 'failed', 'lost', 'stopped', 'needs-human']);
   const lines = (v) => [v].flat(2);
   const check = (text, where) => {

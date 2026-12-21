@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { api, fixture, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
 import { notice } from '../lib/voices.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试：本进程里读 Codex 额度时指向一个不存在的目录
@@ -17,6 +17,7 @@ const CFG = { failover: { enabled: true, order: ORDER, warnAt: 85, cooldownMin: 
 const lowUsage = (engine, used, resetsAt) => ({ claude: null, codex: null, gemini: null, [engine]: { short: { used, resetsAt }, shortLabel: '5 小时' } });
 
 async function load(f) {
+  codexReviewAndResearch(f.C);
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
   const U = await import(pathToFileURL(path.join(f.home, 'lib/usage.mjs')));
   return { R, U };
@@ -92,7 +93,7 @@ test('快用完时按预设换人顶班，没预设的同一家合成一条进�
   assert.equal(ask.title, 'Codex 额度快用完了：2 个职位要不要换人顶班？');
   assert.equal(ask.detail, [
     `Codex 的 5 小时额度已用 90%（约 ${R.clock(resetsAt)} 恢复）。`,
-    '要问的职位：审查官、首席财务官。',
+    '要问的职位：审查官、财务官。',
     `可以先交给小时工顶班，约 ${R.clock(resetsAt)} 自动换回来；选「以后都这样」的，以后额度快用完时直接交给那一家，不再问。`,
     '不换的话照常用到额度用完，用完了中控会自动换小时工接着做。',
   ].join('\n'));
@@ -256,13 +257,13 @@ test('预设的那家来不了就问；写代码的位子按 writeOrder 三家�
   R.setCooldown('gemini', { until: now + HOUR, reason: '额度用完了' });
   const [ev] = R.watchQuota({ now, usage: lowUsage('codex', 88, now + HOUR), cfg: CFG, roles: [cfo] });
   assert.equal(ev.kind, 'ask');
-  assert.match(ev.item.detail, /\n首席财务官预设的小时工（Antigravity）现在来不了。\n/);
+  assert.match(ev.item.detail, /\n财务官预设的小时工（Antigravity）现在来不了。\n/);
   assert.deepEqual(ev.item.choices.map((c) => c.label), ['交给小时工（Claude Code）', '交给小时工（Claude Code），以后都这样', '不换']);
 
   const WRITE = ['gemini', 'codex', 'claude'];
   assert.deepEqual(R.coverCandidates(C.findRole('backend'), { cool: {}, order: ORDER, writeOrder: WRITE }), ['gemini', 'claude']);
   assert.deepEqual(R.coverCandidates(C.findRole('backend'), { cool: { claude: {} }, low: { gemini: {} }, order: ORDER, writeOrder: WRITE }), []);
-  assert.deepEqual(R.coverCandidates(C.findRole('frontend'), { cool: {}, order: ORDER, writeOrder: WRITE }), ['codex', 'claude']);
+  assert.deepEqual(R.coverCandidates(C.findRole('partner'), { cool: {}, order: ORDER, writeOrder: WRITE }), ['codex', 'claude']);
   assert.deepEqual(R.coverCandidates(C.findRole('ideas'), { cool: {}, low: { claude: {} }, order: ORDER }), ['codex']);
   assert.equal(R.coverable(C.findRole('pm')), false, '主控兼任的职位换不了');
   assert.equal(R.coverable(C.findRole('sage')), true, 'Claude Code 后台顾问能换');
@@ -310,7 +311,7 @@ test('待处理里选人顶班；职位页手动换人、提前还回去和出�
   assert.deepEqual([rec.engine, rec.from, rec.by, rec.reason], ['claude', 'codex', 'user', '用户临时把它换了下来']);
   assert.ok(Math.abs(rec.until - (Date.now() + 5 * HOUR)) < 60000, '不知道什么时候恢复就顶 5 小时');
   for (const [body, error] of [
-    [{ role: '项目经理', engine: 'codex' }, /主控兼任/],
+    [{ role: '项目经理', engine: 'codex' }, /项目经理兼任/],
     [{ role: 'backend', engine: 'codex' }, /选一家别的/],
     [{ role: 'research', engine: 'codex' }, /选一家别的/],
     [{ role: 'research', engine: 'openai' }, /选一家别的/],
@@ -374,7 +375,7 @@ test('快用完的那家：派活单让它留交接，主控对话提醒写交�
   const list = zk(['cover']);
   assert.match(list, /额度快用完了：Claude Code 的 5 小时额度已用 92%.*；Codex 的 5 小时额度已用 90%/);
   assert.match(list, /「调研员」由 Claude Code 顶班（它的 5 小时额度已用 90%）/);
-  assert.throws(() => zk(['cover', '项目经理', 'codex']), /主控兼任/);
+  assert.throws(() => zk(['cover', '项目经理', 'codex']), /项目经理兼任/);
 
   const start = JSON.parse(zk(['hook', 'start'], '{"session_id":"main"}')).hookSpecificOutput.additionalContext;
   assert.match(start, /顶班中：「调研员」由 Claude Code 顶班/);

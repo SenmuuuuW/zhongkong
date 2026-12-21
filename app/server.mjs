@@ -33,9 +33,14 @@ const PUBLIC = path.join(APP, 'public');
 const ZK = path.join(C.ZK_HOME, 'lib', 'zk.mjs');
 const AVATARS = path.join(C.ZK_HOME, 'avatars');
 const avatarUrl = (file) => `/avatars/${encodeURIComponent(file)}`;
-function pageLibrary(lib) {
+function pageLibrary(lib, roles) {
+  const names = { pm: roles.find((r) => r.id === 'pm')?.name || '项目经理', cfo: roles.find((r) => r.id === 'cfo')?.name || '财务官' };
+  const imageName = (v) => {
+    const role = /^ai-(?:claude|chatgpt|gemini)-(pm|cfo)\.webp$/.exec(v.file)?.[1];
+    return role && v.name ? v.name.replace(/ · .+$/, () => ' · ' + names[role]) : v.name || v.file;
+  };
   return lib.map((v) => ({
-    file: v.file, name: v.name || v.file, engine: v.engine || null,
+    file: v.file, name: imageName(v), engine: v.engine || null,
     url: avatarUrl(v.file), faceUrl: avatarUrl(v.faceFile), crop: v.crop,
     ...avatarEntryMeta(AVATARS, v.file, v, v.head, avatarUrl(v.file)),
   }));
@@ -170,7 +175,7 @@ function snapshotState() {
     archived: C.listArchived(),
     rolesVersion: rolesSnap.version,
     roles: pageRoles(rolesSnap.roles, lib),
-    avatarLibrary: pageLibrary(lib),
+    avatarLibrary: pageLibrary(lib, rolesSnap.roles),
     roleAvatars: roleAvatars(rolesSnap.roles, lib),
     ...skillsState(),
     engines: C.ENGINES,

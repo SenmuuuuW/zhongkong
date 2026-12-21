@@ -122,9 +122,17 @@ Every coding role works in an isolated copy that is merged only after it passes.
 - **Running things**: the **project manager** plans, assigns and signs off, with a **secretary** to help check work when it gets busy. With several projects open, you can talk only to the **chief secretary**, who carries messages between them.
 - **Building software**: the **front-end designer** sets the look, the **front-end engineer** builds the pages, the **back-end engineer** and **back-end partner** build the back end, and the **sage** steps in only for the big architectural calls.
 - **Research and writing**: the **researcher** finds sources, the **fact-checker** goes through them one by one, the **ideas lead** pitches plans and picks holes in them, the **editor** sets the angle, and the **copywriter** makes it plain to anyone.
-- **Safety net**: the **reviewer** guards the merge, the **stand-in** takes over for whoever is down, and the **CFO** reports usage and points at the waste.
+- **Safety net**: the **reviewer** guards the merge, the **stand-in** takes over for whoever is down, and the **finance officer** reports usage and points at the waste.
 
 For a hard call, pull several roles into the **meeting room**. You get minutes afterwards, and the items you tick go straight onto the task map.
+
+A new installation uses these defaults when all three tools are available. Existing role settings are preserved.
+
+| Tool | Roles and default models |
+| --- | --- |
+| Claude Code | The project manager, editor, front-end designer, stand-in, secretary and chief secretary use Opus 5.5. The front-end engineer and reviewer use Opus 5.5 (xhigh), the researcher uses Sonnet 5.5 (high), and the sage uses Fable 5.2 (xhigh). |
+| Codex | The back-end engineer uses GPT-6.3 Astra (xhigh). The fact-checker and finance officer use GPT-6.2 Sol with xhigh and medium effort respectively. |
+| Antigravity | The back-end partner uses Gemini Helium (xhigh). The ideas lead and copywriter use Gemini 4 Neon (high). |
 
 <details>
 <summary><b>See what they look like</b></summary>
@@ -152,7 +160,7 @@ For a hard call, pull several roles into the **meeting room**. You get minutes a
 <td align="center" width="300"><img src="docs/team/copywriter.webp" width="84" alt="Copywriter"><br><b>Copywriter</b><br><sub>Makes it plain<br>to anyone</sub></td>
 </tr>
 <tr>
-<td align="center" width="300"><img src="docs/team/cfo.webp" width="84" alt="CFO"><br><b>CFO</b><br><sub>Reports usage and<br>points at the waste</sub></td>
+<td align="center" width="300"><img src="docs/team/cfo.webp" width="84" alt="Finance officer"><br><b>Finance officer</b><br><sub>Reports usage and<br>points at the waste</sub></td>
 <td align="center" width="300"><img src="docs/team/secretary.webp" width="84" alt="Secretary, chief secretary"><br><b>Secretary, chief secretary</b><br><sub>Helps check work, carries<br>messages between projects</sub></td>
 <td align="center" width="300"><img src="docs/team/temp.webp" width="84" alt="Stand-in"><br><b>Stand-in</b><br><sub>Picks up for whoever<br>is down or too busy</sub></td>
 </tr>
@@ -242,7 +250,7 @@ flowchart TB
 
 - **No remote server, no database.** The back end listens only on your own machine and uses only Node.js built-in modules. ZhongKong’s own task map, job records and decisions are plain files in `_zhongkong/state/`, and any roles you’ve edited are in `roles.json`. None of them go into the repository.
 - **Connects by itself.** It adds a few hooks to `~/.claude/settings.json` so new chats know about ZhongKong. Your existing settings stay as they are.
-- **Where data goes.** ZhongKong itself doesn’t upload usage analytics. A task brief goes to whichever AI takes the job. For a meeting, recent chats and the task map are summarised for the roles taking part. For the daily report, totalled usage figures go to the CFO and the copywriter. All of this is handled under the terms of Claude Code, Codex or Antigravity.
+- **Where data goes.** ZhongKong itself doesn’t upload usage analytics. A task brief goes to whichever AI takes the job. For a meeting, recent chats and the task map are summarised for the roles taking part. For the daily report, totalled usage figures go to the finance officer and the copywriter. All of this is handled under the terms of Claude Code, Codex or Antigravity.
 
 ## FAQ
 

@@ -42,19 +42,38 @@ async function setup(t) {
   return { ...f, dir, library, save, request, read };
 }
 
+test('三家财务官头像的显示名跟随职位表，不改图库文件', async (t) => {
+  const { C, library, save, request, dir } = await setup(t);
+  const tools = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' };
+  for (const [key, tool] of Object.entries(tools)) library[`ai-${key}-cfo.webp`] = { name: tool + ' · 首席财务官' };
+  save();
+  const file = path.join(dir, 'library.json');
+  const raw = C.readText(file);
+  for (const name of ['财务官', '账房']) {
+    if (name === '账房') C.updateRoles((roles) => roles.map((r) => r.id === 'cfo' ? { ...r, name } : r));
+    const state = (await request('/api/state')).body;
+    for (const [key, tool] of Object.entries(tools)) {
+      assert.equal(state.avatarLibrary.find((v) => v.file === `ai-${key}-cfo.webp`).name, tool + ' · ' + name);
+    }
+  }
+  assert.equal(C.readText(file), raw);
+});
+
 test('新装后审查官换家只换显示，页面和通知都按底图、未登记的职位图、带近照的职位图更新', async (t) => {
   const { C, zk, dir, home, library, save, read } = await setup(t);
   const check = async (file, face = file) => {
     const r = await read('reviewer');
-    assert.equal(r.image, 'ai-chatgpt-reviewer.webp');
+    assert.equal(r.image, 'ai-claude-reviewer.webp');
     assert.equal(r.imagePicked, undefined);
     assert.equal(r.customAvatar, false);
     assert.equal(r.avatarUrl, '/avatars/' + file);
     assert.equal(r.faceUrl, '/avatars/' + face);
     assert.deepEqual(roleFace(r.id, home), { file: path.join(dir, face), crop: r.crop.face, tint: r.color });
   };
-  await check('ai-chatgpt-reviewer.webp');
+  await check('ai-claude.webp');
   assert.equal(fs.existsSync(C.ROLES_FILE), false);
+  zk(['role', 'set', '审查官', 'codex']);
+  await check('ai-chatgpt-reviewer.webp');
   zk(['role', 'set', '审查官', 'claude']);
   const version = C.rolesVersion();
   await check('ai-claude.webp');

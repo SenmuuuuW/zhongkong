@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { platformName } from '../lib/platform.mjs';
-import { api, fixture } from './fixture.mjs';
+import { codexReviewAndResearch, api, fixture } from './fixture.mjs';
 
 async function loadSecretary(f) {
   return import(pathToFileURL(path.join(f.home, 'lib/secretary.mjs')));
@@ -404,6 +404,7 @@ test('rebuild 自动确认：只看 Contents/Info.plist 或 Contents/MacOS 可�
 
 test('带动作按钮的待处理：zk inbox 列出按钮与序号，answer 拒绝关闭，zk inbox choose 执行 pause-resume / cover / decision-revert', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C, project } = f;
   const P = await import(pathToFileURL(path.join(f.home, 'lib/pause.mjs')));
   const U = await import(pathToFileURL(path.join(f.home, 'lib/usage.mjs')));
@@ -513,6 +514,7 @@ test('带动作按钮的待处理：zk inbox 列出按钮与序号，answer 拒�
 
 test('zk inbox choose 按旧合成按钮的原序号和文字执行，没带 kind 也能保存顶班预设', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
   const until = Date.now() + 3600000;
@@ -537,6 +539,7 @@ test('zk inbox choose 按旧合成按钮的原序号和文字执行，没带 kin
 
 test('额度快用完那一问：旧的单职位待处理照样能点、问过的不进合成那一条；有的职位接不了时能接的照办，说明和 zk inbox choose 都写清', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
   const now = Date.now();
@@ -596,6 +599,7 @@ const expectOf = (c) => ({ action: c.action, engine: c.engine, remember: !!c.rem
 
 test('按家分开出按钮：不带 expect 照旧执行；另一家能接、这次没选的职位写「这次没选」', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const S = await loadSecretary(f);
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
@@ -613,6 +617,7 @@ test('按家分开出按钮：不带 expect 照旧执行；另一家能接、这
 
 test('点按钮时核对看到的按钮：这一条重画后带旧按钮（expect / --label）去点回 409、不执行、还开着；带对的照常执行', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C } = f;
   const S = await loadSecretary(f);
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
@@ -723,13 +728,13 @@ test('页面直接回复 /api/inbox/:id/answer：按发问对话的状态写清�
   const idWork = ask('sess-work-0001', '用 A 还是 B', 'A', 'B');
   const rWork = await answer(idWork, 'A');
   assert.equal(rWork.code, 200, JSON.stringify(rWork.body));
-  assert.deepEqual(rWork.body, { ok: true, delivered: true, delivery: 'working', deliveryText: '已记下，主控这一轮做完就会收到。' });
+  assert.deepEqual(rWork.body, { ok: true, delivered: true, delivery: 'working', deliveryText: '已记下，项目经理这一轮做完就会收到。' });
   const closed = C.getInbox(idWork);
   assert.deepEqual([closed.status, closed.answer, closed.resolvedBy, closed.delivery, closed.deliveredAt], ['resolved', 'A', 'user', 'working', undefined]);
   assert.equal(typeof closed.answeredAt, 'number');
   assert.equal(C.listInbox().some((i) => i.id === idWork), false, '回复后这一条从列表里消失');
   const ev = C.recentEvents().find((e) => e.event === 'answered' && e.inbox === idWork);
-  assert.deepEqual([ev.answer, ev.by, ev.delivery, ev.deliveryText], ['A', 'user', 'working', '已记下，主控这一轮做完就会收到。']);
+  assert.deepEqual([ev.answer, ev.by, ev.delivery, ev.deliveryText], ['A', 'user', 'working', '已记下，项目经理这一轮做完就会收到。']);
   // 发问的对话下次说话时收到（Stop 钩子那条路见 hooks.test.mjs），收到时记下 deliveredAt
   assert.doesNotMatch(hookCtx(f, 'prompt', 'sess-idle-0001'), /用户在中控回复了/, '别的对话收不到');
   const ctx = hookCtx(f, 'prompt', 'sess-work-0001');
@@ -741,7 +746,7 @@ test('页面直接回复 /api/inbox/:id/answer：按发问对话的状态写清�
   hookCtx(f, 'start', 'sess-idle-0001');
   const rIdle = await answer(ask('sess-idle-0001', '要不要加缓存'), '加');
   assert.deepEqual([rIdle.code, rIdle.body.delivered, rIdle.body.delivery], [200, true, 'idle']);
-  assert.equal(rIdle.body.deliveryText, '已记下，主控下次说话时会收到。想让它马上接着做，到 Claude 桌面软件里对那个对话说一句「继续」。');
+  assert.equal(rIdle.body.deliveryText, '已记下，项目经理下次说话时会收到。想让它马上接着做，到 Claude 桌面软件里对那个对话说一句「继续」。');
 
   // 超过 staleHours 没动静、但最后一个事件不是 end：可能还开着，回复在队列里，不说「已经关了」
   const idStale = ask('sess-stale-001', '问 sess-stale-001');
@@ -757,7 +762,7 @@ test('页面直接回复 /api/inbox/:id/answer：按发问对话的状态写清�
     const r = await answer(id, '好');
     assert.deepEqual([r.code, r.body.delivered, r.body.delivery], [200, false, 'offline'], sess);
     assert.match(r.body.deliveryText, /^已记下，但发问的对话已经关了/);
-    assert.match(r.body.deliveryText, /只记在待处理里/);
+    assert.match(r.body.deliveryText, /只记在待处理里，项目经理收不到/);
     assert.match(r.body.deliveryText, /交给总秘书或新开一个对话/);
     assert.equal(C.getInbox(id).delivery, 'offline');
   }
@@ -798,7 +803,24 @@ test('页面直接回复 /api/inbox/:id/answer：按发问对话的状态写清�
   assert.match(runZk(f, ['inbox', 'answer', idSecStale, '做']).stdout, /：发问的对话很久没动静了，如果还开着，下次对它说话时会收到/);
 });
 
-test('只有主控问的事能在页面上直接回复：等批准、自查这些提醒没有回复框、接口回 400；旧的 zk ask 条目也能回；总秘书命令行照旧都能回', async (t) => {
+test('项目经理改名后，批准提醒、回复送达和自查用新名字，保留消息原文', async (t) => {
+  const f = await fixture(t);
+  const { C, H } = f;
+  C.saveRoles(C.loadRoles().map((r) => r.main ? { ...r, name: '负责人' } : r));
+  const request = await api(f);
+  const session = 'custom-pm';
+  hookCtx(f, 'prompt', session);
+  hookCtx(f, 'permission', session, { message: '查看主控规则.md' });
+  const [item] = (await request('/api/state')).body.inbox;
+  assert.equal(item.title, '负责人等你批准');
+  assert.equal(item.detail, '查看主控规则.md');
+  const ask = C.addInbox({ session, title: '请确认', ask: true });
+  const reply = await request(`/api/inbox/${ask.id}/answer`, 'POST', { answer: '确定' });
+  assert.match(reply.body.deliveryText, /负责人这一轮做完就会收到/);
+  assert.equal(H.healthChecks({}).checks.find((c) => c.key === 'hooks').title, '负责人对话连接');
+});
+
+test('只有项目经理问的事能在页面上直接回复：等批准、自查这些提醒没有回复框、接口回 400；旧的 zk ask 条目也能回；总秘书命令行照旧都能回', async (t) => {
   const f = await fixture(t);
   const { C } = f;
   const S = await loadSecretary(f);
@@ -860,6 +882,7 @@ test('只有主控问的事能在页面上直接回复：等批准、自查这�
 
 test('设了 ZK_SESSION 时后台建的待处理条目 session 为 null，server 启动时也会清掉 ZK_SESSION', async (t) => {
   const f = await fixture(t);
+  codexReviewAndResearch(f.C);
   const { C, H } = f;
   const P = await import(pathToFileURL(path.join(f.home, 'lib/pause.mjs')));
   const R = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));

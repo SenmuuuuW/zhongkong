@@ -95,7 +95,7 @@ test('Claude Code 以真实用户消息切轮，去重用量，关联工具结�
   assert.equal(skillUses(parsed[0].steps, scope)[0].status, 'read-failed');
   const copy = copyText({ ...parsed[0], kind: 'turn', session: 'abc123', durationMs: 260, skills: [] }, parsed[0].steps, null, '/tmp/transcript.jsonl');
   assert.match(copy, /权限被拒绝/);
-  assert.match(copy, /主控对话 abc123 第 1 轮\n用户的话：用户原话第一行/);
+  assert.match(copy, /项目经理对话 abc123 第 1 轮\n用户的话：用户原话第一行/);
   // 助手正文、子任务的提示词、钩子消息、系统提醒和第二行以后不留
   assert.doesNotMatch(JSON.stringify(parsed) + copy, /秘密子任务|秘密助手原话|钩子消息|提醒正文|第二行原话/);
   // 只有图片、没有文字的一轮没有 prompt；计量没记录时是 null，不算成 0
@@ -208,6 +208,7 @@ test('上下文按状态栏、配置、模型选窗口，两个阈值处理后�
   C.writeJSON(path.join(C.STATE,'usage-claude.json'),{contexts:{甲:{size:100,session:'test-s'}}});
   zk(['hook','stop'],input);
   assert.deepEqual(C.listInbox().map((i) => i.key), ['ctx80:test-s']);
+  assert.equal(C.listInbox()[0].title, '「甲」的项目经理对话已经用了 80% 的上下文。');
   C.resolveInbox('ctx80:test-s');
   fs.appendFileSync(transcript,'\n' + lines(agent('b',[],{input_tokens:90})));
   zk(['hook','prompt'],input);
@@ -222,7 +223,7 @@ test('看门狗停掉沉默的进程，只自动派一次；续接和重派保�
   fs.mkdirSync(libDir,{ recursive:true });
   fs.writeFileSync(path.join(libDir,'SKILL.md'),'---\nname: 技能甲\n---\n');
   const roles = C.loadRoles();
-  roles.find((r) => r.id === 'research').skills = ['a'];
+  roles.find((r) => r.id === 'checker').skills = ['a'];
   C.writeJSON(C.ROLES_FILE,roles);
   const fake = path.join(home,'fake-engine.mjs');
   writeCommand(fake, [
@@ -232,7 +233,7 @@ test('看门狗停掉沉默的进程，只自动派一次；续接和重派保�
   config({watchdog:{jobSilentMin:.03}, codex:{command:fake}});
   for (const task of ['有会话','无会话']) {
     const taskId = C.addTask('甲',{title:task}).id;
-    const output = zk(['role','research',project,task,'--task',taskId,'--skill','a']);
+    const output = zk(['role','checker',project,task,'--task',taskId,'--skill','a']);
     const id = output.match(/工单号：(\S+)/)[1];
     let child, entry;
     for (let i=0; i<600 && !entry; i++) {
