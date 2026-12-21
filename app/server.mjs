@@ -13,6 +13,7 @@ import { runFreezeReminders } from '../lib/freeze.mjs';
 import { startTaskPlan, taskPlanResult } from '../lib/task-plan.mjs';
 import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, retryReportText } from '../lib/finance.mjs';
 import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../lib/ledger.mjs';
+import { readProjectParts, readTaskParts } from '../lib/task-parts.mjs';
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
 import { span } from '../lib/voices.mjs';
 import { ensureFreshModels, modelCatalog, modelLabels } from '../lib/models.mjs';
@@ -865,6 +866,13 @@ async function handleApi(req, res, url) {
     }
     if (method === 'GET' && action === 'ledger' && parts.length === 4) {
       return send(res, 200, readTaskLedger(p.name));
+    }
+    if (method === 'GET' && action === 'parts' && parts.length === 4) {
+      return send(res, 200, readProjectParts(p.name));
+    }
+    if (method === 'GET' && action === 'parts' && parts.length === 5) {
+      const task = readTaskParts(p.name, parts[4]);
+      return task ? send(res, 200, task) : send(res, 404, { error: '没有这个任务' });
     }
     if (method === 'POST' && (action === 'archive' || action === 'delete')) {
       // 移动成功以后才清「等你批准」（这个项目里每个对话的）：移动失败时项目和对话都还在
