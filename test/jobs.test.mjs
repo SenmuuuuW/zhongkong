@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { geminiWrites } from '../lib/zk.mjs';
-import { fixture, lines, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, fixture, lines, until, writeCommand } from './fixture.mjs';
 
 const step = (step_index, state, tool_name, parameters) => ({ event: 'step_update', step_update: { step_index, state, step_type: 'tool', tool_name, tool_info: { parameters } } });
 // 改了（DONE）、失败了（ERROR）、只有开始（ACTIVE）、读文件和不写文件的命令不算
@@ -196,4 +196,92 @@ test('历史接口：调用带任务文字，详情带有没有改动，主控�
   C.listJobs();
   const dog = H.historyEvents().filter((e) => e.event === 'watchdog');
   assert.deepEqual(dog.map((e) => [e.session || e.job, e.role]), [['stuck', { id: 'pm', name: '项目经理' }], ['lost-job', { id: 'research', name: '调研员' }]]);
+});
+
+test('写代码后再派审查、调研或接替续接的只读单，不覆盖任务负责人且状态照常变；没有写代码单时派调研负责人变成调研员', async (t) => {
+  const { C, project, config, zk } = await fixture(t);
+  codexReviewAndResearch(C);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project, encoding: 'utf8' });
+  git('init', '-q');
+  fs.writeFileSync(path.join(project, 'a.txt'), 'init\n');
+  git('add', '-A');
+  git('commit', '-qm', 'init');
+
+  const fakeCodex = path.join(C.ZK_HOME, 'fake-codex.mjs');
+  writeCommand(fakeCodex, [
+    "const fs = require('node:fs');",
+    'const args = process.argv.slice(2);',
+    "const o = args.indexOf('-o');",
+    "const out = args.includes('--output-schema') ? JSON.stringify({ summary: '没问题', must_fix: [], suggestions: [] }) : '做好了';",
+    'if (o >= 0 && args[o + 1]) fs.writeFileSync(args[o + 1], out);',
+    "console.log(JSON.stringify({ type: 'thread.started', thread_id: 'cx-owner-session' }));",
+  ].join('\n'), { promptInArgs: true });
+  config({ codex: { command: fakeCodex } });
+  const finished = (id) => until(() => C.getJob(id)?.status !== 'running' && C.getJob(id)?.status, 8000);
+  const taskOf = (id) => C.loadTasks('甲').tasks.find((item) => item.id === id);
+
+  // 从没挂过写代码单的任务派调研：负责人变成调研员
+  const researchTask = C.addTask('甲', { title: '调研接口' });
+  const qId = zk(['role', '调研员', project, '查一下', '--task', researchTask.id]).match(/工单号：(\S+)/)[1];
+  assert.equal(taskOf(researchTask.id).who, 'research');
+  assert.equal(taskOf(researchTask.id).status, 'doing');
+  assert.equal(await finished(qId), 'done');
+  assert.equal(taskOf(researchTask.id).who, 'research');
+  assert.equal(taskOf(researchTask.id).status, 'review');
+
+  // 挂过写代码单的任务再派审查、接替/续接审查和调研：负责人保持后端大师，状态照常变化
+  const codeTask = C.addTask('甲', { title: '改后台' });
+  const wId = zk(['role', '后端大师', project, '改代码', '--task', codeTask.id]).match(/工单号：(\S+)/)[1];
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(await finished(wId), 'done');
+  assert.equal(taskOf(codeTask.id).status, 'review');
+
+  fs.writeFileSync(path.join(project, 'a.txt'), 'changed\n');
+  const rId = zk(['role', '审查官', project, '审改动', '--task', codeTask.id]).match(/工单号：(\S+)/)[1];
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'doing');
+  assert.ok(taskOf(codeTask.id).jobs.includes(rId));
+  assert.equal(await finished(rId), 'done');
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'review');
+
+  // 兼任的职位自己做、没有工单：做过了再派审查，负责人还是他；还没动工的审查任务，负责人就是审查官
+  const review = (id) => ({ id, kind: 'codex', mode: 'review', project: '甲', cwd: project, role: { id: 'reviewer', name: '审查官', desc: '' },
+    status: 'done', started: C.now(), ended: C.now(), warnings: [] });
+  const ownTask = C.addTask('甲', { title: '画页面', who: 'designer', status: 'review' });
+  C.linkJobTask(review('cx-own-review'), ownTask.id, false, { system: true });
+  assert.deepEqual([taskOf(ownTask.id).who, taskOf(ownTask.id).status], ['designer', 'doing']);
+  const auditTask = C.addTask('甲', { title: '整体审一遍' });
+  C.linkJobTask(review('cx-audit'), auditTask.id, false, { system: true });
+  assert.equal(taskOf(auditTask.id).who, 'reviewer');
+
+  // 接替单和续接单走同一个 linkJobTask，也不覆盖负责人
+  const subJob = {
+    id: 'gm-sub-review', kind: 'gemini', mode: 'review', project: '甲', cwd: project,
+    role: { id: 'reviewer', name: '审查官', desc: '' }, substituteFor: rId,
+    status: 'done', started: C.now(), ended: C.now(), warnings: [],
+  };
+  C.linkJobTask(subJob, codeTask.id, false, { system: true });
+  C.saveJob(subJob);
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'doing');
+  assert.ok(taskOf(codeTask.id).jobs.includes(subJob.id));
+
+  const resJob = {
+    id: 'cx-res-review', kind: 'codex', mode: 'review', project: '甲', cwd: project,
+    role: { id: 'reviewer', name: '审查官', desc: '' }, parent: rId,
+    status: 'done', started: C.now(), ended: C.now(), warnings: [],
+  };
+  C.linkJobTask(resJob, codeTask.id, false, { system: true });
+  C.saveJob(resJob);
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'doing');
+  assert.ok(taskOf(codeTask.id).jobs.includes(resJob.id));
+
+  const rdId = zk(['role', '调研员', project, '核对文档', '--task', codeTask.id]).match(/工单号：(\S+)/)[1];
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'doing');
+  assert.equal(await finished(rdId), 'done');
+  assert.equal(taskOf(codeTask.id).who, 'backend');
+  assert.equal(taskOf(codeTask.id).status, 'review');
 });
