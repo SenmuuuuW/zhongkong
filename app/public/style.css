@@ -1183,6 +1183,7 @@ details.parts[open] > .parts-h .fold-chev { transform: rotate(90deg); }
 /* 一人一块：头像、名字、哪家哪个模型，右边是他的合计（放不下就换到下一行）；从任务卡的清单点过来的那个人描一圈 */
 .pp { padding: 8px 10px; border-radius: var(--r-ctl); background: var(--sunk); }
 .pp.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pp:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .pp-h > .av { width: 24px; height: 24px; }
 .pp-id { flex: 1 1 96px; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
