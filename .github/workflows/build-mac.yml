@@ -5,6 +5,7 @@ on:
     branches: [win]
     paths:
       - 'mac/**'
+      - 'app/server.mjs' # 版本号在这里；软件里带着全部代码，发版时要重新打
       - 'install.sh'
       - '.github/workflows/build-mac.yml'
   workflow_dispatch:
