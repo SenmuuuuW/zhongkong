@@ -256,6 +256,75 @@
     if (kind !== 'daily' && win === 'long') return `${d.getMonth() + 1}月${d.getDate()}日恢复`;
     return `${pad(d.getHours())}:${pad(d.getMinutes())} 恢复`;
   }
+  // 额度变化图上的文字排布（纯函数，可单独测试）：
+  // 1. 先排「最高」标签，优先保住，尽量贴着最高点（上方 → 下方 → 左右错开 / 上下顺延）
+  // 2. 再排恢复时间标签（近 7 天和旧周报的 5 小时图不写文字，只留线和悬停提示），避开已放好的所有文字；放不下就不写
+  // 返回 { peaks, resets }，每项带定位 (x, y) 和包围盒 box { left, right, top, bottom }，保证任意两框不相交
+  function placeQuotaLabels({ peaks = [], resets = [], kind, win, showResets, bounds, gapX = 6, gapY = 3 }) {
+    const B = { left: 0, right: 400, top: 2, bottom: 172, plotTop: 28, ...bounds };
+    const show = showResets ?? (kind == null || kind === 'daily' || win !== 'short');
+    const placed = [];
+    const boxOf = (cx, ty, w, h) => {
+      const desc = 3;
+      const asc = Math.max(1, h - desc);
+      return { left: cx - w / 2, right: cx + w / 2, top: ty - asc, bottom: ty + desc };
+    };
+    const clampX = (rawX, w) => (w >= B.right - B.left ? (B.left + B.right) / 2 : Math.max(B.left + w / 2, Math.min(B.right - w / 2, rawX)));
+    const fitsY = (b) => b.top >= B.top - 0.5 && b.bottom <= B.bottom + 0.5;
+    const fitsX = (b, w) => w >= B.right - B.left || (b.left >= B.left - 0.5 && b.right <= B.right + 0.5);
+    const hits = (b) => placed.some((p) => b.left < p.right + gapX && p.left < b.right + gapX && b.top < p.bottom + gapY && p.top < b.bottom + gapY);
+    const tryPut = (cx, ty, w, h) => {
+      const box = boxOf(cx, ty, w, h);
+      if (!fitsY(box) || !fitsX(box, w) || hits(box)) return null;
+      placed.push(box);
+      return { x: cx, y: ty, w, h, box };
+    };
+
+    const placedPeaks = [];
+    for (const p of peaks) {
+      const h = p.h ?? 14;
+      const w = p.w;
+      const baseX = clampX(p.x, w);
+      const stepY = h + gapY + 1;
+      const stepX = Math.max(24, Math.ceil(w * 0.55));
+      const xs = [baseX];
+      for (const s of [1, -1, 2, -2]) {
+        const cx = clampX(p.x + s * stepX, w);
+        if (!xs.includes(cx)) xs.push(cx);
+      }
+      const ys = [p.y - 10, p.y + 18, p.y + 18 + stepY, p.y - 10 - stepY, p.y + 18 + stepY * 2, p.y - 10 - stepY * 2];
+      const asc = Math.max(1, h - 3);
+      const scanYs = [];
+      for (let ty = B.top + asc; ty <= B.bottom - 3; ty += stepY) scanYs.push(ty);
+      scanYs.sort((a, b) => Math.abs(a - p.y) - Math.abs(b - p.y));
+
+      let got = null;
+      for (const ty of ys) {
+        if ((got = tryPut(baseX, ty, w, h))) break;
+      }
+      if (!got) {
+        outer: for (const ty of [...ys.slice(0, 2), ...scanYs]) {
+          for (const cx of xs) {
+            if ((got = tryPut(cx, ty, w, h))) break outer;
+          }
+        }
+      }
+      if (got) placedPeaks.push({ ...p, ...got });
+    }
+
+    const placedResets = [];
+    if (show) {
+      for (const r of resets) {
+        const h = r.h ?? 13;
+        const w = r.w;
+        const cx = clampX(r.x, w);
+        const got = tryPut(cx, B.plotTop - 7, w, h) || tryPut(cx, B.plotTop + 13, w, h);
+        if (got) placedResets.push({ ...r, ...got });
+      }
+    }
+
+    return { peaks: placedPeaks, resets: placedResets };
+  }
   function drawQuota(host, W, r, lines, win) {
     const kind = r.kind;
     const padT = 28;
@@ -296,30 +365,24 @@
       }
     }
 
-    // 恢复时间：竖虚线 + 标签（「HH:MM 恢复」或「12月3日恢复」），自动避开重叠
-    const labels = [];
-    const hitLabel = (cx, yy, tw) => labels.some((b) => Math.abs(b.x - cx) < (b.w + tw) / 2 + 6 && Math.abs(b.y - yy) < 13);
+    // 恢复时间：竖虚线始终画（悬停有提示）；文字标签由 placeQuotaLabels 统一避让，近 7 天 / 旧周报的 5 小时图不写文字
     const resets = lines
       .flatMap((l) => (l.resets || []).filter((rt) => rt >= r.from && rt < r.to).map((rt) => ({ key: l.key, name: l.name, rt })))
       .sort((a, b) => a.rt - b.rt);
+    const resetLines = [];
     for (const m of resets) {
       const rx = Math.round(x(m.rt)) + 0.5;
       const d = new Date(m.rt);
+      const tip = `${m.name} ${md(m.rt)} ${pad(d.getHours())}:${pad(d.getMinutes())} 恢复`;
       const ln = sv('line', { class: `rp-reset rp-s-${m.key}`, x1: rx, x2: rx, y1: padT, y2: padT + plotH });
-      ln.append(sv('title', {}, `${m.name} ${md(m.rt)} ${pad(d.getHours())}:${pad(d.getMinutes())} 恢复`));
+      ln.append(sv('title', {}, tip));
       svg.append(ln);
       const text = resetLabel(m.rt, kind, win);
-      const tw = textW(text, 10.5);
-      const cx = Math.max(padL + tw / 2, Math.min(W - padR - tw / 2, rx));
-      let ty = padT - 7;
-      if (hitLabel(cx, ty, tw)) ty = padT + 11;
-      if (!hitLabel(cx, ty, tw)) {
-        labels.push({ x: cx, y: ty, w: tw });
-        svg.append(sv('text', { class: `reset rp-t-${m.key}`, x: cx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'auto' }, text));
-      }
+      resetLines.push({ key: m.key, rx, x: rx, text, tip, w: Math.ceil(textW(text, 10.5) * 1.04) + 4, h: 13 });
     }
 
-    // 线、末端圆点、最高点
+    // 线、末端圆点、最高点圆点；文字稍后按优先级统一排布
+    const peakItems = [];
     for (const l of lines) {
       if (!l.pts.length) continue;
       svg.append(sv('path', { class: `rp-ln rp-s-${l.key}`, d: l.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join('') }));
@@ -327,15 +390,22 @@
       const peak = l.pts.reduce((m, p) => (p.v > m.v ? p : m), l.pts[0]);
       if (peak !== last) svg.append(sv('circle', { class: `rp-dot rp-f-${l.key}`, cx: x(peak.t), cy: y(peak.v), r: 4 }));
       svg.append(sv('circle', { class: `rp-dot rp-f-${l.key}`, cx: x(last.t), cy: y(last.v), r: 4 }));
-      // 最高点的字写在点上方；和别的字撞了就改写在点下方
       const text = `${l.name} 最高 ${Math.round(peak.v)}%`;
-      const tw = textW(text);
-      const cx = Math.max(padL + tw / 2, Math.min(W - padR - tw / 2, x(peak.t)));
-      let ty = y(peak.v) - 10;
-      if (hitLabel(cx, ty, tw)) ty = y(peak.v) + 18;
-      if (hitLabel(cx, ty, tw)) ty = Math.max(12, Math.min(...labels.map((b) => b.y)) - 14);
-      labels.push({ x: cx, y: ty, w: tw });
-      svg.append(sv('text', { class: 'peak', x: cx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'auto' }, text));
+      peakItems.push({ key: l.key, text, x: x(peak.t), y: y(peak.v), w: Math.ceil(textW(text) * 1.08) + 4, h: 14 });
+    }
+
+    const layout = placeQuotaLabels({
+      peaks: peakItems,
+      resets: resetLines,
+      kind,
+      win,
+      bounds: { left: padL, right: W - padR, top: 2, bottom: padT + plotH - 2, plotTop: padT },
+    });
+    for (const m of layout.resets) {
+      svg.append(sv('text', { class: `reset rp-t-${m.key}`, x: m.x, y: m.y, 'text-anchor': 'middle', 'dominant-baseline': 'auto' }, m.text));
+    }
+    for (const p of layout.peaks) {
+      svg.append(sv('text', { class: 'peak', x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'auto' }, p.text));
     }
 
     // 悬停：竖线吸到最近的采样时间，提示里各家都列
@@ -378,14 +448,16 @@
     }
     if (times.length) {
       const hit = sv('rect', { class: 'rp-hit', x: padL - 6, y: 0, width: plotW + 12, height: H });
-      hit.addEventListener('pointermove', (e) => {
+      svg.append(hit);
+      svg.addEventListener('pointermove', (e) => {
         const box = svg.getBoundingClientRect();
-        const t = r.from + ((e.clientX - box.left - padL) / plotW) * span;
+        const mx = e.clientX - box.left;
+        if (mx < padL - 6 || mx > padL + plotW + 6) return;
+        const t = r.from + ((mx - padL) / plotW) * span;
         let best = 0;
         times.forEach((tt, i) => Math.abs(tt - t) < Math.abs(times[best] - t) && (best = i));
         if (best !== hot) setHot(best);
       });
-      svg.append(hit);
       svg.addEventListener('pointerleave', () => setHot(null));
       svg.addEventListener('focus', () => setHot(hot ?? times.length - 1));
       svg.addEventListener('blur', () => setHot(null));
@@ -394,6 +466,12 @@
         e.preventDefault();
         setHot(Math.max(0, Math.min(times.length - 1, (hot ?? times.length - 1) + (e.key === 'ArrowLeft' ? -1 : 1))));
       });
+    }
+    // 透明命中线放在最上面，鼠标停在恢复虚线上时原生提示不会被 rp-hit 盖住
+    for (const m of resetLines) {
+      const hl = sv('line', { class: 'rp-reset-hit', x1: m.rx, x2: m.rx, y1: padT, y2: padT + plotH });
+      hl.append(sv('title', {}, m.tip));
+      svg.append(hl);
     }
     fill(host, svg, tip);
   }
@@ -866,5 +944,5 @@
     else enter();
   }
   $('reportBtn').addEventListener('click', () => showPage('report'));
-  views.report = { enter, update, open, polishCopy };
+  views.report = { enter, update, open, polishCopy, placeQuotaLabels };
 })();

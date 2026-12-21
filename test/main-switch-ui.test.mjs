@@ -578,8 +578,9 @@ test('右栏额度：每个百分比前写「已用」；新的、旧数据、�
   assert.equal(p.time('gemini'), '已过期 12:30 查的');
   for (const [eng, state] of [['claude', 'fresh'], ['codex', 'old'], ['gemini', 'expired']]) {
     assert.ok(p.row(eng).classList.contains(`q-${state}`), `${eng} 应是 q-${state}`);
-    assert.match(p.text(eng), /5 小时 已用 47% · 约 17:00 恢复/);
-    assert.match(p.text(eng), /7 天 已用 92% · 12月24日恢复/);
+    assert.match(p.text(eng), /5 小时 已用 47% 约 17:00 恢复/);
+    assert.match(p.text(eng), /7 天 已用 92% 12月24日恢复/);
+    assert.equal(p.row(eng).querySelectorAll('.eq .dot-row').length, 2, `${eng} 两行额度都应带 .dot-row（由样式画「·」并在换行行首裁掉）`);
     assert.doesNotMatch(p.text(eng), /(?<!已用 )(?<!\d)\d+%/, '百分比前面都要有「已用」');
     assert.equal(p.bars(eng), 2);
     // 位置固定：都在名字那一行的下面单独一行，不在名字行里
@@ -611,13 +612,14 @@ test('右栏额度：多久更新一次看 Codex 的 auto；过了恢复时间�
   // 悬停提示、「已恢复」后面那句
   const over = { short: { used: 100, resetsAt: QUOTA_AT - MIN } };
   const p = quotaPanel({ claude: quotaOf(8, over), codex: quotaOf(8, { ...over, auto: true }), gemini: quotaOf(8, over) });
-  assert.match(p.text('claude'), /5 小时 已恢复 · 活跃时每 5 分钟自动更新/);
-  assert.match(p.text('codex'), /5 小时 已恢复 · 每 10 分钟自动查一次/);
-  assert.match(p.text('gemini'), /5 小时 已恢复 · 每 10 分钟自动查一次/);
+  assert.match(p.text('claude'), /5 小时 已恢复 活跃时每 5 分钟自动更新/);
+  assert.match(p.text('codex'), /5 小时 已恢复 每 10 分钟自动查一次/);
+  assert.match(p.text('gemini'), /5 小时 已恢复 每 10 分钟自动查一次/);
+  assert.ok(p.row('claude').querySelector('.eq .dot-row'), '已恢复这一行也带 .dot-row');
   assert.doesNotMatch(p.text('codex'), /100%/, '过了恢复时间的旧百分比不再写');
   assert.equal(p.row('codex').querySelector('.et').getAttribute('title'), '每 10 分钟自动查一次');
   p.draw({ codex: quotaOf(8, over) });
-  assert.match(p.text('codex'), /5 小时 已恢复 · 用一次 Codex 才更新/);
+  assert.match(p.text('codex'), /5 小时 已恢复 用一次 Codex 才更新/);
   assert.equal(p.row('codex').querySelector('.et').getAttribute('title'), '用一次 Codex 才更新');
 
   // 最近一次查询失败：之前查到的数照旧显示，原因在悬停提示里；一次都没查到过的，原因直接写出来

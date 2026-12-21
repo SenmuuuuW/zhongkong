@@ -96,6 +96,7 @@
 .rp-svg text.rp-t-codex { fill: var(--rp-codex); }
 .rp-svg text.rp-t-gemini { fill: var(--rp-gemini); }
 .rp-reset { stroke-dasharray: 4 3; stroke-width: 1.25; opacity: 0.72; }
+.rp-reset-hit { fill: none; stroke: transparent; stroke-width: 7; }
 .rp-col { transition: opacity 0.12s; }
 .rp-svg.has-hot .rp-col:not(.hot) { opacity: 0.38; }
 .rp-hit { fill: transparent; }

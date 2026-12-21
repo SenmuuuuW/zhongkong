@@ -928,6 +928,15 @@
     if (id) reveal(id);
     if (wasHistory) (id ? panel.querySelector('button') : historyBtn)?.focus({ preventScroll: true });
   }
+  // 任务有变化时面板能不能整块重画：改了还没保存的（字、负责人、状态、等待的任务）不冲掉；
+  // 焦点停在折叠按钮上不算在改，照常刷新，keepFold 会把焦点放回去
+  panel.addEventListener('input', () => (f.dirty = true));
+  panel.addEventListener('change', () => (f.dirty = true));
+  function canRedraw() {
+    if (!f.sel) return true;
+    const a = document.activeElement;
+    return !f.dirty && (!panel.contains(a) || !!a.dataset?.fold);
+  }
   function renderPanel(force) {
     const t = T.tasks.find((x) => x.id === f.sel);
     if (!t) {
@@ -940,6 +949,7 @@
     if (!force && !panel.hidden && panel.dataset.id === t.id) return;
     panel.hidden = false;
     panel.dataset.id = t.id;
+    f.dirty = false;
     const st = { who: t.who, status: t.status, after: new Set(t.after || []) };
     const title = h('input', { value: t.title, maxlength: '120' });
     const desc = h('textarea', { class: 'desc', placeholder: '要做什么、做到什么程度算完成' });
@@ -959,6 +969,7 @@
               title: o.r ? `${o.r.name} · ${prettyModel(o.r.model)}` : '你自己',
               onclick: () => {
                 st.who = o.key;
+                f.dirty = true;
                 drawWho();
               },
             },
@@ -979,6 +990,7 @@
             text: ST[s],
             onclick: () => {
               st.status = s;
+              f.dirty = true;
               drawSt();
             },
           }),
@@ -1018,8 +1030,8 @@
     fill(
       panel,
       h('h3', {}, `任务 ${t.id}`, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => select(null) })),
-      procBox,
       costBox(t),
+      procBox,
       h('div', { class: 'edit-fold', text: '编辑任务' }),
       h('label', { class: 'field' }, h('span', { text: '任务名称' }), title),
       h('label', { class: 'field' }, h('span', { text: '任务描述' }), desc),
@@ -1056,7 +1068,7 @@
               // 存好了：面板里打过的字不再算没保存（后台重启时照常自动重新载入）
               forgetTyped(panel);
               toast('已保存');
-              renderPanel(true);
+              keepFold(panel, () => renderPanel(true));
             } catch (e) {
               toast(e.message, true);
             }
@@ -1349,7 +1361,7 @@
     f.sig = sig;
     render();
     if (f.history) renderHistory();
-    else if (!panel.contains(document.activeElement) || !f.sel) keepFold(panel, () => renderPanel(true));
+    else if (canRedraw()) keepFold(panel, () => renderPanel(true));
     if (MON.panel) renderMonPanel();
   }
 
