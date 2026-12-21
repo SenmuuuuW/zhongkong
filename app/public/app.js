@@ -1475,14 +1475,15 @@ function renderEngines() {
   if (sig === renderEngines.sig && host.childElementCount) return;
   renderEngines.sig = sig;
 
-  // 一个窗口一行：「5 小时 已用 47% · 约 13:20 恢复」。窗口名、「已用」和百分比不拆开，放不下时只在恢复时间前面换行
+  // 一个窗口一行：「5 小时 已用 47% · 约 13:20 恢复」。左列窗口名，右列用 .dot-row 排：
+  // 同一行放得下时中间有「·」，换行后恢复时间和「已用」对齐且行首不留「·」。
   // 百分比的颜色放在 --qc 里，旧数据减淡、过期变灰由样式表按 .q-old、.q-expired 做。how：已过恢复时间的窗口什么时候会有新数
   const quotaLine = (w, label, how) => {
     if (w?.reset)
-      return h('div', { class: 'eq', title: `${label}额度已过恢复时间，${how}` }, nowrap(h('span', { class: 'ew', text: label }), h('b', { text: '已恢复' })), h('span', { class: 'er', text: '· ' + how }));
+      return h('div', { class: 'eq', title: `${label}额度已过恢复时间，${how}` }, h('span', { class: 'ew', text: label }), h('span', { class: 'eq-v dot-row' }, h('b', { text: '已恢复' }), h('span', { class: 'er', text: how })));
     if (w?.used == null) return null;
     const pct = h('b', { style: { '--qc': quotaColor(w.used) }, text: Math.round(w.used) + '%' });
-    return h('div', { class: 'eq' }, nowrap(h('span', { class: 'ew', text: label }), '已用 ', pct), w.resetsAt ? h('span', { class: 'er', text: '· ' + resetText(w.resetsAt) }) : null);
+    return h('div', { class: 'eq' }, h('span', { class: 'ew', text: label }), h('span', { class: 'eq-v dot-row' }, h('span', {}, '已用 ', pct), w.resetsAt ? h('span', { class: 'er', text: resetText(w.resetsAt) }) : null));
   };
   const pmBadge = (engine, label) => h('span', { class: 'msw-pm-badge', style: { '--eng': ENGINE_COLOR[engine] }, text: label });
   const switchBtn = (engine, act) =>
@@ -2526,7 +2527,17 @@ async function renderJobDetail() {
         { style: { flex: '1', minWidth: '0' } },
         h('h3', {}, name ? [name, nowrap('的外派任务')] : '外派任务'),
         hand ? h('small', { text: hand, title: hand }) : null,
-        h('small', { text: `${prettyModel(j.model)}${j.effort ? ' · 思考强度：' + effortText(j.effort) : ''} · ${queued ? '排队中 · 已等待 ' + dur(j.queuedAt || j.started) : running ? '已耗时 ' + dur(j.started) : '用时 ' + dur(j.started, j.ended)}` }),
+        h(
+          'small',
+          { class: 'sh-meta dot-row' },
+          [
+            prettyModel(j.model),
+            j.effort ? `思考强度：${effortText(j.effort)}` : '',
+            ...(queued ? ['排队中', `已等待 ${dur(j.queuedAt || j.started)}`] : [running ? `已耗时 ${dur(j.started)}` : `用时 ${dur(j.started, j.ended)}`]),
+          ]
+            .filter(Boolean)
+            .map((text) => h('span', { text })),
+        ),
         h('button', { class: 'link sh-hist', type: 'button', text: '在记录里看', title: '打开「记录」页的执行记录，查看这项外派任务的运行信息、每一步和用量', onclick: () => (closeJob(), views.history?.open({ call: { kind: 'job', id } })) }),
       ),
       h('span', { class: `js ${st.cls}`, text: st.text }),

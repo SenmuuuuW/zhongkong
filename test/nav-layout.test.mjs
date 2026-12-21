@@ -139,7 +139,12 @@ function createHarness({ files = ['app.js', 'monitor.js', 'member.js'], fetchImp
       (this.listeners[type] ||= []).push(fn);
     }
     fire(type, ev = {}) {
-      for (const fn of this.listeners[type] || []) fn({ target: this, currentTarget: this, preventDefault() {}, stopPropagation() {}, ...ev });
+      const event = { target: this, currentTarget: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...ev };
+      for (const fn of this.listeners[type] || []) fn(event);
+      if (type === 'click' && !event.defaultPrevented && this.tagName === 'SUMMARY' && this.parentNode?.tagName === 'DETAILS') {
+        this.parentNode.open = !this.parentNode.open;
+        this.parentNode.fire('toggle');
+      }
     }
     append(...kids) {
       for (const k of kids) {
@@ -1540,7 +1545,7 @@ const COST = {
   total: 4540000, cached: 51200000, parts: { main: 1200000, first: 0, review: 540000, redo: 1620000, failed: 1180000 },
   engines: { claude: 1340000, codex: 3200000, gemini: 0 }, inferred: 380000, jobs: 9, unmetered: 1, running: 2,
 };
-const COST_TEXT = '花了多少 合计 454 万 另有重复读取 5,120 万 项目经理 120 万 审查 54 万 返工和接替 162 万 没做成 118 万 Claude Code 134 万 Codex 320 万 '
+const COST_TEXT = '花了多少 454 万 另有重复读取 5,120 万 项目经理 120 万 审查 54 万 返工和接替 162 万 没做成 118 万 Claude Code 134 万 Codex 320 万 '
   + '项目经理这部分有 38 万是按前后文推算的 有 1 项外派没有用量记录，没算进来 还有 2 项在跑，做完再算';
 const okJson = (body) => ({ ok: true, status: 200, json: async () => body });
 // 甲有 t1、t2、t3。reply(第几次)：记账接口这次回什么；asked 记下问过的地址；clock 是页面上的钟
@@ -1568,20 +1573,32 @@ function costHarness(reply) {
   });
 }
 
-test('花了多少：在「进程」下面写合计、五段、按工具分和三句说明，为 0 的不列；同一个项目 1 分钟内只读一次', async () => {
+test('花了多少：在「进程」上面默认收成一行，展开看重复读取、五段、按工具分和三句说明，为 0 的不列；同一个项目 1 分钟内只读一次', async () => {
   const running = { ...COST, total: 0, cached: 0, parts: {}, engines: {}, inferred: 0, unmetered: 0, running: 1 };
-  const { run, $, textOf, asked, cost, pick } = costHarness(() => okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST, t2: running } }));
+  const unmetered = { ...COST, total: 0, cached: 0, parts: {}, engines: {}, inferred: 0, unmetered: 2, running: 0 };
+  const { run, $, textOf, asked, cost, pick } = costHarness(() => okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST, t2: running, t4: unmetered } }));
+  run("T.tasks.push(task(4, 'doing'))");
   await pick('t1');
   await settle();
   const box = cost('flowPanel');
+  assert.equal(box.tagName, 'DETAILS');
   assert.equal(box.hidden, false);
-  assert.equal($('flowPanel').children.indexOf(box), 2, '紧跟在标题、进程后面');
+  assert.equal(box.open, false, '默认折叠成一行');
+  assert.equal($('flowPanel').children.indexOf(box), 1, '紧跟在标题后面、进程前面');
+  assert.ok($('flowPanel').children.indexOf($('flowPanel').querySelector('.proc-wrap')) > 1, '排在进程上面');
+  assert.equal(textOf(box.querySelector('summary')), '花了多少 454 万');
+  assert.equal(textOf(box.querySelector('.cost-body').children[0]), '另有重复读取 5,120 万', '展开内容第一行保留重复读取');
+  assert.doesNotMatch(textOf(box.querySelector('.cost-body')), /合计/, '展开后不再重复写合计');
   assert.equal(textOf(box), COST_TEXT);
   assert.deepEqual(box.querySelector('.cost-bar').children.map((el) => [el.className, el.style.flex]),
     [['cost-main', '1200000'], ['cost-review', '540000'], ['cost-redo', '1620000'], ['cost-failed', '1180000']]);
 
   await pick('t2');
-  assert.equal(textOf(cost('flowPanel')), '花了多少 还有 1 项在跑，做完再算', '一笔都没记上、还在跑：不写「合计 0」');
+  assert.equal(textOf(cost('flowPanel').querySelector('summary')), '花了多少 还在跑，做完再算');
+  assert.equal(textOf(cost('flowPanel')), '花了多少 还在跑，做完再算 还有 1 项在跑，做完再算', '一笔都没记上、还在跑：不写「合计 0」');
+  await pick('t4');
+  assert.equal(textOf(cost('flowPanel').querySelector('summary')), '花了多少 没有用量记录');
+  assert.equal(textOf(cost('flowPanel')), '花了多少 没有用量记录 有 2 项外派没有用量记录，没算进来');
   await pick('t3');
   assert.deepEqual([cost('flowPanel').hidden, textOf(cost('flowPanel'))], [true, ''], '没有这件任务的数据：整块不出现');
   assert.deepEqual(asked, ['/api/projects/甲/ledger']);
@@ -1609,12 +1626,39 @@ test('花了多少：读到一半换了任务，只画现在这件的；正在�
   later.resolve(okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST, t2: second } }));
   await settle();
   assert.equal($('flowPanel').querySelectorAll('.cost').length, 1);
-  assert.match(textOf(cost('flowPanel')), /合计 2\.0 万 .*首次 2\.0 万/);
+  assert.match(textOf(cost('flowPanel')), /2\.0 万 另有重复读取 .*首次 2\.0 万/);
   assert.doesNotMatch(textOf(cost('flowPanel')), /454/);
   assert.equal($('flowPanel').querySelector('textarea'), desc, '输入框没被重画');
   assert.equal(desc.value, '改到一半');
   assert.equal(doc.activeElement, desc);
   assert.equal(asked.length, 1, '两件任务要的是同一份账');
+});
+
+test('任务图面板：点开「花了多少」后照常跟着刷新；改了还没保存的不冲掉', async () => {
+  const { $, doc, run, cost, pick } = costHarness(() => okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST } }));
+  await pick('t1');
+  await settle();
+  const refresh = async (note) => {
+    run(`T.tasks[0].note = '${note}'`);
+    await run('views.flow.update()');
+  };
+  const summary = cost('flowPanel').querySelector('summary');
+  summary.focus();
+  summary.fire('click');
+  assert.equal(cost('flowPanel').open, true);
+  await refresh('第一次');
+  assert.notEqual(cost('flowPanel').querySelector('summary'), summary, '焦点在折叠按钮上也重画');
+  assert.equal(cost('flowPanel').open, true, '重画后还开着');
+  assert.equal(doc.activeElement, cost('flowPanel').querySelector('summary'), '焦点放回去');
+
+  // 选了负责人还没保存：按钮重画后焦点不在面板里，也不能冲掉
+  const picked = $('flowPanel').querySelector('.who-pick').children[0];
+  picked.fire('click');
+  doc.activeElement?.blur?.();
+  const box = cost('flowPanel');
+  await refresh('第二次');
+  assert.equal(cost('flowPanel'), box, '没保存的改动还在，面板不重画');
+  assert.equal($('flowPanel').querySelector('.who-pick').children[0].className, 'on');
 });
 
 test('花了多少：旧后台没有接口、读失败、还没算过时整块不出现，不报错，1 分钟内也不再问', async () => {
@@ -1638,25 +1682,76 @@ test('花了多少：旧后台没有接口、读失败、还没算过时整块�
   }
 });
 
-test('花了多少：「当前进展」里点开的面板也有，跟着刷新重画时不重读、不闪；和任务图共用一份', async () => {
+test('花了多少：「当前进展」里点开的面板也有，排在进程上面，跟着刷新重画时不重读、不闪，展开状态与焦点都留住；和任务图共用一份', async () => {
   const again = Promise.withResolvers();
-  const { run, textOf, asked, cost, pick } = costHarness((n) => (n === 1 ? okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST } }) : again.promise));
+  const { run, $, doc, textOf, asked, cost, pick } = costHarness((n) => (n === 1 ? okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST } }) : again.promise));
   run("openProcess('t1'); renderMonPanel(); renderMonPanel()");
   await settle();
-  assert.equal(textOf(cost('monPanel')), COST_TEXT);
+  const d1 = cost('monPanel');
+  const monKids = $('monPanel').children;
+  const costIdx = monKids.indexOf(d1);
+  const procIdx = monKids.findIndex((el) => el.className === 'block-title' && el.textContent === '进程');
+  assert.ok(costIdx >= 0 && procIdx > costIdx, '当前进展面板里「花了多少」应排在「进程」上面');
+  assert.equal(d1.tagName, 'DETAILS');
+  assert.equal(d1.open, false, '默认折叠成一行');
+  assert.equal(textOf(d1), COST_TEXT);
+
+  // 点开并把键盘焦点留在 summary 上：重画和晚到数据刷新后仍展开且焦点还在
+  const s1 = d1.querySelector('summary');
+  s1.focus();
+  s1.fire('click');
+  assert.equal(d1.open, true);
   run('renderMonPanel()');
-  assert.equal(textOf(cost('monPanel')), COST_TEXT, '重画完马上就有，不用等');
+  const d2 = cost('monPanel');
+  assert.notStrictEqual(d2, d1, '面板整块重画');
+  assert.equal(d2.open, true, '面板重画后仍保持展开');
+  assert.strictEqual(doc.activeElement, d2.querySelector('summary'), '面板重画后键盘焦点留在 summary 上');
+  assert.equal(textOf(d2), COST_TEXT, '重画完马上就有，不用等');
   assert.equal(asked.length, 1);
+
   run('clock += 61000; renderMonPanel(); renderMonPanel()');
   assert.equal(asked.length, 2);
-  assert.equal(textOf(cost('monPanel')), COST_TEXT, '再读的时候先放着上次的数字');
-  again.resolve({ ok: false, status: 500, json: async () => ({}) });
+  const d3 = cost('monPanel');
+  assert.equal(d3.open, true);
+  assert.strictEqual(doc.activeElement, d3.querySelector('summary'));
+  assert.equal(textOf(d3), COST_TEXT, '再读的时候先放着上次的数字');
+  again.resolve(okJson({ updated: '2026-12-21T09:05:00Z', tasks: { t1: { ...COST, total: 3120000, cached: 0 } } }));
+  await settle();
+  assert.equal(d3.open, true, '晚到数据刷新后不把用户点开的合上');
+  assert.equal(textOf(d3.querySelector('summary')), '花了多少 312 万');
+  assert.strictEqual(doc.activeElement, d3.querySelector('summary'), '晚到数据刷新后焦点仍留在 summary 上');
+
+  // 用户手动合上后，下次重画保持合上；同时验证读失败时仍保留上次的数字
+  d3.querySelector('summary').fire('click');
+  run('renderMonPanel()');
+  assert.equal(cost('monPanel').open, false);
+
+  // 任务图面板共用同一份账，点开后更新重画也保持展开
+  await pick('t1');
+  const f1 = cost('flowPanel');
+  assert.equal($('flowPanel').children.indexOf(f1), 1, '任务图面板里排在进程上面');
+  assert.equal(textOf(f1.querySelector('summary')), '花了多少 312 万');
+  assert.equal(asked.length, 2);
+  f1.querySelector('summary').fire('click');
+  assert.equal(f1.open, true);
+  doc.activeElement = null;
+  run("T.tasks[0].title = '改过的标题';");
+  await run('views.flow.update()');
+  assert.equal(cost('flowPanel').open, true, '任务图面板重画后仍保持展开');
+});
+
+test('花了多少：再读失败时保留上次的数字', async () => {
+  const fail = Promise.withResolvers();
+  const { run, textOf, asked, cost } = costHarness((n) => (n === 1 ? okJson({ updated: '2026-12-21T09:00:00Z', tasks: { t1: COST } }) : fail.promise));
+  run("openProcess('t1')");
+  await settle();
+  assert.equal(textOf(cost('monPanel')), COST_TEXT);
+  run('clock += 61000; renderMonPanel()');
+  assert.equal(asked.length, 2);
+  fail.resolve({ ok: false, status: 500, json: async () => ({}) });
   await settle();
   run('renderMonPanel()');
   assert.equal(textOf(cost('monPanel')), COST_TEXT, '这次没读到：留着上次的');
-  await pick('t1');
-  assert.equal(textOf(cost('flowPanel')), COST_TEXT);
-  assert.equal(asked.length, 2);
 });
 
 test('花了多少的样式：五段各用一个现有的颜色变量，段和段之间留缝，很小的一段也看得见', () => {

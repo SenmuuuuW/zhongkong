@@ -89,13 +89,18 @@ const foldOpen = new Set();
 function keepFold(root, draw) {
   const a = document.activeElement;
   const spot = (el) => (el?.dataset?.fold ? `按钮 ${el.dataset.fold}` : el?.dataset?.foldOut ? `输出 ${el.dataset.foldOut}` : '');
-  const key = spot(a) && root.contains(a) ? spot(a) : '';
-  const outs = () => (foldOpen.size ? [...(root.querySelectorAll?.('[data-fold-out]') || [])] : []);
+  const key = spot(a) && root?.contains?.(a) ? spot(a) : '';
+  for (const d of root?.querySelectorAll?.('details[data-fold-key]') || []) {
+    if (d.hidden) continue;
+    if (d.open) foldOpen.add(d.dataset.foldKey);
+    else foldOpen.delete(d.dataset.foldKey);
+  }
+  const outs = () => (foldOpen.size ? [...(root?.querySelectorAll?.('[data-fold-out]') || [])] : []);
   const tops = new Map(outs().map((el) => [el.dataset.foldOut, el.scrollTop]));
   draw();
   for (const el of outs()) if (tops.get(el.dataset.foldOut)) el.scrollTop = tops.get(el.dataset.foldOut);
   if (!key) return;
-  const el = [...root.querySelectorAll('[data-fold], [data-fold-out]')].find((x) => spot(x) === key);
+  const el = [...(root?.querySelectorAll?.('[data-fold], [data-fold-out]') || [])].find((x) => spot(x) === key);
   if (el && el !== a) el.focus({ preventScroll: true });
 }
 // 一行按钮加底下收着的内容。body() 点开时才算；paint 会传进去，内容晚到时再画一次
@@ -732,33 +737,66 @@ function loadLedger(project) {
     .then(() => (c.reading = null));
   return c;
 }
-// 手上有数字就马上画好，正在读的等读到再画。只画自己这一块：面板里别的地方不动，换了任务以后旧的这块已经不在页面上了
+const costKey = (project, id) => `cost:${project || ''}:${id}`;
+// 手上有数字就马上画好，正在读的等读到再画。默认用原生 details/summary 收成一行，点开看明细；
+// 展开状态记在 foldOpen 里，面板重画和数据晚到时都保留展开状态和键盘焦点
 function costBox(t) {
-  const box = h('div', { class: 'cost', hidden: true });
+  const key = costKey(T.project, t.id);
+  const box = h('details', { class: 'cost', hidden: true, 'data-fold-key': key });
+  box.addEventListener?.('toggle', () => {
+    if (box.hidden || box.isConnected === false) return;
+    if (box.open) foldOpen.add(key);
+    else foldOpen.delete(key);
+  });
   const c = loadLedger(T.project);
   const draw = () => paintCost(box, c.tasks[t.id]);
   draw();
-  c.reading?.then(draw);
+  c.reading?.then(() => {
+    if (box.isConnected !== false) draw();
+  });
   return box;
 }
 function paintCost(box, c) {
   const show = c?.total > 0 || c?.unmetered > 0 || c?.running > 0;
-  box.hidden = !show;
-  if (!show) return fill(box);
+  if (!show) {
+    box.hidden = true;
+    box.open = false;
+    return fill(box);
+  }
+  const key = box.dataset?.foldKey || '';
+  const wasOpen = box.hidden ? !!key && foldOpen.has(key) : !!box.open;
+  if (key) {
+    if (wasOpen) foldOpen.add(key);
+    else foldOpen.delete(key);
+  }
   const engines = Object.entries(ENGINE_NAME).filter(([k]) => c.engines?.[k] > 0);
   const notes = [
     c.inferred > 0 ? `${pmName()}这部分有 ${tokenText(c.inferred)}${c.inferred >= 10000 ? '' : ' '}是按前后文推算的` : '',
     c.unmetered > 0 ? `有 ${c.unmetered} 项外派没有用量记录，没算进来` : '',
     c.running > 0 ? `还有 ${c.running} 项在跑，做完再算` : '',
   ].filter(Boolean);
-  fill(
-    box,
-    h('div', { class: 'block-title', text: '花了多少' }),
-    c.total > 0 ? h('div', { class: 'cost-sum' }, h('b', { text: `合计 ${tokenText(c.total)}` }), c.cached > 0 ? h('small', { text: `另有重复读取 ${tokenText(c.cached)}` }) : null) : null,
+  const summary = h(
+    'summary',
+    { class: 'fold-h cost-h', 'data-fold': key || null },
+    h('span', { class: 'cost-lbl', text: '花了多少' }),
+    c.total > 0
+      ? h('b', { class: 'cost-val', text: tokenText(c.total) })
+      : h('span', { class: 'cost-val muted', text: c.running > 0 ? '还在跑，做完再算' : '没有用量记录' }),
+    icon('chev', 'i fold-chev'),
+  );
+  const body = h(
+    'div',
+    { class: 'cost-body' },
+    c.total > 0 && c.cached > 0 ? h('div', { class: 'cost-cached', text: `另有重复读取 ${tokenText(c.cached)}` }) : null,
     c.total > 0 ? costParts(c.parts) : null,
     engines.length ? h('div', { class: 'cost-eng' }, engines.map(([k, name]) => h('span', { text: `${name} ${tokenText(c.engines[k])}` }))) : null,
     notes.map((text) => h('div', { class: 'cost-note', text })),
   );
+  keepFold(box, () => {
+    box.hidden = false;
+    fill(box, summary, body);
+    box.open = wasOpen;
+  });
 }
 
 // 交给你的任务：做完了自己标（当前进展的「待你处理」和进程面板里都有）
@@ -839,9 +877,9 @@ function drawMonPanel() {
     h('div', { class: 'mp-head' }, h('h3', { text: t.title }), h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: closeMonPanel })),
     h('div', { class: 'mp-meta' }, whoAvatar(t.who), h('span', { text: whoLabel(t.who) }), h('span', { class: `st-chip st-${t.status}`, text: TASK_ST[t.status] || t.status }), freezeTag(t), h('code', { text: t.id }), t.after?.length ? h('span', { text: `等待 ${t.after.join('、')}` }) : null),
     t.note ? h('div', { class: 'mp-note', text: t.note }) : null,
+    costBox(t),
     h('div', { class: 'block-title', text: '进程' }),
     processView(t),
-    costBox(t),
     h(
       'div',
       { class: 'mp-acts' },

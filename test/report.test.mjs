@@ -243,3 +243,99 @@ test('报表：没有 byTask 的旧报表不出这张卡；其他任务、没归
   assert.deepEqual(p.titles(), ['各时段用量', '各职位占比', '各项目占比', '额度变化']);
   assert.equal(p.all('rp-task').length, 0);
 });
+
+function loadReportExports() {
+  const ctx = vm.createContext({
+    ENGINE_NAME,
+    document: { querySelectorAll: () => [] },
+    $: () => ({ addEventListener() {} }),
+    views: {},
+  });
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'app/public/report.js'), 'utf8'), ctx, { filename: 'report.js' });
+  return ctx.views.report;
+}
+
+function assertBoxesDisjoint(items, gapX = 0, gapY = 0) {
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i].box;
+      const b = items[j].box;
+      const hit = a.left < b.right + gapX && b.left < a.right + gapX && a.top < b.bottom + gapY && b.top < a.bottom + gapY;
+      assert.equal(hit, false, `标签「${items[i].text}」与「${items[j].text}」重叠：${JSON.stringify([a, b])}`);
+    }
+  }
+}
+
+test('额度变化图文字排布：优先保住「最高」标签，避开重叠，近 7 天和旧周报的 5 小时图不写恢复文字', () => {
+  const { placeQuotaLabels } = loadReportExports();
+  const bounds = { left: 42, right: 586, top: 2, bottom: 172, plotTop: 28 };
+  const checkInside = (items, b = bounds) => {
+    for (const it of items) {
+      assert.ok(it.box.left >= b.left - 0.5 && it.box.right <= b.right + 0.5, `${it.text} 横向越界：${JSON.stringify(it.box)}`);
+      assert.ok(it.box.top >= b.top - 0.5 && it.box.bottom <= b.bottom + 0.5, `${it.text} 纵向越界：${JSON.stringify(it.box)}`);
+    }
+  };
+
+  // 日报 5 小时图：Claude Code 和 Codex 都在 14:20 附近顶到 100%，Antigravity 在右侧贴底，旁边密集多条恢复线
+  const dailyPeaks = [
+    { key: 'claude', text: 'Claude Code 最高 100%', x: 365, y: 28, w: 126, h: 14 },
+    { key: 'codex', text: 'Codex 最高 100%', x: 372, y: 28, w: 94, h: 14 },
+    { key: 'gemini', text: 'Antigravity 最高 0%', x: 560, y: 174, w: 108, h: 14 },
+  ];
+  const dailyResets = [
+    { key: 'claude', text: '02:00 恢复', x: 87, w: 60, h: 13 },
+    { key: 'codex', text: '02:10 恢复', x: 91, w: 60, h: 13 },
+    { key: 'claude', text: '07:00 恢复', x: 200, w: 60, h: 13 },
+    { key: 'codex', text: '08:00 恢复', x: 223, w: 60, h: 13 },
+    { key: 'claude', text: '12:00 恢复', x: 314, w: 60, h: 13 },
+    { key: 'claude', text: '14:20 恢复', x: 368, w: 60, h: 13 },
+    { key: 'codex', text: '14:25 恢复', x: 370, w: 60, h: 13 },
+    { key: 'codex', text: '19:00 恢复', x: 473, w: 60, h: 13 },
+    { key: 'claude', text: '22:00 恢复', x: 540, w: 60, h: 13 },
+  ];
+  const dailyOut = placeQuotaLabels({ peaks: dailyPeaks, resets: dailyResets, kind: 'daily', win: 'short', bounds });
+  assert.equal(dailyOut.peaks.length, 3, '三个最高点标签都应保住');
+  assert.ok(dailyOut.resets.length > 0 && dailyOut.resets.length < dailyResets.length, '能放下的恢复标签照写，撞到最高标签的跳过');
+  assert.equal(dailyOut.resets.some((r) => r.text === '14:20 恢复' || r.text === '14:25 恢复'), false, '和 100% 最高标签重合的恢复文字应让路');
+  assertBoxesDisjoint([...dailyOut.peaks, ...dailyOut.resets], 6, 3);
+  checkInside([...dailyOut.peaks, ...dailyOut.resets]);
+
+  // 近 7 天与旧周报的 5 小时图：十几条恢复线，文字标签一个都不写，最高标签照常排开
+  const weekResets = Array.from({ length: 16 }, (_, i) => ({
+    key: i % 2 ? 'codex' : 'claude',
+    text: `${String((i * 5) % 24).padStart(2, '0')}:20 恢复`,
+    x: 60 + i * 32,
+    w: 60,
+    h: 13,
+  }));
+  for (const kind of ['7d', 'weekly']) {
+    const out = placeQuotaLabels({ peaks: dailyPeaks.slice(0, 2), resets: weekResets, kind, win: 'short', bounds });
+    assert.equal(out.resets.length, 0, `${kind} 5 小时图不写恢复文字标签`);
+    assert.equal(out.peaks.length, 2);
+    assertBoxesDisjoint(out.peaks, 6, 3);
+    checkInside(out.peaks);
+  }
+
+  // 近 7 天的 7 天额度图：恢复标签照写且不与最高标签重叠
+  const longResets = [
+    { key: 'claude', text: '12月15日恢复', x: 160, w: 72, h: 13 },
+    { key: 'codex', text: '12月18日恢复', x: 430, w: 72, h: 13 },
+  ];
+  const longOut = placeQuotaLabels({ peaks: dailyPeaks.slice(0, 2), resets: longResets, kind: '7d', win: 'long', bounds });
+  assert.equal(longOut.peaks.length, 2);
+  assert.ok(longOut.resets.length >= 1);
+  assertBoxesDisjoint([...longOut.peaks, ...longOut.resets], 6, 3);
+  checkInside([...longOut.peaks, ...longOut.resets]);
+
+  // 窄宽下三家最高点都在同一点 100%：也能错开不重叠
+  const narrow = { left: 42, right: 226, top: 2, bottom: 172, plotTop: 28 };
+  const stacked = [
+    { key: 'claude', text: 'Claude Code 最高 100%', x: 130, y: 28, w: 126, h: 14 },
+    { key: 'codex', text: 'Codex 最高 100%', x: 130, y: 28, w: 94, h: 14 },
+    { key: 'gemini', text: 'Antigravity 最高 100%', x: 130, y: 28, w: 120, h: 14 },
+  ];
+  const stackedOut = placeQuotaLabels({ peaks: stacked, resets: [], kind: 'daily', win: 'long', bounds: narrow });
+  assert.equal(stackedOut.peaks.length, 3);
+  assertBoxesDisjoint(stackedOut.peaks, 6, 3);
+  checkInside(stackedOut.peaks, narrow);
+});
