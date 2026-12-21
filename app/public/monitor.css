@@ -1,7 +1,7 @@
 /* 三个监控视图：现在、任务图上的实时信息、时间轴；以及共用的进程面板和动态列表 */
 
 /* ---------- 共用 ---------- */
-.spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--st-doing) 30%, transparent); border-top-color: var(--st-doing); animation: spin 0.9s linear infinite; flex: none; }
+.spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--st-doing) 30%, transparent); border-top-color: var(--st-doing); will-change: transform; animation: spin 1.2s steps(12) infinite; flex: none; }
 .logbox { margin-top: 6px; padding: 7px 9px; border-radius: 9px; background: var(--sunk); font-family: var(--mono); font-size: 11px; line-height: 1.55; color: var(--ink2); }
 .logbox div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logbox div:last-child { color: var(--ink); }
@@ -87,7 +87,7 @@
 .proc li.done .mk { background: var(--st-done); box-shadow: none; }
 .proc li.done .mk::after { content: ""; width: 5px; height: 3px; border: solid #fff; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg) translate(1px, -1px); }
 .proc li.doing .mk { box-shadow: inset 0 0 0 2px var(--st-doing); }
-.proc li.doing .mk::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st-doing); animation: zk-pulse 1.4s infinite; }
+.proc li.doing .mk::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st-doing); will-change: opacity; animation: zk-pulse 1.4s steps(7) infinite; }
 .proc li.warn .mk { background: var(--st-review); box-shadow: none; }
 .proc li.next .what { color: var(--ink3); }
 .proc li.frozen .mk { box-shadow: inset 0 0 0 1.5px var(--frozen); }
@@ -134,13 +134,15 @@
 .route .stop.done i { background: var(--st-done); box-shadow: none; }
 .route .stop.review i { background: var(--card); box-shadow: inset 0 0 0 3px var(--st-review); }
 .route .stop.blocked i { background: var(--st-blocked); box-shadow: none; }
-.route .stop.doing i { box-shadow: inset 0 0 0 3px var(--st-doing), 0 0 0 4px var(--accent-soft); animation: zk-glow 1.6s ease-in-out infinite; }
+/* 进行中：里面那圈不动，外面的光晕单独一层，往外扩着淡掉再收回来 */
+.route .stop.doing i { position: relative; box-shadow: inset 0 0 0 3px var(--st-doing); }
+.route .stop.doing i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 4px var(--accent-soft); will-change: transform, opacity; animation: zk-glow 1.6s steps(8) infinite; }
 .route .stop i { display: grid; place-items: center; }
 .route .stop.frozen i { background: color-mix(in srgb, var(--frozen) 14%, var(--card)); box-shadow: inset 0 0 0 2px var(--frozen); color: var(--frozen); }
 .route .stop.frozen i .snow { width: 10px; height: 10px; }
 .route .stop.thaw i { box-shadow: none; outline: 1.5px dashed var(--frozen); outline-offset: -1.5px; }
 .route .stop.sel i { outline: 2px solid var(--accent); outline-offset: 2px; }
-@keyframes zk-glow { 50% { box-shadow: inset 0 0 0 3px var(--st-doing), 0 0 0 7px transparent; } }
+@keyframes zk-glow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0; transform: scale(1.24); } }
 .route .stop span { font-family: var(--mono); font-size: 10.5px; color: var(--ink3); }
 .route .stop.doing span { color: var(--st-doing); font-weight: 600; }
 .route .cap { position: absolute; top: 40px; transform: translateX(-50%); font-size: 11.5px; color: var(--st-doing); white-space: nowrap; background: var(--accent-soft); padding: 1px 8px; border-radius: 999px; }
@@ -281,8 +283,10 @@ button.box2:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, 
 .tl-lane { position: relative; flex: 1; min-width: 0; }
 .tl-bar { position: absolute; top: 10px; height: 26px; border-radius: 8px; padding: 0 7px; display: flex; align-items: center; font-size: 11.5px; white-space: nowrap; overflow: hidden; cursor: pointer; color: var(--ink); background: color-mix(in srgb, var(--tint) 20%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 40%, transparent); z-index: 4; transition: opacity 0.15s; }
 .tl-bar span { overflow: hidden; text-overflow: ellipsis; }
-.tl-bar.running { background-image: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--tint) 16%, transparent) 6px 12px); background-size: 17px 17px; animation: zk-stripes 0.8s linear infinite; box-shadow: inset 0 0 0 1.5px var(--tint); }
-@keyframes zk-stripes { to { background-position: 17px 0; } }
+.tl-bar.running { box-shadow: inset 0 0 0 1.5px var(--tint); }
+/* 会动的斜纹：左边多出一个周期（17px），每圈往右挪一个周期，接得上。z-index -1 垫在字下面（.tl-bar 自己有 z-index，不会掉到条后面）；上下让出描边 */
+.tl-bar.running::before { content: ""; position: absolute; inset: 1.5px 0 1.5px -17px; z-index: -1; background: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--tint) 16%, transparent) 6px 12px) 0 0 / 17px 17px; will-change: transform; animation: zk-stripes 0.8s steps(8) infinite; }
+@keyframes zk-stripes { to { transform: translateX(17px); } }
 .tl-bar.bad { box-shadow: inset 0 0 0 1.5px var(--st-blocked); }
 .tl-bar.waitbar.open { box-shadow: inset 0 0 0 1.5px var(--tint); }
 .tl-bar.dim { opacity: 0.3; }

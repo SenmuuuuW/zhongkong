@@ -24,19 +24,29 @@
 .member-pop-head[data-state="needs"] .member-portrait {
   box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--st-review);
 }
+/* 在干活的呼吸光圈：上面那圈描边不动，光晕单独一层垫在头像后面。
+   .av 会裁掉里面的东西，::after 也占用了，所以右栏放在外层 .member-face 上，弹窗放在标题栏上、对准左上角的头像 */
 @media (prefers-reduced-motion: no-preference) {
-  .member[data-state="busy"] .member-face > .av,
-  .member-pop-head[data-state="busy"] .member-portrait {
-    animation: member-breathe 2.4s ease-in-out infinite;
+  .member[data-state="busy"] .member-face::before,
+  .member-pop-head[data-state="busy"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--st-doing) 19%, transparent);
+    opacity: 0;
+    will-change: transform, opacity;
+    animation: member-breathe 2.4s steps(12) infinite;
   }
+  .member-pop-head[data-state="busy"]::before { inset: 0 auto auto 0; width: 44px; height: 44px; }
   .member.clickable .member-face { transition: transform 180ms ease-out; }
   .member.clickable:hover .member-face { transform: translateY(-1px) scale(1.06); }
   .member.clickable:active .member-face { transform: scale(.94); }
   .member-pop { animation: member-arrive 160ms ease-out; }
 }
 @keyframes member-breathe {
-  0%, 100% { box-shadow: var(--ring-rest); }
-  50% { box-shadow: 0 0 0 1.5px var(--card), 0 0 0 4px color-mix(in srgb, var(--st-doing) 22%, transparent); }
+  0%, 100% { opacity: 0; transform: scale(0.91); }
+  50% { opacity: 1; transform: scale(1); }
 }
 @keyframes member-arrive {
   from { opacity: 0; transform: translateX(6px); }
@@ -59,7 +69,7 @@
   background: var(--card);
   box-shadow: 0 10px 28px var(--glass-shade);
 }
-.member-pop-head { display: flex; align-items: flex-start; gap: 11px; }
+.member-pop-head { position: relative; display: flex; align-items: flex-start; gap: 11px; }
 .member-portrait { width: 44px; height: 44px; }
 .member-info { flex: 1; min-width: 0; }
 .member-info h2 { margin: 0; font-size: 15px; line-height: 1.35; }

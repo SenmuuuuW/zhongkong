@@ -1540,6 +1540,57 @@ test('验收单和交接卡的样式：一行不撑宽、颜色走变量、没�
   assert.match(fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8'), /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
 });
 
+// ---------- 一直动的动画要省电 ----------
+// 带 infinite 的动画必须用 steps() 分格走，用到的 @keyframes 只能动透明度和位移。sheets：[文件名, 内容]；
+// seen 是一共找到几处，bad 里每条写明哪个文件哪一行
+function costlyLoops(sheets) {
+  const clean = sheets.map(([file, css]) => [file, css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))]);
+  const at = (file, css, i) => `${file}:${css.slice(0, i).split('\n').length}`;
+  const frames = new Map(); // 名字 → 动了不该动的属性（没有就是空的）
+  for (const [file, css] of clean) {
+    for (const m of css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)) {
+      const props = [...m[2].matchAll(/\{([^{}]*)\}/g)].flatMap(([, body]) => body.split(';').map((d) => d.split(':')[0].trim()).filter(Boolean));
+      const extra = [...new Set(props)].filter((p) => p !== 'opacity' && p !== 'transform');
+      frames.set(m[1], [...(frames.get(m[1]) || []), ...extra.map((p) => `@keyframes ${m[1]}（${at(file, css, m.index)}）动了 ${p}`)]);
+    }
+  }
+  let seen = 0;
+  const bad = [];
+  for (const [file, css] of clean) {
+    for (const m of css.matchAll(/(?<![\w-])animation(?:-iteration-count)?\s*:\s*([^;}]+)/g)) {
+      // 一条里可以写几个动画，用逗号隔开；括号里的逗号不算
+      for (const one of m[1].split(/,(?![^(]*\))/).map((s) => s.trim())) {
+        if (!/\binfinite\b/.test(one)) continue;
+        seen++;
+        const where = at(file, css, m.index);
+        const name = one.split(/\s+/).find((w) => frames.has(w));
+        if (!/\bsteps\(/.test(one)) bad.push(`${where} 没有 steps(…)：${one}`);
+        if (!name) bad.push(`${where} 找不到用的 @keyframes：${one}`);
+        else bad.push(...frames.get(name).map((why) => `${where} ${why}`));
+      }
+    }
+  }
+  return { seen, bad };
+}
+
+test('一直动的动画省电：都用 steps() 分格走，关键帧只动透明度和位移', () => {
+  // 先确认真的查得出来，写在注释里的、只放一次的不算
+  assert.deepEqual(costlyLoops([['x.css', [
+    '/* animation: a 1s linear infinite; */',
+    '.a { animation: in 0.2s cubic-bezier(0, 1, 1, 0) both, a 1s steps(5) infinite; }',
+    '.b { animation: b 1s linear infinite; }',
+    '.c { animation: c 1s ease-out; }',
+    '@keyframes a { 50% { box-shadow: none; opacity: 0; } }',
+    '@keyframes b { to { opacity: 0; } }',
+    '@keyframes c { to { color: red; } }',
+  ].join('\n')]]), { seen: 2, bad: ['x.css:2 @keyframes a（x.css:5）动了 box-shadow', 'x.css:3 没有 steps(…)：b 1s linear infinite'] });
+
+  const files = fs.readdirSync(PUBLIC).filter((f) => f.endsWith('.css'));
+  const { seen, bad } = costlyLoops(files.map((f) => [`app/public/${f}`, fs.readFileSync(path.join(PUBLIC, f), 'utf8')]));
+  assert.ok(seen >= 10, `只找到 ${seen} 处一直动的动画，多半是没认出来`);
+  assert.equal(bad.length, 0, `这几处会一直占 CPU，照 style.css 里 .dot.working 下面那段改：\n${bad.join('\n')}`);
+});
+
 // ---------- 一件任务花了多少 ----------
 const COST = {
   total: 4540000, cached: 51200000, parts: { main: 1200000, first: 0, review: 540000, redo: 1620000, failed: 1180000 },
@@ -1928,4 +1979,39 @@ test('时间轴：记在别的项目的外派也画出来，点了看外派详�
   assert.doesNotMatch(detail, /乙的结果/);
   bar.fire('click');
   assert.equal(run('opened.join()'), 'cx-7');
+});
+
+test('一直动的动画走同一个节拍：每格 0.1 秒，两个页面都引入 beat.js', () => {
+  const css = fs.readdirSync(PUBLIC).filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const stops = new Map(); // 名字 → 关键帧的位置（0 到 100，补上头尾）
+  for (const m of css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)) {
+    const at = [...m[2].replace(/\{[^{}]*\}/g, ',').matchAll(/from|to|[\d.]+(?=%)/g)].map(([w]) => (w === 'from' ? 0 : w === 'to' ? 100 : Number(w)));
+    stops.set(m[1], [...new Set([0, ...at, 100])].sort((a, b) => a - b));
+  }
+  const off = [];
+  let seen = 0;
+  for (const m of css.matchAll(/([\w-]+) ([\d.]+)s steps\((\d+)\)[^,;]* infinite/g)) {
+    const [, name, sec, n] = m;
+    if (name === 'sbNudge') continue; // 5 秒里只跳一下，跳的那一下要顺，格子故意细一点
+    seen++;
+    const at = stops.get(name);
+    for (let i = 1; i < at.length; i++) {
+      const ticks = ((at[i] - at[i - 1]) / 100) * sec * 10 / n; // 一格有几个 0.1 秒，要是整数
+      if (Math.abs(ticks - Math.round(ticks)) > 0.001 || ticks < 0.999) off.push(`${m[0]}：一格 ${(ticks / 10).toFixed(3)} 秒`);
+    }
+  }
+  const all = costlyLoops([['全部', css]]).seen - 1; // 减去 sbNudge
+  assert.equal(seen, all, `一直动的动画有 ${all} 处，这里只认出 ${seen} 处：照「名字 1.2s steps(12) infinite」的顺序写`);
+  assert.deepEqual(off, []);
+  for (const page of ['index.html', 'sidebar.html']) assert.match(fs.readFileSync(path.join(PUBLIC, page), 'utf8'), /<script src="\/beat\.js"><\/script>/);
+});
+
+test('beat.js：一直动的把起点对齐，只放一次的、带延迟的不碰', () => {
+  let onStart;
+  vm.runInNewContext(fs.readFileSync(path.join(PUBLIC, 'beat.js'), 'utf8'), { document: { addEventListener: (_, f) => { onStart = f; } }, Infinity });
+  const anim = (iterations, startTime, delay = 0) => ({ startTime, effect: { getComputedTiming: () => ({ iterations, delay }) } });
+  const list = [anim(Infinity, 1234.5), anim(1, 1300), anim(Infinity, 1400, 1000)];
+  onStart({ target: { getAnimations: () => list } });
+  assert.deepEqual(list.map((a) => a.startTime), [0, 1300, 1400]);
+  onStart({ target: {} }); // 老浏览器没有 getAnimations，不报错
 });
