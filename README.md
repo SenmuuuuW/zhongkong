@@ -257,6 +257,18 @@ flowchart TB
 </details>
 
 <details>
+<summary><b>用中控会不会被封号？</b></summary>
+<br>
+
+没人能保证不会。中控只启动三家的官方命令行，用你自己登录的账号，不读登录令牌，也不直接调它们的接口。
+
+三家写得不一样（2026-12-21 查的）：Antigravity 的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，但论坛上有人用自己的脚本跑过之后被停用，原因没有公布；Codex 和 Claude Code 没有明说这种本地工具算哪一类。丢不起的账号先别拿来试，刚开始一次只派一件。不放心哪家，在「职位」页停用它就行。
+
+官方原文、出处和更稳的用法，见 [1 号 Issue 的回复](https://github.com/SenmuuuuW/zhongkong/issues/1)。
+
+</details>
+
+<details>
 <summary><b>只有 Claude Code，能用吗？</b></summary>
 <br>
 

@@ -255,6 +255,18 @@ ZhongKong itself is free. If you sign in as described in Quick start, it uses th
 </details>
 
 <details>
+<summary><b>Could my account get suspended?</b></summary>
+<br>
+
+Nobody can promise it won’t. ZhongKong only starts the three official command-line tools under your own sign-in. It doesn’t read login tokens or call their APIs directly.
+
+The three companies word it differently (checked 2026-12-21). Antigravity’s [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet one forum user was suspended after running it from their own script, and no reason was made public. Codex and Claude Code don’t say which side a local tool like this falls on. Don’t start with an account you can’t afford to lose, and send one job at a time at first. You can turn any of the three off on the Roles page (职位).
+
+Sources and safer habits are in [the reply to issue 1](https://github.com/SenmuuuuW/zhongkong/issues/1) (in Chinese).
+
+</details>
+
+<details>
 <summary><b>Can I use it with only Claude Code?</b></summary>
 <br>
 
