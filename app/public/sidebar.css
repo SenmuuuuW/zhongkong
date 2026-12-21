@@ -79,7 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: transparent;
 }
 
-/* ---------- 通用动效（仅走合成层 transform / opacity） ---------- */
+/* ---------- 通用动效（仅走合成层 transform / opacity；一直动的用 steps() 压到每秒十来格，省电） ---------- */
 @keyframes sbSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -151,7 +151,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 .sb-root:not(.expanded) .sb-av.breathe {
-  animation: sbBreathe 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+  animation: sbBreathe 4.2s steps(21) infinite;
 }
 
 .sb-av.pop {
@@ -232,7 +233,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 .sb-root:not(.expanded) .sb-cap.busy .sb-cap-ring > i {
-  animation: sbSpin 2.6s linear infinite;
+  animation: sbSpin 2.6s steps(26) infinite;
 }
 
 .sb-cap-faces {
@@ -269,7 +270,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   text-align: center;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px var(--sb-cap-bg), 0 3px 8px rgba(255, 122, 26, 0.45);
-  animation: sbPopIn 0.45s var(--sb-spring) both, sbNudge 5s ease-in-out 1s infinite;
+  will-change: transform;
+  /* 5 秒里只有 0.8 秒在跳：每一下分 6 格，跳的时候够顺，平均下来每秒不到 5 格 */
+  animation: sbPopIn 0.45s var(--sb-spring) both, sbNudge 5s steps(6) 1s infinite;
 }
 
 .sb-root.expanded .sb-badge {
@@ -577,7 +580,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 .sb-root.expanded .sb-av-ring > i {
-  animation: sbSpin 1.8s linear infinite;
+  animation: sbSpin 1.8s steps(18) infinite;
 }
 
 .sb-w-txt {

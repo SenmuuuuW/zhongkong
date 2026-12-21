@@ -253,12 +253,27 @@ button.side-label { width: 100%; border: 0; background: none; text-align: left; 
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-todo); opacity: 0.45; }
 .dot.idle { background: var(--st-done); opacity: 1; }
-.dot.working { background: var(--st-doing); opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
+.dot.working { background: var(--st-doing); opacity: 1; }
+/* 一直动的动画（infinite）都照这个写：要动的单独一层，只动透明度和位移，用 steps() 分格，每格正好 0.1 秒
+   （beat.js 会让它们同时换格，一秒只重画十来次）。
+   阴影、背景位置、颜色一直动的话每一帧都要重画，会占满一个 CPU 核（test/nav-layout.test.mjs 会查）。
+   这里是在干活的小点外面那圈光晕，左侧项目列表的几种阶段（project-stage.css）也用它 */
+.dot:is(.working, .stage-compacting, .stage-planning, .stage-working) { position: relative; }
+.dot:is(.working, .stage-compacting, .stage-planning, .stage-working)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px rgba(10, 124, 255, 0.16);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: pulse 1.4s steps(7) infinite;
+}
 .dot.needs { background: var(--st-review); opacity: 1; box-shadow: 0 0 0 3px rgba(196, 127, 0, 0.18); }
 /* 主控在等你批准：项目状态不变，旁边挂一个小标记 */
 .appr-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--st-review); background: color-mix(in srgb, var(--st-review) 14%, transparent); vertical-align: 1px; }
 .pill .appr-tag { margin: 0 0 0 4px; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(10, 124, 255, 0.16); } }
+@keyframes pulse { 0%, 100% { opacity: 0; transform: scale(0.5); } 50% { opacity: 1; transform: scale(1); } }
 
 /* 待处理长说明展开全文（总览页、当前进展共用） */
 .inbox-detail { white-space: pre-wrap; word-break: break-word; }
@@ -465,7 +480,7 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .st-review { --sc: var(--st-review); }
 .st-done { --sc: var(--st-done); }
 .st-blocked { --sc: var(--st-blocked); }
-.st-doing svg { animation: spin 1.6s linear infinite; }
+.st-doing svg { will-change: transform; animation: spin 1.6s steps(16) infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
@@ -535,15 +550,24 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .ring .track { stroke: rgba(120, 120, 140, 0.16); }
 .ring .bar { transition: stroke-dashoffset 0.6s, stroke 0.3s; }
 .ring .av { position: absolute; inset: 7px; width: auto; height: auto; }
+/* 正在用的那一家：光圈贴着额度环外面冒出来，往外扩着淡掉。每圈 4 段 × 5 格，头尾都是透明的，接得上；最小时也不压到额度环 */
 .engine.busy .ring::after {
   content: "";
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  box-shadow: 0 0 0 0 var(--glow);
-  animation: glow 1.8s ease-out infinite;
+  box-shadow: 0 0 0 5px var(--glow);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: glow 2s steps(5) infinite;
 }
-@keyframes glow { 0% { box-shadow: 0 0 0 0 var(--glow); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@keyframes glow {
+  0% { opacity: 0; transform: scale(0.92); }
+  25% { opacity: 0.5; transform: scale(0.98); }
+  50% { opacity: 0.32; transform: scale(1.05); }
+  75% { opacity: 0.1; transform: scale(1.085); }
+  100% { opacity: 0; transform: scale(1.1); }
+}
 .engine .eb { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .engine .eh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 6px; }
 .engine .en { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }

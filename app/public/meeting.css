@@ -4,15 +4,23 @@
 
 /* ---------- 入口 ---------- */
 .side-item .meet-dot {
+  position: relative;
   margin-left: auto;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--q-hot);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--q-hot) 20%, transparent);
-  animation: mt-beat 1.6s ease-in-out infinite;
 }
-@keyframes mt-beat { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--q-hot) 4%, transparent); } }
+.side-item .meet-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--q-hot) 20%, transparent);
+  will-change: transform, opacity;
+  animation: mt-beat 1.6s steps(8) infinite;
+}
+@keyframes mt-beat { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.2; transform: scale(1.29); } }
 .meet-entry .i { width: 15px; height: 15px; margin-left: -2px; }
 .meet-entry.live {
   color: var(--q-hot);
@@ -40,9 +48,11 @@
 .meet-st { flex: none; }
 .meet-st .mdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .meet-st.live { color: var(--q-hot); background: color-mix(in srgb, var(--q-hot) 11%, transparent); font-weight: 600; }
-.meet-st.live .mdot { animation: mt-beat 1.6s ease-in-out infinite; }
+/* 这个点平时没有光圈，跳到最大时才有很淡的一圈，所以用从无到有的 pulse（style.css） */
+.meet-st.live .mdot { position: relative; }
+.meet-st.live .mdot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 5px color-mix(in srgb, var(--q-hot) 4%, transparent); opacity: 0; will-change: transform, opacity; animation: pulse 1.6s steps(8) infinite; }
 .meet-st.ending { color: var(--st-doing); background: var(--accent-soft); }
-.meet-st.ending .mdot { animation: zk-pulse 1.2s infinite; }
+.meet-st.ending .mdot { will-change: opacity; animation: zk-pulse 1.2s steps(6) infinite; }
 .meet-st.done .mdot { opacity: 0.5; }
 
 /* ---------- 提示条：断线、暂停的外派任务 ---------- */
@@ -308,8 +318,11 @@ dialog.mt-lightbox img { display: block; max-width: 92vw; max-height: 88vh; bord
 .ms-s .link { flex: none; font-size: 11.5px; }
 .mt-seat.busy { background: color-mix(in srgb, var(--st-doing) 8%, transparent); }
 .mt-seat.busy .ms-s { color: var(--st-doing); }
-.mt-seat.busy .av { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--st-doing); animation: mt-ring 1.6s ease-out infinite; }
-@keyframes mt-ring { 50% { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px color-mix(in srgb, var(--st-doing) 25%, transparent); } }
+.mt-seat.busy .av { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--st-doing); }
+/* 说话时的光晕单独一层，垫在头像后面。.av 会裁掉里面的东西，所以放在这一行上，对准左边 34px 的头像 */
+.mt-seat.busy { position: relative; }
+.mt-seat.busy::before { content: ""; position: absolute; left: 6px; top: 50%; width: 34px; height: 34px; margin-top: -17px; border-radius: 50%; box-shadow: 0 0 0 6px color-mix(in srgb, var(--st-doing) 30%, transparent); opacity: 0; will-change: transform, opacity; animation: mt-ring 1.6s steps(8) infinite; }
+@keyframes mt-ring { 0%, 100% { opacity: 0; transform: scale(0.89); } 50% { opacity: 1; transform: scale(1); } }
 .mt-seat.pass { background: color-mix(in srgb, var(--st-done) 10%, transparent); }
 .mt-seat.pass .ms-s { color: var(--st-done); font-weight: 550; }
 .mt-seat.err .ms-s { color: var(--st-blocked); }

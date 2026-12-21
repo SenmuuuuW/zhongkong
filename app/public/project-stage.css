@@ -30,20 +30,18 @@
   opacity: 1;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-wait) 22%, transparent);
 }
+/* 下面三种在动的，外面那圈光晕和 .dot.working 共用一份，写在 style.css */
 .dot.stage-compacting {
   background: var(--gemini);
   opacity: 1;
-  animation: pulse 1.4s ease-in-out infinite;
 }
 .dot.stage-planning {
   background: var(--frozen);
   opacity: 1;
-  animation: pulse 1.4s ease-in-out infinite;
 }
 .dot.stage-working {
   background: var(--st-doing);
   opacity: 1;
-  animation: pulse 1.4s ease-in-out infinite;
 }
 .dot.stage-off {
   background: var(--st-todo);
