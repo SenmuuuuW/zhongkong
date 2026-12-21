@@ -31,8 +31,10 @@ else
 fi
 
 echo "2/2 打包中控.app…"
-rm -rf dist
-if ! npx --no-install electron-builder --mac --dir; then
+# 自己打包的软件直接用这个文件夹里的中控，不带代码和 Node；bundle 是试打发布版时留下的
+rm -rf dist bundle
+VERSION="$(sed -n "s/^export const ZK_VERSION = '\([^']*\)'.*/\1/p" "$ZK/app/server.mjs")"
+if ! npx --no-install electron-builder --mac --dir -c.extraMetadata.version="${VERSION:-0}.0.0"; then
   echo "❌ 打包失败，看上面的报错。"
   pause 1
 fi

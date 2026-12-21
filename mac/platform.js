@@ -122,17 +122,28 @@ function readHomeConfig(file, readFileSync = fs.readFileSync) {
   return obj && typeof obj.home === 'string' && obj.home.trim() ? obj.home.trim() : null;
 }
 
-function saveHomeConfig(userDataDir, homeDir, fsApi = fs) {
+// insteadOf：这次是因为哪个位置打不开才换的。ZK_HOME 改不掉，记下来下次就不再为它问一遍
+function saveHomeConfig(userDataDir, homeDir, { fsApi = fs, insteadOf } = {}) {
   const file = path.join(userDataDir, 'home.json');
-  writeJsonFile(file, { home: homeDir }, fsApi);
+  writeJsonFile(file, { home: homeDir, ...(insteadOf ? { insteadOf } : {}) }, fsApi);
   return file;
 }
 
-// 查找 _zhongkong 文件夹：
-// - Mac：保持原逻辑，先看 appDir/zk-home.json，找不到退回 appDir 的上一层。
+// 第一次打开时把中控放在哪：个人文件夹/General/_zhongkong
+function defaultZkHome({ platform = process.platform, env = process.env, homeDir = os.homedir() } = {}) {
+  const base = platform === 'win32' ? stripQuotes(getEnvCI(env, 'USERPROFILE') || homeDir) : homeDir;
+  return base ? pathApiFor(platform).join(base, 'General', '_zhongkong') : '';
+}
+
+// 查找 _zhongkong 文件夹，返回 { home, lost }，都没有就是 null，由界面弹窗问用户。
+// lost：排在 home 前面、明确记着（ZK_HOME、home.json、zk-home.json）但现在打不开的位置。
+// 有 lost 时不能当成第一次打开，也不能悄悄改用 home，要先问用户。没打包时 lost 总是 null。顺序：
+// - Mac：依次查 ZK_HOME -> userData/home.json -> appDir/zk-home.json（自己打包时写进去的）
+//        -> ~/General/_zhongkong -> （仅非打包开发态兜底 appDir 上一层）。
+//        不要去探「文稿」文件夹：系统会弹授权窗口。
 // - Windows：依次查 ZK_HOME -> userData/home.json -> %USERPROFILE%\General\_zhongkong
 //            -> %USERPROFILE%\Documents\General\_zhongkong -> appDir/zk-home.json
-//            -> （仅非打包开发态兜底 appDir 上一层）；都没有返回 null，由界面弹窗让用户选。
+//            -> （仅非打包开发态兜底 appDir 上一层）。
 function resolveZkHome({
   platform = process.platform,
   appDir = __dirname,
@@ -149,39 +160,43 @@ function resolveZkHome({
     return cleaned && isValidZkHome(cleaned, { existsSync, platform }) ? cleaned : null;
   };
 
-  if (platform === 'darwin') {
-    const fromBundle = readHomeConfig(p.join(appDir, 'zk-home.json'), readFileSync);
-    if (check(fromBundle)) return stripQuotes(fromBundle);
-    return p.resolve(appDir, '..');
-  }
-
   const candidates = [];
-  const envHome = getEnvCI(env, 'ZK_HOME');
-  if (envHome) candidates.push(envHome);
+  const add = (dir, remembered = false) => {
+    if (stripQuotes(dir)) candidates.push({ dir: stripQuotes(dir), remembered });
+  };
+  add(getEnvCI(env, 'ZK_HOME'), true);
 
+  let insteadOf = null;
   if (userDataDir) {
-    const fromUserData = readHomeConfig(p.join(userDataDir, 'home.json'), readFileSync);
-    if (fromUserData) candidates.push(fromUserData);
+    const file = p.join(userDataDir, 'home.json');
+    add(readHomeConfig(file, readFileSync), true);
+    insteadOf = readJsonFile(file, readFileSync)?.insteadOf;
   }
 
-  const userProfile = stripQuotes(getEnvCI(env, 'USERPROFILE') || homeDir);
-  if (userProfile) {
-    candidates.push(p.join(userProfile, 'General', '_zhongkong'));
-    candidates.push(p.join(userProfile, 'Documents', 'General', '_zhongkong'));
-  }
-
+  const usual = defaultZkHome({ platform, env, homeDir });
   const fromAppDir = readHomeConfig(p.join(appDir, 'zk-home.json'), readFileSync);
-  if (fromAppDir) candidates.push(fromAppDir);
+  if (platform === 'win32') {
+    if (usual) {
+      add(usual);
+      add(p.join(p.dirname(p.dirname(usual)), 'Documents', 'General', '_zhongkong'));
+    }
+    add(fromAppDir, true);
+  } else {
+    add(fromAppDir, true);
+    add(usual);
+  }
 
   if (!isPackaged && appDir) {
-    candidates.push(p.resolve(appDir, '..'));
+    add(p.resolve(appDir, '..'));
   }
 
-  for (const dir of candidates) {
-    const ok = check(dir);
-    if (ok) return ok;
+  let lost = null;
+  for (const { dir, remembered } of candidates) {
+    const home = check(dir);
+    if (home) return { home, lost };
+    if (isPackaged && remembered && !lost && dir !== insteadOf) lost = dir;
   }
-  return null;
+  return { home: null, lost };
 }
 
 // 展开 Windows 注册表值里的 %VAR%（大小写不敏感查 env）
@@ -274,10 +289,12 @@ function buildWindowsServerEnv(baseEnv = process.env, { regPaths = [], nodeExe =
 }
 
 // 在 Windows 上找 node.exe：
-// 1. 当前 PATH
-// 2. 注册表里最新的系统和用户 PATH（刚装完 Node 还没重登时）
-// 3. %ProgramFiles%\nodejs\node.exe
+// 1. 中控自带的 _zhongkong\runtime\node.exe
+// 2. 当前 PATH
+// 3. 注册表里最新的系统和用户 PATH（刚装完 Node 还没重登时）
+// 4. %ProgramFiles%\nodejs\node.exe
 function findWindowsNode({
+  zkHome = '',
   env = process.env,
   existsSync = fs.existsSync,
   readRegPaths = () => readWindowsRegPaths({ env }),
@@ -292,19 +309,25 @@ function findWindowsNode({
     return null;
   };
 
-  // 1. 当前 PATH
+  // 1. 中控自带的
+  if (zkHome) {
+    const bundled = path.win32.join(zkHome, 'runtime', 'node.exe');
+    if (existsSync(bundled)) return bundled;
+  }
+
+  // 2. 当前 PATH
   const currentPath = getEnvCI(env, 'Path');
   const fromCurrent = searchPathString(currentPath);
   if (fromCurrent) return fromCurrent;
 
-  // 2. 注册表里最新的系统和用户 PATH
+  // 3. 注册表里最新的系统和用户 PATH
   const regPaths = readRegPaths() || [];
   for (const seg of regPaths) {
     const fromReg = searchPathString(seg);
     if (fromReg) return fromReg;
   }
 
-  // 3. %ProgramFiles%\nodejs\node.exe
+  // 4. %ProgramFiles%\nodejs\node.exe
   const programFiles = stripQuotes(getEnvCI(env, 'ProgramFiles')) || 'C:\\Program Files';
   const fallback = path.win32.join(programFiles, 'nodejs', 'node.exe');
   if (existsSync(fallback)) return fallback;
@@ -474,6 +497,7 @@ module.exports = {
   isValidZkHome,
   readHomeConfig,
   saveHomeConfig,
+  defaultZkHome,
   resolveZkHome,
   expandWinEnvVars,
   parseRegPath,

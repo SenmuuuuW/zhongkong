@@ -3,6 +3,8 @@ state/
 node_modules/
 mac/dist/
 mac/zk-home.json
+mac/bundle/
+/runtime/
 .zk-worktrees/
 .DS_Store
 skills/

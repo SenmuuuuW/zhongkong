@@ -1,4 +1,5 @@
 # Windows 安装包打包与实机冒烟验证：打包 -> 静默安装 -> 启动与截屏 -> 协议链接打开与截屏 -> 退出确认后台停止 -> 静默卸载确认 ZK_HOME 完好
+# -> 再装一次，没有 ZK_HOME 时第一次打开自动放好 -> 换成更高版本再打开，用户的东西还在
 name: Windows 软件打包与验证
 on:
   push:
@@ -14,7 +15,7 @@ permissions:
 jobs:
   build-and-smoke-win:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -29,7 +30,11 @@ jobs:
         shell: pwsh
         run: |
           npm ci --no-audit --no-fund
-          npm run build:win
+          node make-bundle.mjs --platform win32 --arch x64
+          if ($LASTEXITCODE -ne 0) { throw '没能生成软件自带的代码和 Node' }
+          $version = (Get-Content -Raw -Encoding utf8 bundle/manifest.json | ConvertFrom-Json).version
+          npm run build:win -- "-c.extraMetadata.version=$version.0.0"
+          if ($LASTEXITCODE -ne 0) { throw '打包失败' }
           $setup = Get-ChildItem -Path dist -Filter 'ZhongKong-Setup-*.exe' | Select-Object -First 1
           if (-not $setup) { throw '未找到生成的 ZhongKong-Setup-*.exe' }
           Write-Host "已生成安装包：$($setup.FullName)"
@@ -181,6 +186,97 @@ jobs:
           } finally {
             [Environment]::SetEnvironmentVariable('ZK_HOME', $null, 'User')
           }
+
+      - name: 没有 ZK_HOME 时第一次打开自动放好，升级后用户的东西还在
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item Env:ZK_HOME -ErrorAction SilentlyContinue
+          $env:ZK_FIRST_RUN = 'place'
+          $placed = Join-Path $env:USERPROFILE 'General\_zhongkong'
+          if (Test-Path -LiteralPath $placed) { throw "这台机器上已经有 $placed，测不了第一次打开" }
+
+          $installer = Get-ChildItem -Path 'mac\dist' -Filter 'ZhongKong-Setup-*.exe' | Select-Object -First 1
+          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\ZhongKongCI'
+          $inst = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -PassThru -Wait
+          if ($inst.ExitCode -ne 0) { throw "静默安装失败，退出码：$($inst.ExitCode)" }
+          $appExe = Get-ChildItem -Path $installDir -Filter '*.exe' | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+          $bundle = Join-Path $installDir 'resources\bundle'
+
+          function Wait-Version([string]$want) {
+            for ($i = 0; $i -lt 90; $i++) {
+              try {
+                $r = Invoke-RestMethod -Uri 'http://127.0.0.1:7788/healthz' -TimeoutSec 2
+                if ($r.ok -eq $true -and $r.version -eq $want) { return }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            $logPath = Join-Path $placed 'state\app-server.log'
+            if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Tail 80 | Write-Host }
+            throw "等了 90 秒，后台没有以版本 $want 起来"
+          }
+          function Stop-App {
+            Get-Process | Where-Object { $_.Path -eq $appExe.FullName } | Stop-Process -Force
+            Start-Sleep -Seconds 2
+          }
+
+          # 1. 第一次打开：自动放好，用自带的 Node
+          $version = [int](Get-Content -Raw -Encoding utf8 (Join-Path $bundle 'manifest.json') | ConvertFrom-Json).version
+          Start-Process -FilePath $appExe.FullName
+          Wait-Version "$version"
+          foreach ($rel in @('app\server.mjs', 'bin\zk.cmd', 'config.json', 'runtime\node.exe', 'state\bundle-manifest.json', '..\CLAUDE.md')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $placed $rel))) { throw "没放好：$rel" }
+          }
+          $owner = (Get-NetTCPConnection -LocalPort 7788 -State Listen | Select-Object -First 1).OwningProcess
+          $used = (Get-Process -Id $owner).Path
+          if ($used -ne (Join-Path $placed 'runtime\node.exe')) { throw "后台用的不是自带的 Node：$used" }
+          foreach ($entry in @('zk.cmd', 'zk.ps1')) {
+            & (Join-Path $placed "bin\$entry") role list | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$entry 跑不起来" }
+          }
+
+          # 2. 强行关掉软件，旧后台还留着：下次打开时软件要自己停掉它
+          Stop-App
+
+          # 3. 放上用户自己的东西，再把软件里的代码和 Node 的版本都改大
+          $mark = Join-Path $placed 'state\tasks\ci-mark.json'
+          New-Item -ItemType Directory -Force -Path (Split-Path $mark) | Out-Null
+          Set-Content -LiteralPath $mark -Value '{"mark":1}' -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $placed 'roles.json') -Value '[{"id":"ci-role","name":"ci","engine":"claude","mode":"consult"}]' -Encoding utf8
+          Set-Content -LiteralPath (Join-Path $placed 'avatars\ai-claude.webp') -Value 'ci-avatar' -NoNewline -Encoding utf8
+          $bump = @'
+          const fs = require('fs');
+          const path = require('path');
+          const { createHash } = require('crypto');
+          const dir = process.argv[2];
+          const file = path.join(dir, 'manifest.json');
+          const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const next = String(Number(m.version) + 1);
+          const server = path.join(dir, 'code', 'app', 'server.mjs');
+          const text = fs.readFileSync(server, 'utf8').replace(/^export const ZK_VERSION = '[^']*'/m, `export const ZK_VERSION = '${next}'`);
+          fs.writeFileSync(server, text);
+          m.files.find((f) => f.path === 'app/server.mjs').sha256 = createHash('sha256').update(text).digest('hex');
+          m.version = next;
+          m.node.version = m.node.version.replace(/\d+$/, (n) => String(Number(n) + 1));
+          fs.writeFileSync(file, JSON.stringify(m));
+          '@
+          $bumpFile = Join-Path $env:RUNNER_TEMP 'zk-bump.cjs'
+          Set-Content -LiteralPath $bumpFile -Value $bump -Encoding utf8
+          node $bumpFile $bundle
+          if ($LASTEXITCODE -ne 0) { throw '没能改大软件里的版本' }
+
+          # 4. 再打开：换成新版，用户的东西还在
+          Start-Process -FilePath $appExe.FullName
+          Wait-Version "$($version + 1)"
+          if ((Get-Content -Raw -LiteralPath $mark) -notmatch '"mark":1') { throw '任务没了' }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $placed 'roles.json')) -notmatch 'ci-role') { throw '职位没了' }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $placed 'avatars\ai-claude.webp')) -ne 'ci-avatar') { throw '换过的头像没了' }
+          $update = Get-Content -Raw -Encoding utf8 (Join-Path $placed 'state\code-update.json') | ConvertFrom-Json
+          if ($update.status -ne 'done') { throw "更新记成了 $($update.status)：$($update.reason)" }
+
+          Stop-App
+          Get-NetTCPConnection -LocalPort 7788 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+          Write-Host '第一次放置和升级都通过'
 
       - name: 上传 Windows 运行截图
         if: always()
