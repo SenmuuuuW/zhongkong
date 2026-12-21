@@ -323,6 +323,10 @@ function Find-ZkCommandInPath {
 }
 
 function Find-ZkNode {
+    # 先用中控自带的 Node，没有再找电脑上的
+    $bundled = Join-Path (Get-ZkHome) 'runtime\node.exe'
+    if ([System.IO.File]::Exists($bundled)) { return $bundled }
+
     $candidates = New-Object System.Collections.Generic.List[string]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 

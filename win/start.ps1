@@ -19,6 +19,11 @@ if (-not $nodeBin) {
     Wait-ZkPause -NoPause:$NoPause
     exit 1
 }
+# 自带的 Node 补在这个窗口的 PATH 最后，派出去的活找不到 node 时也能用
+$runtimeDir = Join-Path $zkHome 'runtime'
+if ([System.IO.File]::Exists((Join-Path $runtimeDir 'node.exe'))) {
+    $env:PATH = $env:PATH + ';' + $runtimeDir
+}
 
 $port = 7788
 $envPortNum = 0

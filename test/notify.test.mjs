@@ -272,3 +272,12 @@ test('sourceHash 为 null（图标和头像都不在，或缺少源码）时：�
   assert.equal(build(s2.home), false);
   assert.equal(run.mock.callCount(), 0);
 });
+
+test('没装系统开发工具时不碰 swiftc（会弹出系统安装窗口），一直用系统自带的通知', macOnly, (t) => {
+  const s = setup(t);
+  const ran = [];
+  t.mock.method(cp, 'spawnSync', (cmd, args) => (ran.push([cmd, ...args]), { status: cmd === 'xcode-select' ? 2 : 0 }));
+  assert.equal(build(s.home), false);
+  assert.deepEqual(ran, [['xcode-select', '-p']]);
+  assert.equal(s.send('中控', '照样发得出'), 'osascript');
+});

@@ -12,7 +12,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-63-6f7dff?style=flat-square&labelColor=2b3054" alt="version 63"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-64-6f7dff?style=flat-square&labelColor=2b3054" alt="version 64"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [五个想法](#五个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [更新记录](接手以来的新功能.md)
 
@@ -180,9 +180,34 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 - 一台 Mac，或者 Windows 10 1809（Build 17763）/ Windows 11 电脑（Windows 版目前为**测试版**，原生运行，不用 WSL）。
 - [Claude 桌面软件](https://claude.com/download)和一个 Claude 订阅，项目经理由 Claude Code 担任。
-- 推荐再配上 Codex（用 ChatGPT 账号登录）和 Antigravity（用 Google 账号登录）。首次使用时，没装或没登录的会自动停用。装好并登录后，点「重新检查」就会自动启用。
+- 推荐再配上 Codex（用 ChatGPT 账号登录）和 Antigravity（用 Google 账号登录）。没有也能先用，以后在右边的「额度」栏点「安装」就行，装好登录后自动启用。
 
 ### Mac
+
+打开「终端」，粘贴这一行，按回车：
+
+```bash
+curl -fsSL https://github.com/SenmuuuuW/zhongkong/releases/latest/download/install.sh | bash
+```
+
+它会下载、核对、放进「应用程序」、打开。
+
+### Windows（测试版）
+
+去 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest) 下载 `ZhongKong-Setup` 开头的安装包，双击安装。安装包没有签名，第一次弹出安全提醒时，点「更多信息」→「仍要运行」。
+
+### 第一次打开
+
+1. 它问放在哪，点「放这里」就行，你的项目以后也放在 `个人文件夹/General`。
+2. 缺 Claude Code 或 Git，页面上点一下就装，再点一下就登录。登录好了，页面自己打勾。
+3. 新建一个项目，照页面提示去跟项目经理说第一句话。
+
+不用先装 Homebrew 和 Node.js，软件自带。**更新**也一样：Mac 再跑一次那行命令，Windows 装新的安装包。你的任务、职位和设置都会留着。
+
+<details>
+<summary><b>想改代码，或者想用 <code>git pull</code> 更新：从源码装</b></summary>
+
+#### Mac
 
 需要装好 [Homebrew](https://brew.sh) 和 Git。
 
@@ -201,9 +226,7 @@ bash _zhongkong/安装.command
 
 **第 3 步：打开中控。** 双击 `_zhongkong/启动中控.command`，浏览器会打开 `http://127.0.0.1:7788`。
 
-### Windows（测试版）
-
-嫌麻烦就去 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest) 下 Windows 压缩包，照里面的「先看我.txt」做，能跳过第 1 步。想随时用 `git pull` 更新，就照下面装。
+#### Windows
 
 **第 1 步：准备 Git 并下载仓库。** 先装好 Git：在 PowerShell 里运行 `winget install Git.Git`，或者去 [git-scm.com](https://git-scm.com) 下载，装完新开一个窗口。建议把中控放在 `%USERPROFILE%\General\_zhongkong`，别放 OneDrive 里，路径尽量短于 80 个字符。然后运行：
 
@@ -221,12 +244,16 @@ if (!(Test-Path CLAUDE.md)) { Copy-Item _zhongkong\templates\主控规则.md CLA
 
 **第 4 步：打开中控。** 双击 `_zhongkong\启动中控.cmd`，浏览器会打开 `http://127.0.0.1:7788`。
 
+想要桌面软件和屏幕边上那枚胶囊：Mac 上双击 `_zhongkong/打包Mac软件.command`；Windows 在 `mac` 目录里运行 `npm install` 和 `npm run build:win`，安装包在 `mac/dist/`。
+
+</details>
+
 ### 开始用
 
 在中控左栏点「＋」新建项目，再到 Claude 桌面软件的 **Code** 页打开这个文件夹，开口就行。
 
 > [!TIP]
-> 想要独立桌面软件和屏幕边上那枚胶囊：Mac 上双击 `_zhongkong/打包Mac软件.command`（第一次会下载 Electron）。Windows 的在 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest) 的 Windows 压缩包里，双击 `ZhongKong-Setup` 开头的那个就能装；想自己打包的话，在 `mac` 目录里运行 `npm install` 和 `npm run build:win`，会生成 `mac/dist/ZhongKong-Setup-0.2.0.exe`。以前的项目可以选「用已有的文件夹」，不用搬家；要在里面写代码，它得是个提交过的 Git 仓库。
+> 以前的项目可以选「用已有的文件夹」，不用搬家；要在里面写代码，它得是个提交过的 Git 仓库。
 
 ## 工作原理
 
@@ -308,7 +335,7 @@ flowchart TB
 
 Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已经在 GitHub 的 Windows 机器上跑通了自动测试、安装和启动脚本、打包好的软件、系统通知、回收站、选文件夹和对话钩子。**还没验证**在登录了三家账号的真 Windows 电脑上完整派一次活。
 
-安装包在 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest)：下载 Windows 压缩包，照里面的「先看我.txt」做。安装包没有签名，第一次打开 Windows 可能会弹安全提醒。
+安装包在 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest)：下载 `ZhongKong-Setup` 开头的那个，双击安装。安装包没有签名，第一次打开 Windows 可能会弹安全提醒。
 
 不支持 Linux，也不支持在 WSL 里跑。
 

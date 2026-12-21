@@ -54,7 +54,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
   {
     const mock = makeMockFs(allFiles);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }).home,
       dEnv,
     );
   }
@@ -65,7 +65,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dEnv}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }).home,
       dUserData,
     );
   }
@@ -77,7 +77,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dUserData}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dGen,
     );
   }
@@ -90,7 +90,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dGen}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dDoc,
     );
   }
@@ -104,7 +104,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dDoc}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dBundle,
     );
   }
@@ -113,7 +113,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
   {
     const mock = makeMockFs({});
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       null,
     );
   }
@@ -123,30 +123,75 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     const devAppDir = 'C:\\work\\_zhongkong\\mac';
     const mock = makeMockFs({ 'C:\\work\\_zhongkong\\app\\server.mjs': '// dev' });
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir: devAppDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: false, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir: devAppDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: false, ...mock }).home,
       'C:\\work\\_zhongkong',
     );
   }
 });
 
-test('找中控的顺序（Mac）：保持原逻辑，先看 zk-home.json，找不到退回上一层', () => {
+test('找中控的顺序（Mac）：ZK_HOME > userData/home.json > zk-home.json > ~/General/_zhongkong > 没打包时的上一层，不碰「文稿」', () => {
   const appDir = '/Applications/中控.app/Contents/Resources/app.asar';
-  const mock1 = makeMockFs({
-    [`${appDir}/zk-home.json`]: JSON.stringify({ home: '/Users/me/General/_zhongkong' }),
-    '/Users/me/General/_zhongkong/app/server.mjs': '// ok',
-    '/tmp/env-zk/app/server.mjs': '// should be ignored on mac',
-  });
-  assert.equal(
-    P.resolveZkHome({ platform: 'darwin', appDir, env: { ZK_HOME: '/tmp/env-zk' }, ...mock1 }),
-    '/Users/me/General/_zhongkong',
-  );
+  const userDataDir = '/Users/me/Library/Application Support/中控';
+  const files = {
+    '/tmp/env-zk/app/server.mjs': '// env',
+    '/Users/me/选的/_zhongkong/app/server.mjs': '// userdata',
+    '/Users/me/Documents/General/_zhongkong/app/server.mjs': '// 自己打包的',
+    '/Users/me/General/_zhongkong/app/server.mjs': '// general',
+    [`${userDataDir}/home.json`]: JSON.stringify({ home: '/Users/me/选的/_zhongkong' }),
+    [`${appDir}/zk-home.json`]: JSON.stringify({ home: '/Users/me/Documents/General/_zhongkong' }),
+  };
+  const asked = [];
+  const find = (extra = {}) => {
+    const mock = makeMockFs(files);
+    return P.resolveZkHome({
+      platform: 'darwin', appDir, userDataDir, env: { ZK_HOME: '/tmp/env-zk' }, homeDir: '/Users/me', isPackaged: true, ...mock,
+      existsSync: (p) => { asked.push(p); return mock.existsSync(p); }, ...extra,
+    }).home;
+  };
+  assert.equal(find(), '/tmp/env-zk');
+  assert.equal(find({ env: {} }), '/Users/me/选的/_zhongkong');
+  delete files[`${userDataDir}/home.json`];
+  assert.equal(find({ env: {} }), '/Users/me/Documents/General/_zhongkong', '自己打包的老用户照旧');
+  delete files[`${appDir}/zk-home.json`];
+  asked.length = 0;
+  assert.equal(find({ env: {} }), '/Users/me/General/_zhongkong');
+  delete files['/Users/me/General/_zhongkong/app/server.mjs'];
+  assert.equal(find({ env: {} }), null);
+  assert.deepEqual(asked.filter((p) => p.includes('/Documents')), [], '探「文稿」会弹系统授权');
 
-  // zk-home.json 不存在时直接退回上一层
-  const mock2 = makeMockFs({});
-  assert.equal(
-    P.resolveZkHome({ platform: 'darwin', appDir: '/Users/me/General/_zhongkong/mac', ...mock2 }),
-    '/Users/me/General/_zhongkong',
-  );
+  // 没打包（npx electron .）时退回上一层，打包了不退
+  files['/work/_zhongkong/app/server.mjs'] = '// dev';
+  assert.equal(find({ env: {}, appDir: '/work/_zhongkong/mac', isPackaged: false }), '/work/_zhongkong');
+  assert.equal(find({ env: {}, appDir: '/work/_zhongkong/mac' }), null);
+  assert.equal(P.defaultZkHome({ platform: 'darwin', homeDir: '/Users/me' }), '/Users/me/General/_zhongkong');
+  assert.equal(P.defaultZkHome({ platform: 'win32', env: { USERPROFILE: 'C:\\Users\\Alice' } }), 'C:\\Users\\Alice\\General\\_zhongkong');
+});
+
+test('记着的位置打不开：告诉主程序是哪个（Mac 和 Windows 一样），没打包的不算', () => {
+  for (const [platform, sep, root] of [['darwin', '/', '/Users/me'], ['win32', '\\', 'C:\\Users\\me']]) {
+    const at = (...parts) => [root, ...parts].join(sep);
+    const usual = at('General', '_zhongkong');
+    const files = { [[usual, 'app', 'server.mjs'].join(sep)]: '' };
+    const find = ({ env = {}, home, app, packaged = true } = {}) => {
+      const all = { ...files };
+      if (home) all[at('data', 'home.json')] = JSON.stringify(home);
+      if (app) all[at('app', 'zk-home.json')] = JSON.stringify(app);
+      return P.resolveZkHome({
+        platform, homeDir: root, env: { USERPROFILE: root, ...env }, userDataDir: at('data'), appDir: at('app'), isPackaged: packaged, ...makeMockFs(all),
+      });
+    };
+    const [a, b] = [at('盘甲'), at('盘乙')];
+    assert.deepEqual(find(), { home: usual, lost: null });
+    assert.deepEqual(find({ env: { ZK_HOME: a } }), { home: usual, lost: a }, '后面有能用的也要说');
+    assert.deepEqual(find({ home: { home: b } }), { home: usual, lost: b });
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: b } }).lost, a, '说最先记着的那个');
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: usual, insteadOf: a } }), { home: usual, lost: null }, '问过的不再问');
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: b }, packaged: false }), { home: usual, lost: null });
+    if (platform === 'darwin') assert.equal(find({ app: { home: b } }).lost, b);
+    delete files[[usual, 'app', 'server.mjs'].join(sep)];
+    assert.deepEqual(find({ app: { home: b } }), { home: null, lost: b });
+    assert.deepEqual(find(), { home: null, lost: null }, '真的第一次打开');
+  }
 });
 
 test('托盘切换侧边胶囊保留带 BOM 的设置，读取或改名失败时原文件不变', (t) => {
@@ -296,7 +341,16 @@ test('合并 PATH 与找 node.exe：去重、保留顺序、清理大小写重�
     'C:\\Windows\\system32;C:\\Program Files\\nodejs',
   );
 
-  // findWindowsNode 优先级：当前 PATH > 注册表 PATH > %ProgramFiles%\nodejs\node.exe
+  // findWindowsNode 优先级：自带的 > 当前 PATH > 注册表 PATH > %ProgramFiles%\nodejs\node.exe
+  assert.equal(
+    P.findWindowsNode({
+      zkHome: 'C:\\zk',
+      env: { Path: 'C:\\nvm\\v24' },
+      readRegPaths: () => [],
+      existsSync: (p) => p === 'C:\\zk\\runtime\\node.exe' || p === 'C:\\nvm\\v24\\node.exe',
+    }),
+    'C:\\zk\\runtime\\node.exe',
+  );
   assert.equal(
     P.findWindowsNode({
       env: { Path: 'C:\\nvm\\v24', ProgramFiles: 'C:\\Program Files' },
@@ -455,6 +509,11 @@ test('mac/package.json 与 mac/main.js 打包及平台隔离契约检查', () =>
 
   // files 包含新增文件与托盘图标
   assert.ok(pkg.build.files.includes('platform.js'));
+  assert.ok(pkg.build.files.includes('bundle.js'));
+  assert.deepEqual(pkg.build.extraResources, [{ from: 'bundle', to: 'bundle' }]);
+  assert.ok(fs.existsSync(path.join(REPO, 'mac', pkg.build.afterPack)));
+  // 先还原上次没做完的更新，再起后台
+  assert.ok(mainJs.indexOf('await updateZkHome()') > 0 && mainJs.indexOf('await updateZkHome()') < mainJs.indexOf('await ensureServer()'));
   assert.ok(pkg.build.files.includes('icon.png'));
   assert.ok(pkg.build.files.includes('sidebar-preload.js'));
   assert.ok(pkg.build.files.includes('sidebar-size.js'));
