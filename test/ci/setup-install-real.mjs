@@ -41,21 +41,63 @@ if (win) {
   for (const cmd of ['claude', 'codex', 'agy']) console.log(`${cmd} → ${resolveCommand(cmd, ['--version'], { env }).file}`);
 }
 
-const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
+// Windows 上控制台窗口常挂在别的程序名下，所以比较打开前后真正看得见的窗口
+const LIST_WINDOWS = `
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class W {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static List<string> All() {
+    var r = new List<string>();
+    EnumWindows((h, l) => {
+      if (IsWindowVisible(h)) {
+        var t = new StringBuilder(200); var c = new StringBuilder(200);
+        GetWindowText(h, t, 200); GetClassName(h, c, 200);
+        r.Add(h.ToInt64() + " " + c + " " + t);
+      }
+      return true;
+    }, IntPtr.Zero);
+    return r;
+  }
+}
+"@
+[W]::All()
+`;
+const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-Command', '-'], { input: `${script}\n\n`, encoding: 'utf8' }).trim();
+const windows = () => ps(LIST_WINDOWS).split(/\r?\n/).filter((l) => /^\d+ (ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS)/.test(l));
+const running = () => {
+  try {
+    return win
+      ? ps(`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'codex.* login' -and $_.Name -notlike 'powershell*' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`)
+      : execFileSync('pgrep', ['-fl', 'codex.* login'], { encoding: 'utf8' }).trim();
+  } catch { return ''; }
+};
+
+const before = win ? windows() : [];
 await I.startLogin('codex');
 assert.equal(getSetup().login.tool, 'codex');
-const script = path.join(C.STATE, 'tmp', win ? '登录-codex.ps1' : '登录-codex.command');
-let seen = '';
-for (let i = 0; i < 20 && !seen; i++) {
+let login = '';
+let fresh = [];
+for (let i = 0; i < 15 && !(login && (fresh.length || !win)); i++) {
   await wait(1000);
-  try {
-    // Windows 上 MainWindowHandle 不是 0，才说明窗口真的看得见
-    seen = win
-      ? ps(`Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-NoExit*' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId; if ($p.MainWindowHandle -ne 0) { "$($p.Id) $($p.MainWindowTitle)" } }`)
-      : execFileSync('pgrep', ['-fl', 'codex.* login'], { encoding: 'utf8' }).trim();
-  } catch {}
+  login = running();
+  if (win) fresh = windows().filter((l) => !before.includes(l));
 }
-console.log(`登录窗口：${seen || '没看到'}；脚本还在：${fs.existsSync(script)}`);
-if (win && !seen) console.log(ps(`Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Select-Object ProcessId, CommandLine | Format-List`));
-assert.ok(seen, '登录窗口没有打开');
+console.log(`登录命令：${login || '没跑起来'}`);
+if (win) {
+  console.log(`新出现的窗口：${fresh.join('；') || '没有'}`);
+  if (process.env.RUNNER_TEMP) ps(`
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+[System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$bmp.Save((Join-Path $env:RUNNER_TEMP 'login-window.png'))
+`);
+}
+assert.ok(login, '登录命令没有跑起来');
+if (win) assert.ok(fresh.length, '登录窗口看不见');
 process.exit(0);

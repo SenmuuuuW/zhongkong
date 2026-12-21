@@ -363,26 +363,79 @@ test('要不要换：没带代码、git 装的、同版本、旧版本、有活�
   assert.equal(B.updateState({ bundleDir, home }), 'git');
 });
 
+const tryNode = async () => {}; // 假的 Node 只是一段文字，跑不了
+
+test('升级：头像图片换过的留着，avatars/ 里的 json 和 md 按普通代码更新', (t) => {
+  const { home, bundleDir } = installed(t);
+  const images = ['webp', 'PNG', 'jpg', 'jpeg', 'gif', 'svg', 'avif'].map((ext) => `avatars/图.${ext}`);
+  const texts = ['avatars/library.json', 'avatars/提示词.md'];
+  const all = (text) => Object.fromEntries([...images, ...texts].map((f) => [f, text]));
+  makeBundle(bundleDir, '10', { ...NEW, ...all('出厂') });
+  assert.equal(B.updateCode({ bundleDir, home }).ok, true);
+  put(home, all('用户改过'));
+  makeBundle(bundleDir, '11', { ...NEW, ...all('新出厂') });
+  const r = B.updateCode({ bundleDir, home });
+  assert.deepEqual([r.ok, r.kept.sort()], [true, [...images].sort()]);
+  for (const f of images) assert.equal(fs.readFileSync(path.join(home, f), 'utf8'), '用户改过', f);
+  for (const f of texts) assert.equal(fs.readFileSync(path.join(home, f), 'utf8'), '新出厂', f);
+});
+
+test('自带的 Node：换上之前先试跑，跑不起来就删掉临时文件、留着原来的；放过的不再试', async (t) => {
+  const { home, bundleDir } = installed(t);
+  const dir = path.join(home, 'runtime');
+  for (const [platform, exe, tmp] of [['darwin', 'node', 'node.zk-new'], ['win32', 'node.exe', 'node.zk-new.exe']]) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    makeBundle(bundleDir, '9', OLD);
+    const tried = [];
+    const good = async (file, ms) => {
+      assert.ok(fs.existsSync(file));
+      assert.equal(fs.existsSync(path.join(dir, exe)), false, '试跑时还没换上');
+      tried.push([path.basename(file), ms]);
+    };
+    await B.ensureNode({ bundleDir, home, platform, tryNode: good });
+    await B.ensureNode({ bundleDir, home, platform, tryNode: good });
+    assert.deepEqual(tried, [[tmp, 30000]], '只试一次');
+
+    makeBundle(bundleDir, '10', NEW, { node: 'node-B', nodeVersion: '24.2.0' });
+    const bad = async () => { throw new Error('dyld: 缺东西'); };
+    await assert.rejects(B.ensureNode({ bundleDir, home, platform, tryNode: bad }), { message: '自带的 Node 在这台电脑上跑不起来，可能是系统太旧' });
+    assert.equal(fs.readFileSync(path.join(dir, exe), 'utf8'), 'node-A');
+    assert.deepEqual(fs.readdirSync(dir).sort(), [exe, 'node.json']);
+  }
+});
+
+test('自带的 Node：真的跑一次 --version，报错退出和超时都算跑不起来', { skip: ON_WIN && '用 sh 脚本假扮 node' }, async (t) => {
+  const { home, bundleDir } = installed(t);
+  const dir = path.join(home, 'runtime');
+  for (const [body, timeoutMs] of [['exit 1', 30000], ['exec sleep 30', 200]]) {
+    makeBundle(bundleDir, '9', OLD, { node: `#!/bin/sh\n${body}\n` });
+    await assert.rejects(B.ensureNode({ bundleDir, home, timeoutMs }), /跑不起来/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+  makeBundle(bundleDir, '9', OLD, { node: '#!/bin/sh\n[ "$1" = --version ]\n' });
+  assert.equal((await B.ensureNode({ bundleDir, home })).changed, true);
+});
+
 test('自带的 Node：解出来核对、同版本和更新的跳过、对不上不换', async (t) => {
   const { home, bundleDir } = installed(t);
   const platform = 'darwin';
   const file = path.join(home, 'runtime/node');
   assert.equal(B.nodeMissing(home, { platform }), true);
-  assert.deepEqual(await B.ensureNode({ bundleDir, home, platform }), { changed: true, version: '24.1.0' });
+  assert.deepEqual(await B.ensureNode({ bundleDir, home, platform, tryNode }), { changed: true, version: '24.1.0' });
   assert.equal(fs.readFileSync(file, 'utf8'), 'node-A');
   assert.equal(B.nodeMissing(home, { platform }), false);
   if (!ON_WIN) assert.ok(fs.statSync(file).mode & 0o100);
-  assert.equal((await B.ensureNode({ bundleDir, home, platform })).changed, false);
+  assert.equal((await B.ensureNode({ bundleDir, home, platform, tryNode })).changed, false);
 
   makeBundle(bundleDir, '10', NEW, { node: 'node-B', nodeVersion: '24.0.9' });
-  assert.equal((await B.ensureNode({ bundleDir, home, platform })).changed, false, '电脑上的更新，不换旧的');
+  assert.equal((await B.ensureNode({ bundleDir, home, platform, tryNode })).changed, false, '电脑上的更新，不换旧的');
   makeBundle(bundleDir, '10', NEW, { node: 'node-B', nodeVersion: '24.10.0' });
   fs.writeFileSync(path.join(bundleDir, 'node.gz'), zlib.gzipSync('被改过'));
-  await assert.rejects(B.ensureNode({ bundleDir, home, platform }), /对不上/);
+  await assert.rejects(B.ensureNode({ bundleDir, home, platform, tryNode }), /对不上/);
   assert.equal(fs.readFileSync(file, 'utf8'), 'node-A');
   assert.deepEqual(fs.readdirSync(path.join(home, 'runtime')).sort(), ['node', 'node.json']);
   makeBundle(bundleDir, '10', NEW, { node: 'node-B', nodeVersion: '24.10.0' });
-  assert.equal((await B.ensureNode({ bundleDir, home, platform })).changed, true);
+  assert.equal((await B.ensureNode({ bundleDir, home, platform, tryNode })).changed, true);
   assert.equal(fs.readFileSync(file, 'utf8'), 'node-B');
 });
 
@@ -391,17 +444,17 @@ test('Windows 换正在用的 node.exe：旧的改名让位，下次清掉；没
   const platform = 'win32';
   const dir = path.join(home, 'runtime');
   const exe = path.join(dir, 'node.exe');
-  await B.ensureNode({ bundleDir, home, platform });
+  await B.ensureNode({ bundleDir, home, platform, tryNode });
   makeBundle(bundleDir, '10', NEW, { node: 'node-B', nodeVersion: '24.2.0' });
 
   const broken = { ...fs, renameSync(from, to) {
     if (to === exe && !path.basename(from).startsWith('node.old-')) throw new Error('放不进去');
     return fs.renameSync(from, to);
   } };
-  await assert.rejects(B.ensureNode({ bundleDir, home, platform, fs: broken, now: () => 1 }), /放不进去/);
+  await assert.rejects(B.ensureNode({ bundleDir, home, platform, tryNode, fs: broken, now: () => 1 }), /放不进去/);
   assert.equal(fs.readFileSync(exe, 'utf8'), 'node-A');
 
-  await B.ensureNode({ bundleDir, home, platform, now: () => 123 });
+  await B.ensureNode({ bundleDir, home, platform, tryNode, now: () => 123 });
   assert.equal(fs.readFileSync(exe, 'utf8'), 'node-B');
   assert.equal(fs.readFileSync(path.join(dir, 'node.old-123.exe'), 'utf8'), 'node-A');
   B.cleanOldNode(home);
@@ -505,10 +558,202 @@ test('Windows 状态栏：自带的 Node 路径不用加引号时才写进去', 
   assert.equal(C.isProjectHook(line(path.join(root, 'zk')), { zkHome: 'C:\\别处' }), true);
 });
 
+test('启动中控.command、自检.command：用脚本里原来的写法真的读得出设置', { skip: ON_WIN && '这两个脚本只给 Mac 用' }, (t) => {
+  const home = path.join(tempDir(t), '带 空格', '_zhongkong');
+  fs.cpSync(path.join(REPO, 'lib'), path.join(home, 'lib'), { recursive: true });
+  put(home, { 'config.json': JSON.stringify({ port: 8123, claude: { command: '测试-claude' } }), 'app/x': '' });
+  const run = (code, cwd) => spawnSync('/bin/bash', ['-c', code], {
+    cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, NODE: process.execPath, ZK: home },
+  });
+  const text = (name) => fs.readFileSync(path.join(REPO, name), 'utf8');
+  const portLine = text('启动中控.command').match(/^PORT="\$\(.*$/m)[0];
+  const port = run(`${portLine}\necho "$PORT"`, path.join(home, 'app'));
+  assert.equal(port.stdout.trim(), '8123', port.stderr);
+  const readLine = text('自检.command').match(/^IFS=[\s\S]*?"\$ZK\/lib\/core\.mjs"\)$/m)[0];
+  const check = run(`${readLine}\necho "$CLAUDE"`, home);
+  assert.equal(check.stdout.trim(), '测试-claude', check.stderr);
+});
+
+// ---------- 打开软件的流程（mac/main.js，Electron 换成假的） ----------
+// 在子进程里跑真的 main.js：弹窗按 answers 依次回答（{ click, move: [从, 到], revive }，动作在点按钮之前做），
+// 起后台、退出都只记下来。不连网络、不起也不停任何程序，碰不到电脑上真的中控
+const APP_HARNESS = `
+const Module = require('module');
+const fs = require('fs');
+const { EventEmitter } = require('events');
+const o = JSON.parse(process.argv[2]);
+const log = [];
+// dieAt：换到这个文件时起什么都写不进去，直到某个回答带 revive
+let dead = false;
+for (const name of ['renameSync', 'rmSync', 'openSync', 'mkdirSync', 'rmdirSync']) {
+  const real = fs[name];
+  fs[name] = (...args) => {
+    if (o.dieAt && name === 'renameSync' && args[1] === o.dieAt) dead = true;
+    if (dead) throw new Error('磁盘坏了');
+    return real(...args);
+  };
+}
+const end = (what) => { dead = false; fs.writeFileSync(o.out, JSON.stringify([...log, what])); process.exit(0); };
+process.resourcesPath = o.resources;
+process.kill = () => { throw new Error('测试里不许停程序'); };
+require('http').get = () => {
+  const req = new EventEmitter();
+  setImmediate(() => req.emit('error', new Error('没在跑')));
+  return req;
+};
+const cp = require('child_process');
+cp.execFileSync = () => { throw new Error('测试里不跑'); };
+cp.spawn = (cmd, args, opts) => end({ start: opts.cwd });
+const app = {
+  isPackaged: o.packaged, getPath: () => o.userData, requestSingleInstanceLock: () => true, isReady: () => true,
+  whenReady: () => Promise.resolve(), setAppUserModelId() {}, setAsDefaultProtocolClient() {}, on() {}, quit: () => end({ quit: true }),
+};
+const dialog = {
+  async showMessageBox(box) {
+    log.push({ message: box.message, detail: box.detail, buttons: box.buttons, defaultId: box.defaultId });
+    const a = o.answers.shift();
+    if (!a) end({ stuck: true });
+    if (a.move) fs.renameSync(...a.move);
+    if (a.revive) { dead = false; o.dieAt = null; }
+    return { response: a.click };
+  },
+  showOpenDialog: async () => ({ canceled: false, filePaths: [o.choose] }),
+};
+const electron = { app, dialog, Menu: { buildFromTemplate: () => ({}), setApplicationMenu() {} }, nativeTheme: {}, ipcMain: {}, screen: {}, shell: {} };
+const load = Module._load;
+Module._load = function (name, ...rest) { return name === 'electron' ? electron : load.call(this, name, ...rest); };
+process.on('unhandledRejection', (e) => end({ error: String(e && e.stack) }));
+require(o.main);
+`;
+
+function openApp(t, { packaged = true, bundled = true } = {}) {
+  const root = tempDir(t);
+  const user = path.join(root, '用户');
+  const resources = path.join(root, 'resources');
+  const userData = path.join(root, 'userData');
+  const usual = path.join(user, 'General', '_zhongkong');
+  for (const dir of [user, resources, userData]) fs.mkdirSync(dir);
+  const bundleDir = path.join(root, 'bundle-src');
+  const node = '#!/bin/sh\nexit 0\n';
+  makeBundle(bundleDir, '9', OLD, { node });
+  if (bundled) makeBundle(path.join(resources, 'bundle'), '9', OLD, { node });
+  // 抄一份再跑：仓库的 mac/ 里可能有自己打包时留下的 zk-home.json，指着真的中控
+  const mac = path.join(root, 'mac');
+  for (const name of ['main.js', 'platform.js', 'bundle.js', 'sidebar-size.js']) put(mac, { [name]: fs.readFileSync(path.join(REPO, 'mac', name)) });
+  // 一份好的中控，自带的 Node 当作已经放过
+  const place = (home) => {
+    B.placeCode({ bundleDir, home });
+    put(home, { ['runtime/' + (ON_WIN ? 'node.exe' : 'node')]: 'x', 'runtime/node.json': '{"version":"24.1.0"}' });
+    return home;
+  };
+  const harness = path.join(root, 'harness.cjs');
+  fs.writeFileSync(harness, APP_HARNESS);
+  const run = ({ answers = [], env = {}, choose = '', dieAt } = {}) => {
+    const out = path.join(root, 'out.json');
+    fs.rmSync(out, { force: true });
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ZK_|NODE_)/i.test(k)));
+    const r = spawnSync(process.execPath, [harness, JSON.stringify({
+      out, resources, userData, packaged, answers, choose, dieAt, main: path.join(mac, 'main.js'),
+    })], { encoding: 'utf8', timeout: 60000, env: { ...clean, HOME: user, USERPROFILE: user, ...env } });
+    assert.ok(fs.existsSync(out), `没跑完：${r.stdout}${r.stderr}`);
+    const log = readJSON(out);
+    return { boxes: log.slice(0, -1), end: log.at(-1) };
+  };
+  const remember = (home) => fs.writeFileSync(path.join(userData, 'home.json'), JSON.stringify({ home }));
+  const saved = () => readJSON(path.join(userData, 'home.json'));
+  return { root, usual, resources, place, run, remember, saved, starts: (home) => ({ start: path.join(home, 'app') }) };
+}
+
+test('打开软件：记着的位置打不开先问；接上以后「再试一次」就用原来的', (t) => {
+  const f = openApp(t);
+  const real = f.place(path.join(f.root, '硬盘', '_zhongkong'));
+  const away = path.join(f.root, '拔掉了');
+  fs.renameSync(path.dirname(real), away);
+  f.place(f.usual); // 平常的位置上有一份好的，也不许悄悄换过去
+  f.remember(real);
+  const r = f.run({ answers: [{ click: 0 }, { click: 0, move: [away, path.dirname(real)] }] });
+  assert.deepEqual(r.end, f.starts(real));
+  assert.equal(r.boxes.length, 2, '没接上就再问一遍');
+  assert.equal(r.boxes[0].message, `原来的中控在 ${real}，现在打不开`);
+  assert.match(r.boxes[0].detail, /硬盘没插上.*挪走.*权限/);
+  assert.deepEqual([r.boxes[0].buttons, r.boxes[0].defaultId], [['再试一次', '选文件夹…', '重新放一份'], 0]);
+});
+
+test('打开软件：重新放一份、选文件夹，都记住，下次不再问；ZK_HOME 打不开也一样', (t) => {
+  const f = openApp(t);
+  const gone = path.join(f.root, '没了', '_zhongkong');
+  f.remember(gone);
+  const placed = f.run({ answers: [{ click: 2 }, { click: 0 }] }); // Windows 上假的 Node 跑不起来，会多一个提醒
+  assert.deepEqual(placed.end, f.starts(f.usual));
+  assert.equal(f.saved().home, f.usual);
+  assert.ok(fs.existsSync(path.join(f.usual, 'app/server.mjs')));
+
+  const g = openApp(t);
+  const other = g.place(path.join(g.root, '另一处', '_zhongkong'));
+  const env = { ZK_HOME: path.join(g.root, '没了', '_zhongkong') };
+  const picked = g.run({ env, choose: other, answers: [{ click: 1 }, { click: 0 }] });
+  assert.deepEqual(picked.end, g.starts(other));
+  assert.deepEqual(g.saved(), { home: other, insteadOf: env.ZK_HOME });
+  assert.deepEqual(g.run({ env }), { boxes: [], end: g.starts(other) }, '不再为同一个位置问');
+});
+
+test('打开软件：没带代码的不给「重新放一份」；自动验证和没打包的不弹窗', (t) => {
+  const own = openApp(t, { bundled: false });
+  own.remember(path.join(own.root, '没了'));
+  const r = own.run({ answers: [{ click: 1 }, { click: 1 }] });
+  assert.deepEqual(r.boxes[0].buttons, ['再试一次', '选文件夹…']);
+  assert.deepEqual(r.end, { quit: true });
+
+  const ci = openApp(t);
+  ci.remember(path.join(ci.root, '没了'));
+  assert.deepEqual(ci.run({ env: { ZK_FIRST_RUN: 'place' } }), { boxes: [], end: ci.starts(ci.usual) });
+
+  const dev = openApp(t, { packaged: false });
+  dev.place(dev.usual);
+  dev.remember(path.join(dev.root, '没了'));
+  assert.deepEqual(dev.run(), { boxes: [], end: dev.starts(dev.usual) });
+});
+
+test('打开软件：更新和还原都失败就不启动后台，「再试一次」还原好了才启动', (t) => {
+  const f = openApp(t);
+  const home = f.place(f.usual);
+  const before = snapshot(home);
+  makeBundle(path.join(f.resources, 'bundle'), '10', NEW, { node: '#!/bin/sh\nexit 0\n' });
+  const dieAt = path.join(home, 'bin', 'zk');
+
+  // 当场再试一次，还原好了：用旧版启动
+  const again = f.run({ dieAt, answers: [{ click: 0 }, { click: 0, revive: true }] });
+  assert.deepEqual(again.end, f.starts(home));
+  assert.equal(again.boxes.length, 2);
+  assert.equal(status(home), 'failed');
+  assert.deepEqual(snapshot(home), before);
+
+  // 当场退出：停在更新到一半，不启动后台
+  assert.deepEqual(f.run({ dieAt, answers: [{ click: 1 }] }).end, { quit: true });
+  assert.equal(status(home), 'running');
+
+  // 下次打开，备份读不到：还是先问。软件里的新代码拿掉，这次只看还原，不接着升级
+  fs.rmSync(path.join(f.resources, 'bundle'), { recursive: true });
+  const backups = path.join(home, 'state/code-backup');
+  const hidden = path.join(f.root, '藏起来的备份');
+  fs.renameSync(backups, hidden);
+
+  const quit = f.run({ answers: [{ click: 0 }, { click: 1 }] });
+  assert.deepEqual(quit.end, { quit: true }, '不启动后台');
+  assert.equal(quit.boxes.length, 2);
+  assert.deepEqual([quit.boxes[0].buttons, quit.boxes[0].defaultId], [['再试一次', '退出'], 0]);
+  assert.equal(status(home), 'running');
+
+  const ok = f.run({ answers: [{ click: 0, move: [hidden, backups] }] });
+  assert.deepEqual(ok.end, f.starts(home));
+  assert.equal(status(home), 'failed');
+  assert.deepEqual(snapshot(home), before);
+});
+
 // ---------- install.sh ----------
 const MAC_ONLY = { skip: process.platform !== 'darwin' && '一行安装只给 Mac 用' };
 
-async function installer(t, { arch = 'arm64', sums } = {}) {
+async function installer(t, { arch = 'arm64', sums, macos = '15.1' } = {}) {
   const root = tempDir(t);
   const web = path.join(root, 'web');
   const bin = path.join(root, 'bin');
@@ -530,6 +775,7 @@ async function installer(t, { arch = 'arm64', sums } = {}) {
   fake('open', `echo "open $*" >> '${log}'`);
   fake('osascript', `echo "osascript $*" >> '${log}'`);
   fake('sysctl', `echo ${arch === 'arm64' ? 1 : 0}`);
+  fake('sw_vers', `echo ${macos}`);
   fake('uname', 'case "$1" in -s) echo Darwin ;; *) echo x86_64 ;; esac');
   const srv = http.createServer((req, res) => {
     const file = path.join(web, path.basename(decodeURIComponent(req.url)));
@@ -579,6 +825,19 @@ test('install.sh：英特尔芯片下载 x64', MAC_ONLY, async (t) => {
   const r = await f.run();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /ZhongKong-mac-x64\.zip/);
+});
+
+test('install.sh：低于 macOS 13.5 就停下，什么都不下载', MAC_ONLY, async (t) => {
+  for (const macos of ['12.7.6', '13.4.1']) {
+    const f = await installer(t, { macos });
+    const r = await f.run();
+    assert.equal(r.code, 1, macos);
+    assert.match(r.out, /要 macOS 13\.5 或更新/);
+    assert.match(r.out, /https:\/\/github\.com\/SenmuuuuW\/zhongkong/);
+    assert.doesNotMatch(r.out, /下载中控/);
+    assert.deepEqual(fs.readdirSync(f.apps), []);
+  }
+  for (const macos of ['13.5', '13.10', '26.0']) assert.equal((await (await installer(t, { macos })).run()).code, 0, macos);
 });
 
 test('install.sh：校验不对不装；脚本只下载到一半什么都不做', MAC_ONLY, async (t) => {

@@ -55,12 +55,14 @@ function applyZkHome(dir) {
   APP_URL = `http://127.0.0.1:${PORT}/`;
 }
 
-const initialHome = P.resolveZkHome({
-  appDir: __dirname,
-  userDataDir: safeUserDataDir(),
-  isPackaged: app.isPackaged,
-});
-if (initialHome) applyZkHome(initialHome);
+const AUTO_PLACE = process.env.ZK_FIRST_RUN === 'place'; // GitHub 上的自动验证用：不弹窗，直接放
+let lostHome = null; // 记着、但现在打不开的位置：先问用户（ensureZkHome），不悄悄换到别处
+function findZkHome() {
+  const found = P.resolveZkHome({ appDir: __dirname, userDataDir: safeUserDataDir(), isPackaged: app.isPackaged });
+  lostHome = AUTO_PLACE ? null : found.lost;
+  if (found.home && !lostHome) applyZkHome(found.home);
+}
+findZkHome();
 
 // 软件里带的中控代码和 Node（见 bundle.js）。用户自己打包的软件里没有，那时是空字符串，下面的放置和升级都跳过
 const packedBundle = app.isPackaged ? path.join(process.resourcesPath, 'bundle') : '';
@@ -68,10 +70,26 @@ const BUNDLE = B.readManifest(packedBundle) ? packedBundle : '';
 
 // 找不到 _zhongkong：软件里带了代码就问放哪，没带就让用户选。返回 false 表示用户不想继续
 async function ensureZkHome() {
+  while (!ZK && lostHome) {
+    const ask = await dialog.showMessageBox({
+      type: 'warning',
+      title: '打不开原来的中控',
+      message: `原来的中控在 ${lostHome}，现在打不开`,
+      detail:
+        '可能是硬盘没插上、文件夹被挪走了，或者系统没给软件权限。处理好以后点「再试一次」。' +
+        (BUNDLE ? '\n\n「重新放一份」会在「个人文件夹/General」里放一份全新的，原来的任务和设置不会带过来，也不会删掉。' : ''),
+      buttons: ['再试一次', '选文件夹…', ...(BUNDLE ? ['重新放一份'] : [])],
+      defaultId: 0,
+      cancelId: 1, // 直接关掉弹窗：到选文件夹那一步，那里能退出
+      noLink: true,
+    });
+    if (ask.response === 2) return placeZkHome();
+    if (ask.response === 1) return pickZkHome();
+    findZkHome();
+  }
   if (ZK) return true;
   if (!BUNDLE) return pickZkHome();
-  const auto = process.env.ZK_FIRST_RUN === 'place'; // GitHub 上的自动验证用：不弹窗，直接放
-  if (!auto) {
+  if (!AUTO_PLACE) {
     const ask = await dialog.showMessageBox({
       type: 'question',
       title: '第一次打开',
@@ -84,12 +102,23 @@ async function ensureZkHome() {
     });
     if (ask.response !== 0) return pickZkHome();
   }
+  return placeZkHome();
+}
+
+// 记住用的是哪个位置，下次打开直接用
+function rememberZkHome(home) {
+  try {
+    P.saveHomeConfig(app.getPath('userData'), home, { insteadOf: lostHome });
+  } catch {}
+}
+
+async function placeZkHome() {
   const home = P.defaultZkHome();
   try {
     B.placeCode({ bundleDir: BUNDLE, home });
   } catch (e) {
     console.error('没能放好中控：' + e.message);
-    if (auto) return false;
+    if (AUTO_PLACE) return false;
     await dialog.showMessageBox({
       type: 'error',
       message: '没能把中控放好',
@@ -98,6 +127,7 @@ async function ensureZkHome() {
     });
     return pickZkHome();
   }
+  if (lostHome) rememberZkHome(home);
   applyZkHome(home); // 自带的 Node 由接下来的 updateZkHome 放
   return true;
 }
@@ -108,55 +138,71 @@ async function fillNode() {
     await B.ensureNode({ bundleDir: BUNDLE, home: ZK });
   } catch (e) {
     console.error('没能放好自带的 Node：' + e.message);
-    if (process.env.ZK_FIRST_RUN === 'place') return;
+    if (AUTO_PLACE) return;
+    // 系统太旧的电脑每次打开都会放不上，同一个版本只提醒一次
+    const { version } = B.readManifest(BUNDLE);
+    const prefs = P.readJsonFile(appPrefsPath()) || {};
+    if (prefs.nodeHintVersion === version) return;
+    try {
+      P.writeJsonFile(appPrefsPath(), { ...prefs, nodeHintVersion: version });
+    } catch {}
     await dialog.showMessageBox({
       type: 'warning',
       message: '中控自带的 Node 没放好',
-      detail: `${e.message}\n\n先用电脑上装的 Node 打开。下次打开软件会再试一次。`,
+      detail: `${e.message}\n\n这次先用${B.nodeMissing(ZK) ? '电脑上装的' : '原来的'} Node 打开。下次打开软件会再试一次。`,
       buttons: ['好'],
     });
   }
 }
 
 // 打开之前：上次更新到一半的先还原，再看软件里带的代码是不是更新，是就换上。
-// 换不成就用还原好的旧版继续打开
+// 换不成就用还原好的旧版继续打开。返回 false 表示代码还是半新半旧，不能启动后台
 async function updateZkHome() {
   const back = B.recoverUpdate(ZK);
-  if (back.reason) {
-    await dialog.showMessageBox({
-      type: 'warning',
-      message: '上次更新没做完，旧版也没能还原',
-      detail: `${back.reason}\n\n备份在：${path.join(ZK, 'state', 'code-backup')}\n下次打开软件会再试一次。`,
-      buttons: ['好'],
-    });
-    return;
-  }
-  if (!BUNDLE) return;
+  if (back.reason && !(await retryRestore(back.reason))) return false;
+  if (!BUNDLE) return true;
   B.cleanOldNode(ZK);
   const state = B.updateState({ bundleDir: BUNDLE, home: ZK });
-  if (state === 'git') return hintGitPull();
+  if (state === 'git') {
+    await hintGitPull();
+    return true;
+  }
   if (state !== 'newer') {
     if (state !== 'busy' && B.nodeMissing(ZK)) await fillNode();
-    return;
+    return true;
   }
   if (await isZhongkongHealthz()) await stopOldServer();
-  let result;
-  try {
-    await B.ensureNode({ bundleDir: BUNDLE, home: ZK });
-    result = B.updateCode({ bundleDir: BUNDLE, home: ZK });
-  } catch (e) {
-    result = { ok: false, reason: e.message, restored: true };
-  }
-  if (result.ok) return;
+  await fillNode(); // 自带的 Node 跑不起来也照样换代码，用电脑上的 Node
+  if (B.updateState({ bundleDir: BUNDLE, home: ZK }) !== 'newer') return true; // 上面的弹窗开着时可能又派了活
+  const result = B.updateCode({ bundleDir: BUNDLE, home: ZK });
+  if (result.ok) return true;
   console.error('没能换成新版：' + result.reason);
+  if (!result.restored) return retryRestore(result.reason);
   await dialog.showMessageBox({
     type: 'warning',
     message: '没能换成新版',
-    detail: result.restored
-      ? `${result.reason}\n\n已经退回原来的版本，照常能用，任务和设置都没动。下次打开软件会再试一次。`
-      : `${result.reason}\n\n任务和设置都没动。备份在：${path.join(ZK, 'state', 'code-backup')}\n关掉软件再打开，会接着还原。`,
+    detail: `${result.reason}\n\n已经退回原来的版本，照常能用，任务和设置都没动。下次打开软件会再试一次。`,
     buttons: ['好'],
   });
+  return true;
+}
+
+// 更新到一半、旧版也没还原成：一直问到还原成功（返回 true）或用户退出（返回 false）
+async function retryRestore(reason) {
+  while (reason) {
+    const ask = await dialog.showMessageBox({
+      type: 'error',
+      message: '更新没做完，旧版也没能还原',
+      detail: `${reason}\n\n任务和设置都没动。备份在：${path.join(ZK, 'state', 'code-backup')}\n「再试一次」会接着还原。现在退出也行，下次打开软件会接着还原。`,
+      buttons: ['再试一次', '退出'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (ask.response !== 0) return false;
+    reason = B.recoverUpdate(ZK).reason;
+  }
+  return true;
 }
 
 // 用 git 装的不碰，软件里带的更新时提醒一句，每个版本只提醒一次
@@ -197,9 +243,7 @@ async function pickZkHome() {
 
     const check = P.validateZkHome(chosen.filePaths[0]);
     if (check.ok) {
-      try {
-        P.saveHomeConfig(app.getPath('userData'), check.home);
-      } catch {}
+      rememberZkHome(check.home);
       applyZkHome(check.home);
       return true;
     }
@@ -935,7 +979,11 @@ else {
       return;
     }
     buildMenu();
-    await updateZkHome();
+    if (!(await updateZkHome())) {
+      isQuitting = true;
+      app.quit();
+      return;
+    }
     const ok = await ensureServer();
     if (ok === 'no-node') {
       await dialog.showMessageBox({

@@ -26,3 +26,11 @@ jobs:
           node-version: 24
       - name: 真装三家，再打开登录窗口
         run: node test/ci/setup-install-real.mjs
+      - name: 上传登录窗口的截图
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: login-window
+          path: ${{ runner.temp }}/login-window.png
+          if-no-files-found: ignore
+          retention-days: 7

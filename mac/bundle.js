@@ -12,12 +12,14 @@
 const nodeFs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { execFile } = require('child_process');
 const { createHash } = require('crypto');
 const { pipeline } = require('stream/promises');
 const { Transform } = require('stream');
 
 // 升级永远不碰的（_zhongkong 下第一层的名字）
 const KEEP = ['state', 'config.json', 'roles.json', 'roles', 'skills', '.claude', 'runtime'];
+const AVATAR = /^avatars\/.+\.(webp|png|jpe?g|gif|svg|avif)$/;
 const KEEP_BACKUPS = 2;
 const TMP = '.zk-new';
 
@@ -280,8 +282,15 @@ function nodeMissing(home, { fs = nodeFs, platform = process.platform } = {}) {
   return !!lstat(fs, manifestFile(home)) && !lstat(fs, path.join(runtimeDir(home), nodeName(platform)));
 }
 
-// 解出 runtime/node。已有同版本或更新的版本就跳过。返回 { changed, version }
-async function ensureNode({ bundleDir, home, fs = nodeFs, platform = process.platform, now = Date.now }) {
+// 真的跑一次 --version，跑不起来或超时就报错
+function runNode(file, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    execFile(file, ['--version'], { timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }, (e) => (e ? reject(e) : resolve()));
+  });
+}
+
+// 解出 runtime/node，试跑过才换上。已有同版本或更新的版本就跳过，不再试跑。返回 { changed, version }
+async function ensureNode({ bundleDir, home, fs = nodeFs, platform = process.platform, now = Date.now, tryNode = runNode, timeoutMs = 30000 }) {
   const manifest = readManifest(bundleDir, { fs });
   if (!manifest) throw new Error('软件里没带 Node，或者清单坏了');
   const dir = runtimeDir(home);
@@ -292,7 +301,7 @@ async function ensureNode({ bundleDir, home, fs = nodeFs, platform = process.pla
   if (have && compareVersions(have, manifest.node.version) >= 0) return { changed: false, version: have };
 
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, 'node' + TMP);
+  const tmp = path.join(dir, 'node' + TMP + (platform === 'win32' ? '.exe' : '')); // Windows 上不以 .exe 结尾跑不了
   let old = null;
   try {
     fs.rmSync(tmp, { force: true });
@@ -311,14 +320,16 @@ async function ensureNode({ bundleDir, home, fs = nodeFs, platform = process.pla
     } finally {
       fs.closeSync(fd);
     }
-    if (platform === 'win32') {
-      // 正在用的 exe 不能覆盖，但可以改名
-      if (lstat(fs, target)) {
-        old = path.join(dir, `node.old-${now()}.exe`);
-        rename(target, old, { fs, platform });
-      }
-    } else {
-      fs.chmodSync(tmp, 0o755);
+    if (platform !== 'win32') fs.chmodSync(tmp, 0o755);
+    try {
+      await tryNode(tmp, timeoutMs);
+    } catch (e) {
+      throw new Error('自带的 Node 在这台电脑上跑不起来，可能是系统太旧', { cause: e });
+    }
+    // Windows 上正在用的 exe 不能覆盖，但可以改名
+    if (platform === 'win32' && lstat(fs, target)) {
+      old = path.join(dir, `node.old-${now()}.exe`);
+      rename(target, old, { fs, platform });
     }
     rename(tmp, target, { fs, platform });
     old = null;
@@ -357,8 +368,9 @@ function planUpdate({ bundleDir, home, next, prev, fs, platform }) {
     const st = lstat(fs, file);
     if (st && !st.isFile() && !st.isSymbolicLink()) throw new Error(`「${f.path}」应该是文件，电脑上却是文件夹`);
     const cur = st?.isFile() ? sha256(fs.readFileSync(file)) : null;
-    // 头像：和上次放的不一样，就是用户换过；没有上次的清单，和新的不一样就当用户换过
-    if (st && pathKey(f.path).startsWith('avatars/')) {
+    // 头像图片：和上次放的不一样，就是用户换过；没有上次的清单，和新的不一样就当用户换过。
+    // avatars/ 里的 library.json、提示词.md 不是图片，按普通代码更新
+    if (st && AVATAR.test(pathKey(f.path))) {
       const was = old.get(pathKey(f.path));
       if (cur !== (was ? was.sha256 : f.sha256)) {
         plan.kept.push(f.path);

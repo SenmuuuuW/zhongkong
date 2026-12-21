@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync, spawn } from 'node:child_process';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as P from '../lib/platform.mjs';
 import { api, fixture, until, writeCommand } from './fixture.mjs';
 
@@ -325,8 +326,10 @@ test('停止与超时：模拟 killTree 升级调用，Mac Git 轮询能完成�
     platform: 'mac',
     timeoutMs: 60,
     killGraceMs: 40,
+    groupPollMs: 15,
     spawnFn: () => hang,
     killFn: (pid, opts) => { kills.push([pid, opts.force]); },
+    isGroupAliveFn: () => true,
     appendEventFn: (e) => events.push(e),
   });
   assert.ok(await until(() => I.getInstallState()?.status === 'failed', 4000));
@@ -342,12 +345,14 @@ test('停止与超时：模拟 killTree 升级调用，Mac Git 轮询能完成�
   I.startInstall('codex', {
     platform: 'mac',
     killGraceMs: 40,
+    groupPollMs: 15,
     spawnFn: () => slow,
     killFn: (pid, opts) => {
       stopKills.push([pid, opts.force]);
       slow.exitCode = 143;
       setImmediate(() => slow.emit('close', null, 'SIGTERM'));
     },
+    isGroupAliveFn: () => slow.exitCode === null,
     appendEventFn: (e) => events.push(e),
   });
   const afterStop = await I.stopInstall();
@@ -355,6 +360,66 @@ test('停止与超时：模拟 killTree 升级调用，Mac Git 轮询能完成�
   assert.equal(afterStop.install.manual, null);
   assert.deepEqual(stopKills, [[66666, false]]);
   assert.equal(events.length, 1);
+
+  // 强制结束遇 ESRCH 算整组已经没了；整组始终未退出时不误标成 stopped
+  const esrchChild = makeFakeChild();
+  esrchChild.pid = 77777;
+  const esrchKills = [];
+  I.startInstall('claude', {
+    platform: 'mac',
+    killGraceMs: 30,
+    groupPollMs: 15,
+    spawnFn: () => esrchChild,
+    killFn: (pid, opts) => {
+      esrchKills.push([pid, opts.force]);
+      if (opts.force) throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+    },
+    isGroupAliveFn: () => true,
+    appendEventFn: (e) => events.push(e),
+  });
+  const afterEsrch = await I.stopInstall();
+  assert.equal(afterEsrch.install.status, 'stopped');
+  assert.deepEqual(esrchKills, [[77777, false], [77777, true]]);
+  assert.equal(events.length, 1);
+
+  const stuckChild = makeFakeChild();
+  stuckChild.pid = 88888;
+  const stuckKills = [];
+  I.startInstall('claude', {
+    platform: 'mac',
+    killGraceMs: 30,
+    groupPollMs: 15,
+    spawnFn: () => stuckChild,
+    killFn: (pid, opts) => { stuckKills.push([pid, opts.force]); },
+    isGroupAliveFn: () => true,
+    appendEventFn: (e) => events.push(e),
+  });
+  const afterStuck = await I.stopInstall();
+  assert.equal(afterStuck.install.status, 'failed');
+  assert.match(afterStuck.install.why, /没能完全停掉/);
+  assert.deepEqual(stuckKills, [[88888, false], [88888, true]]);
+  assert.equal(events.length, 2);
+  assert.equal(events.at(-1).ok, false);
+
+  // stopInstallNow：立刻发停止信号、不抛错、不等待、不提前标成 stopped；没在装时什么都不做
+  I.stopInstallNow();
+  const nowKills = [];
+  const nowChild = makeFakeChild();
+  nowChild.pid = 99999;
+  I.startInstall('claude', {
+    platform: 'mac',
+    spawnFn: () => nowChild,
+    killFn: (pid, opts) => {
+      nowKills.push([pid, opts.force]);
+      throw new Error('模拟发信号出错');
+    },
+    isGroupAliveFn: () => true,
+    appendEventFn: () => {},
+  });
+  assert.doesNotThrow(() => I.stopInstallNow());
+  assert.deepEqual(nowKills, [[99999, false]]);
+  assert.equal(I.getInstallState().status, 'running');
+  I.resetSetupInstallState();
 
   // Mac Git：xcode-select 返回 0 后进入轮询，装好了自动结束并重查
   const xc = makeFakeChild();
@@ -413,10 +478,140 @@ test('Unix 停止时停掉整棵进程树（包含子进程）', { skip: P.platf
   });
   assert.ok(await until(() => fs.existsSync(pidFile), 4000));
   const pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+  t.after(() => {
+    try { process.kill(pids.grand, 'SIGKILL'); } catch {}
+    try { process.kill(-pids.parent, 'SIGKILL'); } catch {}
+  });
   assert.ok(f.C.isAlive(pids.parent));
   assert.ok(f.C.isAlive(pids.grand));
   const stopped = await I.stopInstall();
   assert.equal(stopped.install.status, 'stopped');
+  assert.ok(await until(() => !f.C.isAlive(pids.parent) && !f.C.isAlive(pids.grand), 4000));
+});
+
+test('Unix 最外层先退出、子进程忽略 SIGTERM 时，按进程组强停并确认整组没了才写 stopped', { skip: P.platformName() === 'win' }, async (t) => {
+  const f = await fixture(t);
+  const { I } = await loadModules(f);
+  let pids = null;
+  t.after(() => {
+    I.resetSetupInstallState();
+    try { if (pids?.grand) process.kill(pids.grand, 'SIGKILL'); } catch {}
+    try { if (pids?.parent) process.kill(-pids.parent, 'SIGKILL'); } catch {}
+  });
+
+  const pidFile = path.join(f.home, 'stubborn-pids.json');
+  const readyFile = path.join(f.home, 'stubborn-ready');
+  const grandScript = [
+    `const fs = require('node:fs');`,
+    `process.on('SIGTERM', () => {});`,
+    `fs.writeFileSync(${JSON.stringify(readyFile)}, String(process.pid));`,
+    `setInterval(() => {}, 1000);`,
+  ].join('\n');
+  const script = [
+    `const fs = require('node:fs');`,
+    `const { spawn } = require('node:child_process');`,
+    `const grand = spawn(process.execPath, ['-e', ${JSON.stringify(grandScript)}], { stdio: 'ignore' });`,
+    `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    `process.on('SIGTERM', () => process.exit(0));`,
+    `setInterval(() => {}, 1000);`,
+  ].join('\n');
+
+  I.startInstall('claude', {
+    platform: 'mac',
+    killGraceMs: 400,
+    groupPollMs: 25,
+    spawnFn: (_file, _args, options) => spawn(process.execPath, ['-e', script], options),
+    appendEventFn: () => {},
+  });
+  assert.ok(await until(() => fs.existsSync(pidFile) && fs.existsSync(readyFile), 4000));
+  pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(f.C.isAlive(pids.parent));
+  assert.ok(f.C.isAlive(pids.grand));
+
+  const stopPromise = I.stopInstall();
+  assert.ok(await until(() => !f.C.isAlive(pids.parent), 3000));
+  assert.ok(f.C.isAlive(pids.grand));
+  assert.notEqual(I.getInstallState().status, 'stopped');
+
+  const stopped = await stopPromise;
+  assert.equal(stopped.install.status, 'stopped');
+  assert.equal(f.C.isAlive(pids.grand), false);
+  assert.equal(f.C.isAlive(pids.parent), false);
+});
+
+test('后台收到 SIGTERM 退出时，正在跑的安装进程和子进程一起停掉', { skip: P.platformName() === 'win' }, async (t) => {
+  const f = await fixture(t);
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  fs.mkdirSync(path.join(f.home, 'app/public'), { recursive: true });
+  fs.copyFileSync(path.join(repo, 'app/server.mjs'), path.join(f.home, 'app/server.mjs'));
+  fs.writeFileSync(path.join(f.home, 'app/public/index.html'), '__ZK_TOKEN__');
+
+  const port = await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+  });
+  f.config({ port: port === 7788 ? 7789 : 7788 });
+
+  const pidFile = path.join(f.home, 'server-install-pids.json');
+  const fakeBin = path.join(f.home, 'fake-curl-bin');
+  fs.mkdirSync(fakeBin, { recursive: true });
+  const fakeCurlJs = path.join(fakeBin, 'fake-curl.mjs');
+  fs.writeFileSync(fakeCurlJs, [
+    "import fs from 'node:fs';",
+    "import { spawn } from 'node:child_process';",
+    "const grand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    `fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parent: process.pid, grand: grand.pid }));`,
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+  fs.writeFileSync(path.join(fakeBin, 'curl'), `#!/bin/sh\nexec ${f.C.shQuote(process.execPath)} ${f.C.shQuote(fakeCurlJs)}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(fakeBin, 'bash'), `#!/bin/sh\nexec ${f.C.shQuote(process.execPath)} -e "process.stdin.resume()"\n`, { mode: 0o755 });
+
+  let serverOut = '';
+  const srv = spawn(process.execPath, [path.join(f.home, 'app/server.mjs')], {
+    cwd: f.home,
+    env: { ...f.env, ZK_PORT: String(port), PATH: fakeBin },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  srv.stdout.setEncoding('utf8');
+  srv.stderr.setEncoding('utf8');
+  srv.stdout.on('data', (d) => { serverOut += d; });
+  srv.stderr.on('data', (d) => { serverOut += d; });
+  let pids = null;
+  t.after(() => {
+    try { if (pids?.grand) process.kill(pids.grand, 'SIGKILL'); } catch {}
+    try { if (pids?.parent) process.kill(pids.parent, 'SIGKILL'); } catch {}
+    try { if (srv.exitCode === null && srv.signalCode === null) srv.kill('SIGKILL'); } catch {}
+  });
+
+  assert.ok(await until(() => serverOut.includes(`http://127.0.0.1:${port}`), 6000), `后台没启动：${serverOut}`);
+  const url = `http://127.0.0.1:${port}`;
+  const token = await (await fetch(url + '/', { headers: { Connection: 'close' } })).text();
+  const resp = await fetch(url + '/api/setup/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: url, 'X-ZK-Token': token, Connection: 'close' },
+    body: JSON.stringify({ tool: 'claude' }),
+  });
+  assert.equal(resp.status, 200);
+  assert.equal((await resp.json()).install.status, 'running');
+
+  assert.ok(await until(() => fs.existsSync(pidFile), 4000));
+  pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(f.C.isAlive(pids.parent));
+  assert.ok(f.C.isAlive(pids.grand));
+
+  let exitTimer;
+  const exited = new Promise((resolve) => srv.once('exit', (code, signal) => resolve({ code, signal })));
+  const timeout = new Promise((_, reject) => {
+    exitTimer = setTimeout(() => reject(new Error('后台收到 SIGTERM 没按时退出')), 5000);
+    exitTimer.unref?.();
+  });
+  srv.kill('SIGTERM');
+  const exitInfo = await Promise.race([exited, timeout]).finally(() => clearTimeout(exitTimer));
+  assert.equal(exitInfo.code, 0);
   assert.ok(await until(() => !f.C.isAlive(pids.parent) && !f.C.isAlive(pids.grand), 4000));
 });
 

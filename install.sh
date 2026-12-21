@@ -10,7 +10,7 @@ main() {
   local page="https://github.com/SenmuuuuW/zhongkong/releases/latest"
   local base="${ZK_DOWNLOAD_BASE:-${page}/download}"
   local app="中控.app"
-  local arch zip want got new dir staged old trash saved i
+  local ver arch zip want got new dir staged old trash saved i
 
   say() { printf '%s\n' "$1"; }
   die() {
@@ -19,6 +19,12 @@ main() {
   }
 
   [ "$(uname -s)" = "Darwin" ] || die "这个脚本只能在 Mac 上用。" "Windows 请到这里下载安装包：${page}"
+
+  # 软件自带的 Node 要 macOS 13.5 才跑得起来
+  ver="$(sw_vers -productVersion 2>/dev/null)"
+  if [ -n "${ver}" ] && awk -v v="${ver}" 'BEGIN { split(v, a, "."); exit !(a[1] + 0 < 13 || (a[1] + 0 == 13 && a[2] + 0 < 5)) }'; then
+    die "要 macOS 13.5 或更新，这台是 ${ver}。" "先更新系统，或者照这里的说明从源码装：https://github.com/SenmuuuuW/zhongkong"
+  fi
 
   # 在 Rosetta 里跑时 uname 会说自己是 x86_64，要问芯片本身
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ] || [ "$(uname -m)" = "arm64" ]; then

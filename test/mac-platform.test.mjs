@@ -54,7 +54,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
   {
     const mock = makeMockFs(allFiles);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }).home,
       dEnv,
     );
   }
@@ -65,7 +65,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dEnv}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env, isPackaged: true, ...mock }).home,
       dUserData,
     );
   }
@@ -77,7 +77,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dUserData}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dGen,
     );
   }
@@ -90,7 +90,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dGen}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dDoc,
     );
   }
@@ -104,7 +104,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     delete files[`${dDoc}\\app\\server.mjs`];
     const mock = makeMockFs(files);
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       dBundle,
     );
   }
@@ -113,7 +113,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
   {
     const mock = makeMockFs({});
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: true, ...mock }).home,
       null,
     );
   }
@@ -123,7 +123,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
     const devAppDir = 'C:\\work\\_zhongkong\\mac';
     const mock = makeMockFs({ 'C:\\work\\_zhongkong\\app\\server.mjs': '// dev' });
     assert.equal(
-      P.resolveZkHome({ platform: 'win32', appDir: devAppDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: false, ...mock }),
+      P.resolveZkHome({ platform: 'win32', appDir: devAppDir, userDataDir, env: { USERPROFILE: 'C:\\Users\\Alice' }, isPackaged: false, ...mock }).home,
       'C:\\work\\_zhongkong',
     );
   }
@@ -146,7 +146,7 @@ test('找中控的顺序（Mac）：ZK_HOME > userData/home.json > zk-home.json 
     return P.resolveZkHome({
       platform: 'darwin', appDir, userDataDir, env: { ZK_HOME: '/tmp/env-zk' }, homeDir: '/Users/me', isPackaged: true, ...mock,
       existsSync: (p) => { asked.push(p); return mock.existsSync(p); }, ...extra,
-    });
+    }).home;
   };
   assert.equal(find(), '/tmp/env-zk');
   assert.equal(find({ env: {} }), '/Users/me/选的/_zhongkong');
@@ -165,6 +165,33 @@ test('找中控的顺序（Mac）：ZK_HOME > userData/home.json > zk-home.json 
   assert.equal(find({ env: {}, appDir: '/work/_zhongkong/mac' }), null);
   assert.equal(P.defaultZkHome({ platform: 'darwin', homeDir: '/Users/me' }), '/Users/me/General/_zhongkong');
   assert.equal(P.defaultZkHome({ platform: 'win32', env: { USERPROFILE: 'C:\\Users\\Alice' } }), 'C:\\Users\\Alice\\General\\_zhongkong');
+});
+
+test('记着的位置打不开：告诉主程序是哪个（Mac 和 Windows 一样），没打包的不算', () => {
+  for (const [platform, sep, root] of [['darwin', '/', '/Users/me'], ['win32', '\\', 'C:\\Users\\me']]) {
+    const at = (...parts) => [root, ...parts].join(sep);
+    const usual = at('General', '_zhongkong');
+    const files = { [[usual, 'app', 'server.mjs'].join(sep)]: '' };
+    const find = ({ env = {}, home, app, packaged = true } = {}) => {
+      const all = { ...files };
+      if (home) all[at('data', 'home.json')] = JSON.stringify(home);
+      if (app) all[at('app', 'zk-home.json')] = JSON.stringify(app);
+      return P.resolveZkHome({
+        platform, homeDir: root, env: { USERPROFILE: root, ...env }, userDataDir: at('data'), appDir: at('app'), isPackaged: packaged, ...makeMockFs(all),
+      });
+    };
+    const [a, b] = [at('盘甲'), at('盘乙')];
+    assert.deepEqual(find(), { home: usual, lost: null });
+    assert.deepEqual(find({ env: { ZK_HOME: a } }), { home: usual, lost: a }, '后面有能用的也要说');
+    assert.deepEqual(find({ home: { home: b } }), { home: usual, lost: b });
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: b } }).lost, a, '说最先记着的那个');
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: usual, insteadOf: a } }), { home: usual, lost: null }, '问过的不再问');
+    assert.deepEqual(find({ env: { ZK_HOME: a }, home: { home: b }, packaged: false }), { home: usual, lost: null });
+    if (platform === 'darwin') assert.equal(find({ app: { home: b } }).lost, b);
+    delete files[[usual, 'app', 'server.mjs'].join(sep)];
+    assert.deepEqual(find({ app: { home: b } }), { home: null, lost: b });
+    assert.deepEqual(find(), { home: null, lost: null }, '真的第一次打开');
+  }
 });
 
 test('托盘切换侧边胶囊保留带 BOM 的设置，读取或改名失败时原文件不变', (t) => {

@@ -26,7 +26,7 @@ import { answerInbox, checkAutoConfirm, chooseInbox } from '../lib/secretary.mjs
 import { applyPlan, assignRole, deletePlan, engineOff, engineOn, enginesOff, listPlans, savePlan } from '../lib/team-switch.mjs';
 import { ensureHealthSince, resolveFixedHealthInbox, runHealthCheck, setupHealth, syncHealthInbox, syncProjectSettingsInbox } from '../lib/health.mjs';
 import { checkSetup, dismissSetup, getSetup, openClaude, setupCheckDue, updateTips } from '../lib/setup.mjs';
-import { startInstall, startLogin, stopInstall } from '../lib/setup-install.mjs';
+import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
@@ -1173,6 +1173,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     } catch (e) { console.error('看门狗检查失败', e.message); }
   }, 60000).unref();
   const shutdown = async () => {
+    stopInstallNow();
     server.close();
     server.closeAllConnections();
     await shutdownMeetings();

@@ -122,9 +122,10 @@ function readHomeConfig(file, readFileSync = fs.readFileSync) {
   return obj && typeof obj.home === 'string' && obj.home.trim() ? obj.home.trim() : null;
 }
 
-function saveHomeConfig(userDataDir, homeDir, fsApi = fs) {
+// insteadOf：这次是因为哪个位置打不开才换的。ZK_HOME 改不掉，记下来下次就不再为它问一遍
+function saveHomeConfig(userDataDir, homeDir, { fsApi = fs, insteadOf } = {}) {
   const file = path.join(userDataDir, 'home.json');
-  writeJsonFile(file, { home: homeDir }, fsApi);
+  writeJsonFile(file, { home: homeDir, ...(insteadOf ? { insteadOf } : {}) }, fsApi);
   return file;
 }
 
@@ -134,7 +135,9 @@ function defaultZkHome({ platform = process.platform, env = process.env, homeDir
   return base ? pathApiFor(platform).join(base, 'General', '_zhongkong') : '';
 }
 
-// 查找 _zhongkong 文件夹，都没有返回 null，由界面弹窗问用户：
+// 查找 _zhongkong 文件夹，返回 { home, lost }，都没有就是 null，由界面弹窗问用户。
+// lost：排在 home 前面、明确记着（ZK_HOME、home.json、zk-home.json）但现在打不开的位置。
+// 有 lost 时不能当成第一次打开，也不能悄悄改用 home，要先问用户。没打包时 lost 总是 null。顺序：
 // - Mac：依次查 ZK_HOME -> userData/home.json -> appDir/zk-home.json（自己打包时写进去的）
 //        -> ~/General/_zhongkong -> （仅非打包开发态兜底 appDir 上一层）。
 //        不要去探「文稿」文件夹：系统会弹授权窗口。
@@ -158,33 +161,42 @@ function resolveZkHome({
   };
 
   const candidates = [];
-  const envHome = getEnvCI(env, 'ZK_HOME');
-  if (envHome) candidates.push(envHome);
+  const add = (dir, remembered = false) => {
+    if (stripQuotes(dir)) candidates.push({ dir: stripQuotes(dir), remembered });
+  };
+  add(getEnvCI(env, 'ZK_HOME'), true);
 
+  let insteadOf = null;
   if (userDataDir) {
-    const fromUserData = readHomeConfig(p.join(userDataDir, 'home.json'), readFileSync);
-    if (fromUserData) candidates.push(fromUserData);
+    const file = p.join(userDataDir, 'home.json');
+    add(readHomeConfig(file, readFileSync), true);
+    insteadOf = readJsonFile(file, readFileSync)?.insteadOf;
   }
 
   const usual = defaultZkHome({ platform, env, homeDir });
   const fromAppDir = readHomeConfig(p.join(appDir, 'zk-home.json'), readFileSync);
   if (platform === 'win32') {
-    if (usual) candidates.push(usual, p.join(p.dirname(p.dirname(usual)), 'Documents', 'General', '_zhongkong'));
-    if (fromAppDir) candidates.push(fromAppDir);
+    if (usual) {
+      add(usual);
+      add(p.join(p.dirname(p.dirname(usual)), 'Documents', 'General', '_zhongkong'));
+    }
+    add(fromAppDir, true);
   } else {
-    if (fromAppDir) candidates.push(fromAppDir);
-    if (usual) candidates.push(usual);
+    add(fromAppDir, true);
+    add(usual);
   }
 
   if (!isPackaged && appDir) {
-    candidates.push(p.resolve(appDir, '..'));
+    add(p.resolve(appDir, '..'));
   }
 
-  for (const dir of candidates) {
-    const ok = check(dir);
-    if (ok) return ok;
+  let lost = null;
+  for (const { dir, remembered } of candidates) {
+    const home = check(dir);
+    if (home) return { home, lost };
+    if (isPackaged && remembered && !lost && dir !== insteadOf) lost = dir;
   }
-  return null;
+  return { home: null, lost };
 }
 
 // 展开 Windows 注册表值里的 %VAR%（大小写不敏感查 env）
