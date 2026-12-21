@@ -2015,3 +2015,11 @@ test('beat.js：一直动的把起点对齐，只放一次的、带延迟的不�
   assert.deepEqual(list.map((a) => a.startTime), [0, 1300, 1400]);
   onStart({ target: {} }); // 老浏览器没有 getAnimations，不报错
 });
+
+test('两侧栏不加毛玻璃模糊：背后没有东西，加了会让动画占掉半个核', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /:is\(\.side, \.hud\)\.glass \{ backdrop-filter: none; -webkit-backdrop-filter: none; \}/);
+  for (const m of css.matchAll(/([^{}]*(?:\.side|\.hud)(?![\w-])[^{}]*)\{([^{}]*)\}/g)) {
+    for (const [, v] of m[2].matchAll(/backdrop-filter:\s*([^;]+)/g)) assert.equal(v.trim(), 'none', m[1].trim());
+  }
+});

@@ -114,6 +114,9 @@ code, pre, .mono { font-family: var(--mono); }
     inset 0 -1px 0 rgba(255, 255, 255, 0.12),
     0 12px 36px var(--glass-shade);
 }
+/* 两侧栏背后只有不会动的底色（Mac 软件里是系统玻璃），模糊不模糊看不出来；
+   可栏里只要有东西在动，这层模糊就得整块重算，占掉半个 CPU 核。浮在内容上面的面板和菜单才要模糊 */
+:is(.side, .hud).glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
 html.is-app:not([data-platform="win"]) :is(.side, .hud).glass {
   /* Mac 软件里两侧由系统玻璃承担，只留一层很淡的白 */
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.12));
