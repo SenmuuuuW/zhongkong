@@ -272,12 +272,12 @@
     if (!visible) return;
     await loadFeed();
     const p = currentProject();
-    const s = JSON.stringify([p?.name, T.tasks, S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.status, j.ended, j.mustFix, j.queueReason, j.statusNote]), MON.events.length, MON.events[MON.events.length - 1]?.t, sel, range]);
+    const s = JSON.stringify([p?.name, T.tasks, S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.status, j.ended, j.mustFix, j.queueReason, j.statusNote, jobCardSig(j)]), MON.events.length, MON.events[MON.events.length - 1]?.t, sel, range]);
     // 跑着的条要跟着时间变长：没变化时也每 15 秒重画一次
     if (s !== sig || Date.now() - lastPaint > 15000) {
       sig = s;
       lastPaint = Date.now();
-      render();
+      keepFold(root, render);
     }
   }
 

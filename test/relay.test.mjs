@@ -58,6 +58,15 @@ async function setup(t) {
 test('认出额度用完、挑接替的人、取出还剩什么', async (t) => {
   const { R } = await setup(t);
   const q = (s) => R.detectQuota(s);
+  // Codex 写的是钟点：当天的、已经过了算明天、隔天带日期的；冷却跟着它走，最多 10 小时
+  const noon = new Date(2026, 11, 21, 15, 2).getTime();
+  const codexSays = (at) => R.detectQuota(`You’ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage or try again at ${at}.`, noon).until;
+  assert.equal(codexSays('6:48 PM'), new Date(2026, 11, 21, 18, 48).getTime());
+  assert.equal(codexSays('12:05 AM'), new Date(2026, 11, 22, 0, 5).getTime());
+  assert.equal(codexSays('Dec 25th, 2026 9:30 AM'), new Date(2026, 11, 25, 9, 30).getTime());
+  assert.equal(codexSays('13:99 PM'), null);
+  assert.equal(R.cooldownUntil({ until: codexSays('6:48 PM') }, noon), new Date(2026, 11, 21, 18, 48).getTime());
+  assert.equal(R.cooldownUntil({ until: codexSays('Dec 25th, 2026 9:30 AM') }, noon), noon + 600 * 60000);
   assert.deepEqual(q("You've hit your usage limit. Try again in 2 hours."), { reason: '套餐额度用完了', minutes: 120, until: null });
   assert.equal(q('Claude AI usage limit reached|1764633600').until, 1764633600000);
   assert.equal(q('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}').reason, '账号额度用完了');

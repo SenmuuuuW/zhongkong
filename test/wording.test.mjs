@@ -23,7 +23,8 @@ const BANNED = [
 ];
 
 // 模型名、桌面产品和账号保留原名。标识符（如 isClaudeWho）不算页面文字。
-const OLD_TOOL = /\bGemini\b(?! (?:Neon|Helium)\b)|\bClaude\b(?! (?:Code\b|桌面软件|订阅|对话|里))/;
+// 「Claude 对话」「Claude 里」也不许写：项目经理可能是别家，写「跟项目经理说」（pmName）或用 inMainApp
+const OLD_TOOL = /\bGemini\b(?! (?:Neon|Helium)\b)|\bClaude\b(?! (?:Code\b|桌面软件|订阅))/;
 
 // 已有的违规（欠账）：只许减少，新代码一处也不许有。改掉以后把这里的数字一起调小
 const DEBT = {};

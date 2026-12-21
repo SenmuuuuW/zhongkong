@@ -830,7 +830,8 @@ test('当前进展、侧边栏、成员弹窗、团队页卡片、命令项与�
   run("page = 'roles'; views.roles.render();");
   const roleFoot = $('badgeGrid').querySelector('.msw-role-foot');
   assert.ok(roleFoot);
-  assert.match(textOf(roleFoot), /现在用 Codex/);
+  assert.match(textOf(roleFoot), /Codex/);
+  assert.doesNotMatch(textOf(roleFoot), /现在用/, '工牌底部放不下整句，会被「换一家」压住');
   assert.doesNotMatch(roleFoot.getAttribute('title'), /只能用 Claude Code/);
   roleFoot.querySelector('.msw-role-btn').fire('click');
   assert.equal($('mainSwitchDlg').open, true);

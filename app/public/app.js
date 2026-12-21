@@ -415,6 +415,7 @@ async function refresh() {
   renderSide();
   renderHud();
   renderHead();
+  syncJobChecks();
   flyPlanes();
   if (page === 'roles') {
     views.roles?.render();
@@ -1118,8 +1119,52 @@ function confirmDlg(title, text, okText = '确定', danger = false) {
 // 新建项目：在 General 里新建一个文件夹，或者用一个已有的文件夹（不搬它，中控只在里面写一份接上主控的设置）
 let npSrc = 'new';
 let npAutoName = ''; // 按文件夹名自动填的名字：用户改过就不再跟着换
+let npSample = null; // 选中的样板，只用在新建文件夹时
+let npPreset = null; // 从引导的例子打开时带来的名称和想法，没选样板就用它
+let npFilled = {}; // 样板或例子填进名称、想法里的字：还和这里一样的就是用户没改过
+const npSamples = () => window.onboarding?.samples?.() || [];
+// 只填空着的（和按文件夹名自动填的）；用户写过的留着
+function fillNpSample() {
+  const f = $('newProjectForm').elements;
+  const from = npSample || npPreset;
+  for (const k of ['name', 'idea']) {
+    const now = f[k].value;
+    if (!from?.[k] || (now.trim() && !(k === 'name' && now === npAutoName))) continue;
+    f[k].value = from[k];
+    npFilled[k] = f[k].value;
+  }
+}
+function clearNpSample() {
+  const f = $('newProjectForm').elements;
+  for (const k of ['name', 'idea']) if (npFilled[k] && f[k].value === npFilled[k]) f[k].value = '';
+  npFilled = {};
+}
+// 点选中的那个就是取消
+function pickNpSample(s) {
+  clearNpSample();
+  npSample = npSample?.id === s.id ? null : s;
+  fillNpSample();
+  drawNpSamples();
+}
+// 样板读到以后不再变：按钮只画一次，点选时只换按下的样子，键盘焦点不丢
+function drawNpSamples() {
+  const box = $('npSamples');
+  const list = npSamples();
+  if (!box.children.length)
+    fill(box, list.map((s) =>
+      h('button', { class: 'ob-example-btn is-sample', type: 'button', 'data-sample': s.id, title: s.note || null, onclick: () => pickNpSample(s) },
+        h('span', { text: s.label }), h('span', { class: 'ob-sample-tag', text: `${s.tasks.length} 步` }))));
+  for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.sample === npSample?.id));
+  $('npSampleRow').hidden = npSrc !== 'new' || !list.length;
+  const hint = $('npSample');
+  hint.hidden = !npSample || npSrc !== 'new';
+  hint.textContent = npSample ? `用的是样板，建好后任务图里会先放好 ${npSample.tasks.length} 件事。` : '';
+}
 function setNpSrc(src) {
+  // 用已有的文件夹时不用样板：样板填的字先拿掉（名字好跟着文件夹走），切回来再填上
+  if (src !== npSrc) src === 'folder' ? clearNpSample() : fillNpSample();
   npSrc = src;
+  drawNpSamples();
   document.querySelectorAll('#npSrc button').forEach((b) => b.classList.toggle('on', b.dataset.src === src));
   const f = $('newProjectForm').elements;
   $('npFolderRow').hidden = src !== 'folder';
@@ -1136,12 +1181,20 @@ function npFolderChosen(dir, name) {
 function openNewProject(preset) {
   $('newProjectForm').reset();
   npAutoName = '';
+  npSample = null;
+  npPreset = null;
+  npFilled = {};
   setNpSrc('new');
+  const f = $('newProjectForm').elements;
+  f.idea.placeholder = `简单描述想做成什么样、给谁用，或你已有的想法。${pmName()}会照着它帮你规划步骤；也可以先空着，之后跟${pmName()}说。`;
   if (preset && typeof preset === 'object') {
-    const f = $('newProjectForm').elements;
-    if (typeof preset.name === 'string') f.name.value = preset.name;
-    if (typeof preset.idea === 'string') f.idea.value = preset.idea;
+    npPreset = Object.fromEntries(['name', 'idea'].filter((k) => typeof preset[k] === 'string').map((k) => [k, preset[k]]));
+    fillNpSample();
   }
+  const sample = preset?.sample && npSamples().find((s) => s.id === preset.sample);
+  if (sample) pickNpSample(sample);
+  // 样板还没读到（中控刚打开、刚断过网）：读回来就把这一行补上
+  if (!npSamples().length) window.onboarding?.loadSamples?.().then(drawNpSamples);
   $('newProjectDlg').showModal();
   setTimeout(() => $('newProjectForm').elements.name.focus(), 30);
 }
@@ -1183,7 +1236,7 @@ $('newProjectForm').addEventListener('submit', async (e) => {
   if (npSrc === 'folder') {
     body.folder = f.folder.value.trim();
     if (!body.folder) return ($('newProjectError').textContent = '先选一个文件夹');
-  }
+  } else if (npSample) body.sample = npSample.id;
   try {
     const p = await api('/api/projects', { method: 'POST', body });
     $('newProjectDlg').close();
@@ -2142,6 +2195,18 @@ async function openJob(id) {
 // 运行记录不算，它总是滚到最底下
 let jobPainted = false; // 这一项已经画过一次（刚点开的从头看）
 const jobScrollers = () => [...$('jobDetail').querySelectorAll('.sb, .box, .md-table')].filter((el) => !el.classList.contains('log'));
+// 做完的外派任务不再整块重画（「继续补充要求」里可能正打着字），而检查多半是做完以后才跑的：有新的检查时只换验收单这一块
+let jobChecks = null; // { id, box, sig }
+function paintJobChecks(j) {
+  const block = checksBlock(j);
+  jobChecks.sig = JSON.stringify(jobCardSig(j));
+  jobChecks.box.hidden = !block;
+  fill(jobChecks.box, block ? [h('div', { class: 'block-title', text: '验收单' }), block] : null);
+}
+function syncJobChecks() {
+  const j = openJobId && jobChecks?.id === openJobId ? S.jobs.find((x) => x.id === openJobId) : null;
+  if (j && JSON.stringify(jobCardSig(j)) !== jobChecks.sig) keepFold(jobChecks.box, () => paintJobChecks(j));
+}
 const RESULT_ST = { success: '成功', error: '出错' };
 // 派活脚本写进记录的「# 」说明行：开头的时间换成本地时间；结束那一行退出码是 0 就不写
 const END_ST = { 完成: '已完成', 失败: '已失败' };
@@ -2334,7 +2399,11 @@ async function renderJobDetail() {
   const j = data.job;
   const r = jobWorker(j);
   const name = jobWorkerName(j);
-  const hand = handText(j);
+  // 有交接卡的，换人经过写在下面的卡里；没有的旧任务照旧在标题下写一句
+  const card = handoffCard(j);
+  const hand = card ? '' : handText(j);
+  jobChecks = { id, box: h('div', {}) };
+  paintJobChecks(j);
   const st = jobStatus(j);
   const running = j.status === 'running';
   const queued = j.status === 'queued';
@@ -2433,7 +2502,7 @@ async function renderJobDetail() {
     : null;
 
   const spots = jobPainted ? jobScrollers().map((el) => [el.scrollTop, el.scrollLeft]) : [];
-  fill(
+  keepFold($('jobDetail'), () => fill(
     $('jobDetail'),
     h(
       'div',
@@ -2466,7 +2535,9 @@ async function renderJobDetail() {
         }
         return h('div', { class: 'warn', text: w });
       }),
+      card,
       acts.length ? h('div', { class: 'row-acts' }, ...acts) : null,
+      jobChecks.box,
       h('div', {}, h('div', { class: 'block-title', text: '任务内容' }), h('div', { class: 'box' }, mdView(j.task))),
       !active ? h('div', {}, h('div', { class: 'block-title', text: '返回结果' }), h('div', { class: 'box result' }, data.result?.trim() ? mdView(data.result) : '暂无输出')) : null,
       j.changes && !j.outcome ? h('div', {}, h('div', { class: 'block-title', text: `改了 ${j.changes.length} 个文件` }), h('div', { class: 'box', text: j.changes.join('\n') || '无' })) : null,
@@ -2494,7 +2565,7 @@ async function renderJobDetail() {
         : null,
       h('div', { class: 'kv' }, h('span', {}, '编号 ', h('code', { text: j.id })), j.project ? h('span', { text: j.project }) : null, j.parent ? h('span', {}, '上一轮 ', h('code', { text: j.parent })) : null),
     ),
-  );
+  ));
   jobPainted = true;
   if (spots.length) jobScrollers().forEach((el, i) => spots[i] && ([el.scrollTop, el.scrollLeft] = spots[i]));
   logBox.scrollTop = logBox.scrollHeight;

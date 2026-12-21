@@ -398,6 +398,8 @@
     const wait = t.status === 'todo' || isFrozen(t) ? waitLabel(t, byId) : null;
     // 底下一行没有别的可写时，编号提到名字那一行，卡片矮一截
     const foot = !!(wait || ex.sess);
+    // 待验收的：最近那项外派任务验没验过，写一句；每条检查在右边的面板里看
+    const brief = t.status === 'review' ? taskJobs(t).map(checkBrief).filter(Boolean).pop() : null;
     const id = h('span', { class: 'id', text: t.id });
     const node = h('div', {
       class: `node st-${t.status}${isFrozen(t) ? ' frozen' : ''}${thawWait(t) ? ' thaw' : ''}${f.sel === t.id ? ' sel' : ''}${flashing(t.id) ? ' flash' : ''}`,
@@ -408,7 +410,7 @@
       // 派出去的活自己带着转圈和用时，名字旁边不再转一个
       !doing ? stChip(t.status) : ex.chips.some((j) => j.status === 'running') ? null : h('span', { class: 'spin', role: 'img', 'aria-label': ST.doing, title: ST.doing }), foot ? null : id),
     ex.live ? h('div', { class: 'step', title: ex.live, text: ex.live }) : null,
-    ex.chips.length ? h('div', { class: 'jobs' }, ex.chips.map(jobChip)) : null,
+    ex.chips.length || brief ? h('div', { class: 'jobs' }, ex.chips.map(jobChip), brief ? h('span', { class: `ck-brief ${brief.cls}`, text: brief.text }) : null) : null,
     !foot ? null : h('div', { class: 'node-foot' }, wait,
       ex.sess ? h('span', { class: 'sess-tag', text: sessionLabel(ex.sess, 10), title: `${sessionLabel(ex.sess)}在做` }) : null,
       id),
@@ -1334,7 +1336,7 @@
     if (!f.visible || f.drag || f.link || f.pan) return;
     syncProject();
     const p = currentProject();
-    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t]);
+    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t]);
     if (sig === f.sig) {
       historyBtn.querySelectorAll('small').forEach((el, i) => {
         if (!f.L?.done[i]) return;
@@ -1346,7 +1348,7 @@
     f.sig = sig;
     render();
     if (f.history) renderHistory();
-    else if (!panel.contains(document.activeElement) || !f.sel) renderPanel(true);
+    else if (!panel.contains(document.activeElement) || !f.sel) keepFold(panel, () => renderPanel(true));
     if (MON.panel) renderMonPanel();
   }
 

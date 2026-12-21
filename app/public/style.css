@@ -487,7 +487,8 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .np-folder { display: flex; gap: 8px; }
 .np-folder input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .np-folder .btn { flex: none; }
-.np-hint { font-size: 12px; line-height: 1.5; color: var(--ink3); }
+.np-samples { display: flex; flex-wrap: wrap; gap: 6px; }
+.np-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink3); }
 /* 职位页：模型下拉框下面的说明（列表里没有、自定义） */
 .model-pick { display: flex; flex-direction: column; gap: 6px; }
 .model-note { font-size: 12px; line-height: 1.5; color: var(--ink3); }

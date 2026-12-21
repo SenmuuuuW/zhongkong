@@ -83,13 +83,189 @@ const answerDelivery = (how) => ({
   offline: '发问的对话已经关了，没送到',
 })[how];
 
+// ---------- 点开看更多：验收单、交接卡共用 ----------
+// 页面每 2 秒可能重画一次：展开着哪几条记在 foldOpen 里，重画后照样展开；键盘焦点和输出滚到了哪由 keepFold 放回去
+const foldOpen = new Set();
+function keepFold(root, draw) {
+  const a = document.activeElement;
+  const spot = (el) => (el?.dataset?.fold ? `按钮 ${el.dataset.fold}` : el?.dataset?.foldOut ? `输出 ${el.dataset.foldOut}` : '');
+  const key = spot(a) && root.contains(a) ? spot(a) : '';
+  const outs = () => (foldOpen.size ? [...(root.querySelectorAll?.('[data-fold-out]') || [])] : []);
+  const tops = new Map(outs().map((el) => [el.dataset.foldOut, el.scrollTop]));
+  draw();
+  for (const el of outs()) if (tops.get(el.dataset.foldOut)) el.scrollTop = tops.get(el.dataset.foldOut);
+  if (!key) return;
+  const el = [...root.querySelectorAll('[data-fold], [data-fold-out]')].find((x) => spot(x) === key);
+  if (el && el !== a) el.focus({ preventScroll: true });
+}
+// 一行按钮加底下收着的内容。body() 点开时才算；paint 会传进去，内容晚到时再画一次
+function foldRow(key, cls, head, body) {
+  const box = h('div', { class: `fold ${cls}` });
+  const more = h('div', { class: 'fold-body' });
+  const btn = h(
+    'button',
+    {
+      class: 'fold-h',
+      type: 'button',
+      'data-fold': key,
+      onclick: (e) => {
+        e.stopPropagation();
+        if (foldOpen.has(key)) foldOpen.delete(key);
+        else foldOpen.add(key);
+        paint();
+      },
+    },
+    ...head,
+    icon('chev', 'i fold-chev'),
+  );
+  function paint() {
+    const open = foldOpen.has(key);
+    btn.setAttribute('aria-expanded', String(open));
+    box.classList.toggle('open', open);
+    more.hidden = !open;
+    fill(more, open ? body(paint) : null);
+  }
+  paint();
+  box.append(btn, more);
+  return box;
+}
+
+// ---------- 验收单 ----------
+// job.checks：外派任务在自己的副本里跑过的检查（kind 是 run）和人工核对（seen），新的在后面。
+// 状态接口里不带输出末尾（tail），点开时向详情接口要一次。没有这个字段（旧后台、旧任务）就什么都不画
+const checkKey = (j, c) => `check:${j.id}:${c.at}:${c.cmd || c.note || ''}`;
+// changed：命令过了，可检查时自己又改动了副本里的这几个文件，验的不是最后那份，不算数
+const checkVoid = (c) => c.kind !== 'seen' && c.code === 0 && Array.isArray(c.changed) && c.changed.length > 0;
+const checkState = (c) => (c.kind === 'seen' ? ['seen', '人工看过'] : checkVoid(c) ? ['void', '不算数'] : c.code === 0 ? ['ok', '通过'] : ['bad', '没过']);
+// 写代码的做完了、还没采纳也没放弃、确实有改动、后面没有接着改的那一轮：该有验收单
+const wantsCheck = (j) =>
+  j.mode === 'write' && j.status === 'done' && !j.outcome && !j.needsHuman && !(Array.isArray(j.changes) && !j.changes.length) && !S.jobs.some((x) => x.parent === j.id);
+const uncheckedText = (j) => {
+  if (!j.unchecked) return '';
+  const why = String(typeof j.unchecked === 'string' ? j.unchecked : j.unchecked.reason || '').trim();
+  return why ? `没验就合了：${why}` : '没验就合了';
+};
+// 同一条命令后来又跑过的，前面那次只作参考
+const checkLatest = (list) => list.filter((c, i) => c.kind === 'seen' || !list.slice(i + 1).some((x) => x.kind !== 'seen' && x.cmd === c.cmd));
+// 任务图卡片上放不下整张验收单，只写一句。没什么可说的返回 null
+function checkBrief(j) {
+  if (!Array.isArray(j.checks) || !wantsCheck(j)) return null;
+  if (!j.checks.length) return { cls: 'none', text: '还没验' };
+  const last = checkLatest(j.checks);
+  const n = (k) => last.filter((c) => checkState(c)[0] === k).length;
+  if (n('bad')) return { cls: 'bad', text: `${n('bad')} 条没过` };
+  // 最后一次检查改动了副本，前面通过的也跟着不算数（zk adopt 同样会拒绝）
+  if (checkState(last.at(-1))[0] === 'void') return { cls: 'void', text: '要重验' };
+  if (n('ok')) return { cls: 'ok', text: `${n('ok')} 条通过` };
+  return n('void') ? { cls: 'void', text: '要重验' } : { cls: 'seen', text: '人工看过' };
+}
+// 重画判断（各视图的签名）里要带上的部分
+const jobCardSig = (j) => [j.checks?.length, j.checks?.[j.checks.length - 1]?.at, j.unchecked, j.handoffCard?.at, j.changes?.length];
+
+const checkTails = new Map(); // 单号 → { sig, tails }：tails 是「哪一条 → 输出末尾」，还没读到是 null
+function loadCheckTails(j, done) {
+  const sig = JSON.stringify(jobCardSig(j));
+  const hit = checkTails.get(j.id);
+  if (hit?.sig === sig) return hit.tails || (hit.wait.push(done), null);
+  const c = { sig, tails: null, wait: [done] };
+  checkTails.set(j.id, c);
+  api(`/api/jobs/${enc(j.id)}`)
+    .then((d) => (c.tails = new Map((d.job?.checks || []).map((x) => [checkKey(j, x), x.tail || '']))))
+    .catch(() => {
+      // 没读到：这次写明，下次点开再读
+      c.tails = new Map();
+      c.failed = true;
+      checkTails.delete(j.id);
+    })
+    .then(() => c.wait.splice(0).forEach((fn) => fn(c)));
+  return null;
+}
+function checkBody(j, c, paint) {
+  const what = c.kind === 'seen' ? c.note : c.cmd;
+  const full = h('div', { class: 'ck-full' + (c.kind === 'seen' ? '' : ' mono'), text: what || '' });
+  if (c.kind === 'seen') return [full];
+  const took = c.ms == null ? '' : c.ms < 1000 ? '用时不到 1 秒' : `用时 ${dur(new Date(0), new Date(c.ms))}`;
+  const key = checkKey(j, c);
+  let tail = c.tail;
+  let note = '';
+  if (tail === undefined) {
+    const tails = loadCheckTails(j, (got) => {
+      if (got.failed) out.textContent = '没读到输出，收起再点开试试';
+      else paint();
+    });
+    if (tails) tail = tails.get(key) ?? '';
+    else note = '读取中…';
+  }
+  const out = h('pre', { class: 'ck-out' + (note || !tail ? ' empty' : ''), 'data-fold-out': key, tabindex: tail ? '0' : null, 'aria-label': '输出末尾', text: note || plainOutput(tail) || '没有输出' });
+  const moved = checkVoid(c) ? h('div', { class: 'ck-moved', text: `检查时改动了这几个文件，要再验一次：${c.changed.join('、')}` }) : null;
+  return [full, moved, h('div', { class: 'ck-meta', text: [c.code === 0 ? '' : c.code == null ? '没跑完' : `退出码 ${c.code}`, took, '输出末尾'].filter(Boolean).join(' · ') }), out];
+}
+// 命令行输出里的颜色控制符去掉，别显示成乱码
+const plainOutput = (s) => String(s || '').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').trim();
+
+// 验收单：每条检查一行，新的在上。limit 是先列几条，其余点「还有 N 条」展开。没有可写的返回 null
+function checksBlock(j, { limit = 6, list = true } = {}) {
+  const unchecked = uncheckedText(j);
+  const checks = list && Array.isArray(j.checks) ? j.checks : null;
+  const none = !!checks && !checks.length && wantsCheck(j);
+  if (!unchecked && !none && !checks?.length) return null;
+  const box = h('div', { class: 'checks', 'data-checks': j.id });
+  if (unchecked) box.append(h('div', { class: 'ck-warn', text: unchecked }));
+  if (none) box.append(h('div', { class: 'ck-none' }, h('span', { class: 'ck-mk', 'aria-hidden': 'true' }), h('span', { text: '还没验' })));
+  if (!checks?.length) return box;
+  const latest = new Set(checkLatest(checks));
+  const rows = [...checks].reverse().map((c) => {
+    const [cls, text] = checkState(c);
+    const what = c.kind === 'seen' ? c.note : c.cmd;
+    return () =>
+      foldRow(
+        checkKey(j, c),
+        `ck ${cls}${latest.has(c) ? '' : ' old'}`,
+        [h('span', { class: 'ck-mk', 'aria-hidden': 'true' }), h('b', { text }), h('span', { class: 'ck-what' + (c.kind === 'seen' ? '' : ' mono'), text: firstLine(what, 160), title: what }), h('time', { 'data-ago': c.at, text: ago(c.at) })],
+        (paint) => checkBody(j, c, paint),
+      );
+  });
+  box.append(...rows.slice(0, limit).map((row) => row()));
+  if (rows.length > limit) box.append(foldRow(`checks:${j.id}`, 'ck-rest', [h('span', { text: `还有 ${rows.length - limit} 条` })], () => rows.slice(limit).map((row) => row())));
+  return box;
+}
+
+// ---------- 交接卡 ----------
+// job.handoffCard：换人接着做时存在接手的那项外派任务上。一行说清谁停下、谁接着，点开看带过去了什么
+function handoffCard(j) {
+  const c = j.handoffCard;
+  if (!c || typeof c !== 'object') return null;
+  const seat = roleById(c.roleId)?.name || seatName(j, c.fromEngine);
+  const why = firstLine(c.why, 40).replace(/[。；;，,\s]+$/, '').replace(/用完了$/, '用完');
+  const from = !why ? `${seat}换人` : why.startsWith(seat) ? why : `${seat}的${/^[A-Za-z0-9]/.test(why) ? ' ' : ''}${why}`;
+  const to = `${standIn(c.toEngine || j.kind)}${j.mode === 'write' ? '接着写' : '接着做'}`;
+  return foldRow(
+    `hand:${j.id}`,
+    'handoff',
+    [h('span', { class: 'ho-txt', title: `${from} → ${to}` }, h('span', { text: from }), h('span', { class: 'arrow', text: ' → ' }), h('b', { text: to }))],
+    () => {
+      // 后台给的是 git status 的行：去掉前面的记号和带空格文件名外面的引号，只留文件名
+      const files = (Array.isArray(c.files) ? c.files : []).map((f) => String(f).replace(/^[ MADRCTU?!]{1,2} /, '').replace(/"$/, '').split(/[\\/]/).pop().replace(/^"/, '')).filter(Boolean);
+      const n = c.filesCount ?? files.length;
+      const names = files.slice(0, 3).join('、') + (files.length && n > Math.min(3, files.length) ? ' 等' : '');
+      const said = plainText(c.lastWords || '').trim();
+      return [
+        h('div', { class: 'ho-line' }, h('span', { class: 'ho-k', text: '带过去' }), h('span', { text: n ? `${n} 个文件${names ? `：${names}` : ''}` : '没有文件', title: files.join('\n') || null })),
+        c.kept ? h('div', { class: 'ho-line' }, h('span', { class: 'ho-k', text: '怎么接' }), h('span', { text: c.kept === 'copy' ? '在同一份副本里接着做' : '只带派活单，重新开始' })) : null,
+        said ? h('div', { class: 'ho-line' }, h('span', { class: 'ho-k', text: '停下前最后一句' }), h('span', { class: 'ho-said', text: said })) : null,
+      ];
+    },
+  );
+}
+
 // 句子里已经写了任务号（比如派活单开头就是「t82：…」）：句尾不再重复写「（t82）」
 const hasTaskId = (text, id) => !!id && new RegExp(`(^|[^A-Za-z0-9])${id}(?![0-9])`).test(String(text || ''));
 // 一条动态 → { who: 职位对象 | 'user' | 'main', to?, text, cls }。不想显示的返回 null。
 // 文字里模型和后台写的 Markdown 记号（**、反引号、行首 #）在这里去掉，动态、时间轴、主控最近在做的都用它
 function eventLine(e, mainRecent = false) {
   const line = eventLineRaw(e, mainRecent);
-  if (line?.text) line.text = plainText(line.text);
+  // 高危命令那一条要原样显示：命令里的 * 和反引号不是排版记号
+  if (line?.text && e.event !== 'guard') line.text = plainText(line.text);
   return line;
 }
 function eventLineRaw(e, mainRecent) {
@@ -197,6 +373,13 @@ function eventLineRaw(e, mainRecent) {
       const what = firstLine(e.what || '', 80);
       if (e.action === 'revert') return { who: 'user', text: `撤回了${lv}：${what}`, cls: 'ask' };
       return { who: main, text: `做了${lv}：${what}`, cls: e.level === 'big' ? 'ask' : '' };
+    }
+    case 'guard': {
+      // 高危命令：能弹出来问的写「先问你」，问不了的（Codex）直接拦下。命令里像口令的部分后台已经打码
+      const cmd = firstLine(e.command || e.cmd || e.text || '', 120);
+      const why = firstLine(e.reason || e.why || '', 60);
+      const denied = ['deny', 'denied', 'block', 'blocked'].includes(e.decision || e.action);
+      return { who: main, text: `要跑高危命令，${denied ? '已拦下' : '先问你'}${cmd ? `：${cmd}` : ''}${why ? `（${why}）` : ''}`, cls: denied ? 'bad' : 'ask' };
     }
     case 'project':
       if (e.action === 'register') return { who: { name: '中控' }, text: e.text || `已自动接入项目：${e.project || ''}`, cls: 'good' };
@@ -416,7 +599,7 @@ function processSteps(t) {
   for (const j of taskJobs(t)) {
     const name = jobWorkerName(j);
     const start = new Date(j.started).getTime();
-    steps.push({ t: start, cls: 'done', what: `${j.parent ? '接着让' : '派给'}${name}${coverSuffix(j)}：${jobKindBase(j)}` });
+    steps.push({ t: start, cls: 'done', what: `${j.parent ? '接着让' : '派给'}${name}${coverSuffix(j)}：${jobKindBase(j)}`, hand: j });
     if (j.status === 'queued') {
       steps.push({ t: start, cls: 'warn', what: `${name} · ${queueText(j)}`, job: j });
       continue;
@@ -443,6 +626,7 @@ function processSteps(t) {
       res: bits.length ? bits.join('，') : j.summary ? firstLine(plainText(j.summary), 90) : '',
       bad: bad || !!j.mustFix,
       job: j,
+      checks: j,
     });
     if (j.outcome) {
       const ev = MON.events.find((e) => (e.event === 'adopt' || e.event === 'discard') && e.job === j.id);
@@ -497,6 +681,8 @@ function processView(t) {
         when || s.clock ? h('span', { class: 'when' }, when, s.clock ? h('span', { 'data-since': s.clock, text: `已耗时 ${dur(s.clock)}` }) : null) : null,
         h('span', { class: 'what', text: s.what }),
         s.res ? h('span', { class: 'res' + (s.bad ? ' bad' : ''), text: s.res }) : null,
+        s.hand ? handoffCard(s.hand) : null,
+        s.checks ? checksBlock(s.checks) : null,
         acts.length ? h('span', { class: 'acts' }, acts) : null,
         s.live ? tailBox(s.job.id, 3) : null,
       );
@@ -548,7 +734,11 @@ function closeMonPanel() {
   MON.panel = null;
   $('monPanel').hidden = true;
 }
+// 面板开着时跟着每次刷新整块重画：点开的检查、交接卡和键盘焦点都留住
 function renderMonPanel() {
+  keepFold($('monPanel'), drawMonPanel);
+}
+function drawMonPanel() {
   const panel = $('monPanel');
   const m = MON.panel;
   if (!m) return (panel.hidden = true);
@@ -584,4 +774,10 @@ function renderMonPanel() {
 setInterval(() => {
   document.querySelectorAll('[data-since]').forEach((el) => (el.textContent = `已耗时 ${dur(el.dataset.since)}`));
   document.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = dur(el.dataset.clock)));
+  // 验收单上的「多久前」：卡片没重画时也跟着走
+  document.querySelectorAll('[data-ago]').forEach((el) => {
+    const t = el.dataset.ago;
+    const text = ago(/^\d+$/.test(t) ? Number(t) : t);
+    if (el.textContent !== text) el.textContent = text;
+  });
 }, 1000);

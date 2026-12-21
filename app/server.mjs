@@ -772,18 +772,36 @@ async function handleApi(req, res, url) {
     return send(res, 200, C.trashProject(parts[2], true));
   }
 
+  if (method === 'GET' && parts[1] === 'samples' && parts.length === 2) {
+    return send(res, 200, { samples: C.listSamples() });
+  }
+
   if (parts[1] === 'projects') {
     if (method === 'POST' && parts.length === 2) {
-      // 名字、文件夹不对是要用户改的（400）；别的出错（比如写不了文件）照常 500
+      // 名字、文件夹、样板不对是要用户改的（400）；别的出错（比如写不了文件）照常 500
+      const hasSample = body.sample !== undefined && body.sample !== null && body.sample !== '';
+      let sample = null;
+      if (hasSample) {
+        sample = typeof body.sample === 'string' ? C.findSample(body.sample) : null;
+        if (!sample) return send(res, 400, { error: '没有这个样板' });
+      }
+      const idea = typeof body.idea === 'string' && body.idea.trim() ? body.idea : sample ? sample.idea : '';
       let p;
       try {
         p = body.folder
-          ? C.linkProject(String(body.folder), { name: body.name || '', idea: body.idea || '' })
-          : C.createProject(body.name, null, body.idea || '');
+          ? C.linkProject(String(body.folder), { name: body.name || '', idea })
+          : C.createProject(body.name || (sample ? sample.name : ''), null, idea);
       } catch (e) {
         return send(res, e.code ? 500 : 400, { error: e.message });
       }
-      return send(res, 200, p);
+      if (!sample) return send(res, 200, p);
+      let tasks;
+      try {
+        tasks = C.applySample(p.name, sample);
+      } catch (e) {
+        return send(res, e.code ? 500 : 400, { error: e.message });
+      }
+      return send(res, 200, { ...p, sample: sample.id, firstPrompt: sample.firstPrompt, tasks });
     }
     const p = findProject(parts[2]);
     if (!p) return send(res, 404, { error: '没有这个项目' });
