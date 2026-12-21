@@ -103,6 +103,8 @@ export async function fixture(t) {
   }
   const roleDocs = path.join(repo, 'rules/roles');
   if (fs.existsSync(roleDocs)) fs.cpSync(roleDocs, path.join(home, 'rules/roles'), { recursive: true });
+  const sampleDir = path.join(repo, 'templates/样板');
+  if (fs.existsSync(sampleDir)) fs.cpSync(sampleDir, path.join(home, 'templates/样板'), { recursive: true });
   const cli = path.join(home, 'lib/zk.mjs');
   const C = await import(pathToFileURL(path.join(home,'lib/core.mjs')));
   const H = await import(pathToFileURL(path.join(home,'lib/history.mjs')));
@@ -115,7 +117,15 @@ export async function fixture(t) {
   // 外面（比如在 Claude 对话里跑测试）带进来的这几个变量会让钩子认错项目、写到真实对话的环境文件里
   const env = { ...process.env, HOME: root, USERPROFILE: root };
   for (const k of ['ZK_PROJECT', 'CLAUDE_PROJECT_DIR', 'CLAUDE_ENV_FILE', 'ZK_SESSION', 'CLAUDE_CODE_SESSION_ID', 'ZK_MEETING', 'ZK_BACKGROUND', 'ZK_JOB', 'CODEX_HOME']) delete env[k];
-  const zk = (args, input, extraEnv) => execFileSync(process.execPath, [cli,...args], { cwd:project, env: { ...env, ...extraEnv }, input, encoding:'utf8' });
+  // 同步调用时测试框架自己的超时管不到：卡住了 90 秒停下，写明是哪条命令
+  const zk = (args, input, extraEnv) => {
+    try {
+      return execFileSync(process.execPath, [cli,...args], { cwd:project, env: { ...env, ...extraEnv }, input, encoding:'utf8', timeout: 90000, killSignal: 'SIGKILL' });
+    } catch (e) {
+      if (e.code === 'ETIMEDOUT') e.message = `90 秒没返回：zk ${args.slice(0, 4).join(' ').slice(0, 200)}`;
+      throw e;
+    }
+  };
   return { root, home, C, H, project, config, zk, env };
 }
 
