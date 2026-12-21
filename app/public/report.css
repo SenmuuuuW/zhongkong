@@ -126,6 +126,21 @@
 .rp-hb-val b { font-weight: 600; }
 .rp-hb-val small { margin-left: 5px; font-size: 11.5px; color: var(--ink3); }
 
+/* 花在哪些任务上：一件一行，整行能点；五段横条和下面的名称、数字在 flow.css 的 .cost-* */
+.rp-tasks { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rp-task { display: block; width: 100%; padding: 7px 8px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 12.5px; }
+button.rp-task:hover { background: var(--hover); }
+button.rp-task:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.rp-task-h { display: flex; align-items: baseline; gap: 8px; }
+.rp-task-n, .rp-task-p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-task-n { font-weight: 550; }
+.rp-task-p { flex: none; max-width: 36%; font-size: 11.5px; color: var(--ink3); }
+.rp-task-v { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rp-task-v b { font-weight: 600; }
+.rp-task-v small { display: inline-block; min-width: 38px; margin-left: 5px; font-size: 11.5px; color: var(--ink3); text-align: right; }
+.rp-task .cost-bar { width: var(--w); min-width: 24px; margin: 5px 0 4px; }
+.rp-task.other .rp-task-n { font-weight: 400; color: var(--ink2); }
+
 /* 额度变化：左边拆成「5 小时额度」「7 天额度」两张折线图，右边 Antigravity 一栏 */
 .rp-quota { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 16px; align-items: start; }
 .rp-quota-main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
