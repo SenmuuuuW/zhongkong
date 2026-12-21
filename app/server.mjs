@@ -26,7 +26,7 @@ import { listDecisions, revertDecision } from '../lib/decisions.mjs';
 import { answerInbox, checkAutoConfirm, chooseInbox } from '../lib/secretary.mjs';
 import { applyPlan, assignRole, deletePlan, engineOff, engineOn, enginesOff, listPlans, savePlan } from '../lib/team-switch.mjs';
 import { ensureHealthSince, resolveFixedHealthInbox, runHealthCheck, setupHealth, syncHealthInbox, syncProjectSettingsInbox } from '../lib/health.mjs';
-import { checkSetup, dismissSetup, getSetup, openClaude, setupCheckDue, updateTips } from '../lib/setup.mjs';
+import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErrorStale, setupCheckDue, updateTips } from '../lib/setup.mjs';
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 
@@ -1163,6 +1163,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       codexRunningJobs = running;
     } catch {}
     if (C.enginesOff().codex) return;
+    if (!force) force = quotaErrorStale('codex', C.readJSON(path.join(C.STATE, 'usage-codex.json'), null));
     const interval = codexUnsupported ? 6 * 3600000 : 10 * 60000;
     if (!force && (codexUnsupported ? Date.now() - codexAt < interval : (!ended && Date.now() - codexAt < interval))) return;
     codexAt = Date.now();
@@ -1320,6 +1321,9 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       ledgerTick(true);
       financeTick();
       claudeTick(true);
+      onEngineReady((engine) => {
+        if (engine === 'codex') codexTick(true);
+      });
       setImmediate(() => {
         checkSetupInBackground();
         codexTick(true);

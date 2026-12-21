@@ -10,6 +10,20 @@ import { api, fixture, lines, until, writeCommand } from './fixture.mjs';
 
 const at = (day, hour = 0, minute = 0) => +new Date(2025, 5, day, hour, minute);
 const iso = (ms) => new Date(ms).toISOString();
+const pad2 = (n) => String(n).padStart(2, '0');
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const fmtDT = (t) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const fmtHM = (t) => {
+  const d = new Date(t);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const fmtDay = (t) => {
+  const d = new Date(t);
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${WEEKDAYS[d.getDay()]}`;
+};
 const user = (timestamp, content) => ({ type: 'user', timestamp, message: { content } });
 const assistant = (timestamp, id, input_tokens, output_tokens, cache_read_input_tokens = 0, cache_creation_input_tokens = 0, thinking_tokens = 0) =>
   ({ type: 'assistant', timestamp, message: { id, usage: { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens,
@@ -238,7 +252,7 @@ console.log(JSON.stringify({event:'result',result:{response:${JSON.stringify(JSO
   assert.deepEqual(payload(cfoPrompt), f.modelInput(daily));
   assert.deepEqual(payload(cfoPrompt).top.map((x) => Object.keys(x).sort()), daily.top.map(() => ['engine', 'kind', 'ref', 'role', 'total']));
   assert.deepEqual(payload(cfoPrompt).wasteItems, [{ ref: 'cx-secret', kind: 'job', total: 6, reason: 'failed' }]);
-  assert.deepEqual(payload(copyPrompt), { kind: daily.kind, id: daily.id, from: daily.from, to: daily.to, cfo: cfoTip });
+  assert.deepEqual(payload(copyPrompt), { kind: daily.kind, id: daily.id, from: fmtDT(daily.from), to: fmtDT(daily.to), cfo: cfoTip });
   // 原文只留在本地报表里，提醒的编号能在里面找到它
   const saved = read();
   assert.deepEqual(saved.copy.tips.map((x) => x.ref_id), ['cx-secret']);
@@ -1053,4 +1067,72 @@ test('上一期是没有 dedup 的旧休市报表：prevTotal 仍是 0，不变�
   fs.mkdirSync(path.dirname(prevFile), { recursive: true });
   f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', status: 'closed', numbers: { total: 0 } });
   assert.equal(f.computeReport('daily', at(2)).numbers.prevTotal, 0);
+});
+
+test('给模型的输入用本机可读时间并附全期合计，提示词提醒写清时段和优先比全期，不改原报表数据', async (t) => {
+  const f = await setup(t);
+  fs.mkdirSync(f.financeDir, { recursive: true });
+  const claudeReset = at(2, 6, 30);
+  const claudeSevenReset = at(5, 12, 15);
+  const codexReset = at(2, 5, 45);
+  const codexLongReset = at(6, 8, 20);
+  fs.writeFileSync(f.quotaFile, lines(
+    {
+      t: at(2, 1, 10),
+      claude: { five: 30, seven: 10, fiveResetsAt: Math.floor(claudeReset / 1000), sevenResetsAt: Math.floor(claudeSevenReset / 1000) },
+      codex: { at: at(2, 1, 5), short: 20, long: 40, shortResetsAt: codexReset, longResetsAt: codexLongReset, shortLabel: '5 小时', longLabel: '7 天' },
+    },
+  ));
+  transcript(f, 'fmt-cl', '甲', user(at(2, 10), '干活'), assistant(at(2, 10), 'c1', 10, 5));
+  job(f, 'fmt-cx', 'codex', '甲', 'backend', at(2, 23), at(2, 23, 5), { mode: 'write', usage: { input: 30, output: 10 } });
+  job(f, 'fmt-gm', 'gemini', '甲', 'ideas', at(3, 14), at(3, 14, 5), { mode: 'plan', usage: { input: 20, output: 5 } });
+
+  const daily = f.computeReport('daily', at(2));
+  const recent = f.computeReport('7d', at(2));
+  const weekly = f.computeReport('weekly', at(2));
+  const dailyBefore = JSON.stringify(daily);
+  const recentBefore = JSON.stringify(recent);
+
+  const dIn = f.modelInput(daily);
+  assert.equal(dIn.from, fmtDT(daily.from));
+  assert.equal(dIn.to, fmtDT(daily.to));
+  assert.deepEqual(dIn.series.total, { claude: 15, codex: 40, gemini: 0 });
+  assert.equal(dIn.series.rows.length, 24);
+  assert.deepEqual(Object.keys(dIn.series.rows[23]).sort(), ['claude', 'codex', 'gemini', 'time']);
+  assert.equal(dIn.series.rows[23].time, '23:00');
+  assert.equal(dIn.series.rows[23].codex, 40);
+  assert.equal(dIn.quota.claude.samples[0].time, fmtHM(at(2, 1, 10)));
+  assert.equal('t' in dIn.quota.claude.samples[0], false);
+  assert.deepEqual(dIn.quota.claude.fiveResets, [fmtHM(claudeReset)]);
+  assert.equal(dIn.quota.codex.samples[0].time, fmtHM(at(2, 1, 5)));
+  assert.equal('t' in dIn.quota.codex.samples[0], false);
+  assert.deepEqual(dIn.quota.codex.shortResets, [fmtHM(codexReset)]);
+  assert.deepEqual(dIn.quota.gemini, { total: 0 });
+
+  const cfoPrompt = f.reportPrompt(daily, 'cfo');
+  const copyPrompt = f.reportPrompt({ ...daily, cfo }, 'copy');
+  assert.match(cfoPrompt, /必须写出是几点/);
+  assert.match(cfoPrompt, /series\.total.*全期合计/);
+  assert.match(copyPrompt, /带上几点/);
+  assert.match(copyPrompt, /全期合计/);
+  for (const ms of [daily.from, daily.to, daily.series[0].t, daily.series[23].t, claudeReset, codexReset]) {
+    assert.ok(!cfoPrompt.includes(String(ms)), `财务官提示词不应含毫秒时间戳 ${ms}`);
+    assert.ok(!copyPrompt.includes(String(ms)), `文案高手提示词不应含毫秒时间戳 ${ms}`);
+  }
+  const copyPayload = JSON.parse(copyPrompt.split('\n本期数据\n')[1]);
+  assert.deepEqual([copyPayload.from, copyPayload.to], [fmtDT(daily.from), fmtDT(daily.to)]);
+
+  for (const r of [recent, weekly]) {
+    const mIn = f.modelInput(r);
+    assert.deepEqual(mIn.series.total, { claude: 15, codex: 40, gemini: 25 });
+    assert.equal(mIn.series.rows.length, 7);
+    assert.equal(mIn.series.rows[0].time, fmtDay(at(2)));
+    assert.equal(mIn.series.rows[1].time, fmtDay(at(3)));
+    assert.equal(mIn.quota.claude.samples[0].time, `${fmtDay(at(2, 1, 10))} ${fmtHM(at(2, 1, 10))}`);
+    assert.deepEqual(mIn.quota.claude.sevenResets, [`${fmtDay(claudeSevenReset)} ${fmtHM(claudeSevenReset)}`]);
+    assert.deepEqual(mIn.quota.codex.longResets, [`${fmtDay(codexLongReset)} ${fmtHM(codexLongReset)}`]);
+  }
+
+  assert.equal(JSON.stringify(daily), dailyBefore);
+  assert.equal(JSON.stringify(recent), recentBefore);
 });

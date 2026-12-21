@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { api, fixture, lines } from './fixture.mjs';
 
@@ -699,4 +700,14 @@ test('原始账文件末尾是半行时，下次补记先补换行，新条目�
   await f.L.syncLedger({ now: at(3, 8, 10) });
   assert.deepEqual((await f.L.syncLedger({ now: at(3, 8, 15) })).errors, []);
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, 35);
+});
+
+test('zk ledger --help / -h / help 在项目外也能打印帮助并以 0 退出', async (t) => {
+  const f = await setup(t);
+  const cli = path.join(f.home, 'lib', 'zk.mjs');
+  for (const args of [['ledger', '--help'], ['ledger', '-h'], ['ledger', 'help'], ['ledger', 't1', '-h'], ['ledger', '--project', '不存在', '--help']]) {
+    const out = execFileSync(process.execPath, [cli, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+    assert.match(out, /zk ledger \[--project 项目名或目录\]/);
+    assert.match(out, /zk ledger sync/);
+  }
 });

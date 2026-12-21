@@ -561,3 +561,85 @@ test('setup.json 缺 fix、state 乱写、version 是对象时，getSetup()、/a
   assert.equal(setupCheck.ok, true);
   assert.match(setupCheck.detail, /Claude Code 已登录.*还没登录 Codex.*codex login.*Antigravity 尚未检查/);
 });
+
+test('onEngineReady：checkSetup 和 checkOneEngine 在非 ready 变 ready 且存盘和自动启用完成后通知，重复检查不重发，监听器抛错不影响结果', async (t) => {
+  const { C, S, file, set } = await setup(t);
+  let seen = [];
+  let snapshots = {};
+  const record = (engine) => {
+    seen.push(engine);
+    snapshots[engine] = {
+      state: S.getSetup().engines[engine].state,
+      stored: C.readJSON(file)?.engines?.[engine]?.state,
+      off: C.enginesOff()[engine],
+    };
+  };
+  const offThrow = S.onEngineReady(() => { throw new Error('sync boom'); });
+  const offReject = S.onEngineReady(async () => { throw new Error('async boom'); });
+  const off = S.onEngineReady(record);
+  t.after(() => {
+    offThrow();
+    offReject();
+    off();
+  });
+
+  // 首次检查：只有 ready 的两家触发，missing 的 Codex 不触发且自动停用
+  set({ claude: 'ready', codex: 'missing', gemini: 'ready' });
+  const first = await S.checkSetup();
+  assert.deepEqual(states(first), ['ready', 'missing', 'ready']);
+  assert.deepEqual(seen, ['claude', 'gemini']);
+  assert.equal(snapshots.claude.state, 'ready');
+  assert.equal(snapshots.claude.stored, 'ready');
+  assert.equal(snapshots.gemini.state, 'ready');
+  assert.equal(snapshots.gemini.stored, 'ready');
+  assert.equal(C.enginesOff().codex.auto, 'missing');
+
+  // 重复检查且状态没变：不再触发
+  seen = [];
+  snapshots = {};
+  await S.checkSetup();
+  assert.deepEqual(seen, []);
+
+  // checkSetup：Codex 从 missing 变成 ready，通知前已存盘且已自动启用
+  set({ claude: 'ready', codex: 'ready', gemini: 'ready' });
+  const recovered = await S.checkSetup();
+  assert.equal(recovered.engines.codex.state, 'ready');
+  assert.deepEqual(seen, ['codex']);
+  assert.deepEqual(snapshots.codex, { state: 'ready', stored: 'ready', off: undefined });
+
+  // checkOneEngine：Codex 从 missing 变成 ready，同样在存盘和自动启用后触发
+  set({ claude: 'ready', codex: 'missing', gemini: 'ready' });
+  await S.checkSetup();
+  assert.equal(C.enginesOff().codex.auto, 'missing');
+  seen = [];
+  snapshots = {};
+  set({ claude: 'ready', codex: 'ready', gemini: 'ready' });
+  const entry = await S.checkOneEngine('codex');
+  assert.equal(entry.state, 'ready');
+  assert.deepEqual(seen, ['codex']);
+  assert.deepEqual(snapshots.codex, { state: 'ready', stored: 'ready', off: undefined });
+
+  // 已经是 ready 再单查一次：不重复触发
+  seen = [];
+  await S.checkOneEngine('codex');
+  assert.deepEqual(seen, []);
+
+  // 取消登记后不再触发
+  off();
+  set({ claude: 'ready', codex: 'missing', gemini: 'ready' });
+  await S.checkSetup();
+  set({ claude: 'ready', codex: 'ready', gemini: 'ready' });
+  await S.checkOneEngine('codex');
+  assert.deepEqual(seen, []);
+});
+
+test('额度里的旧错误：出错以后又查到已经装好、登录好，才算过时', async (t) => {
+  const { S } = await setup(t);
+  const at = (state, checkedAt) => ({ codex: { state, checkedAt } });
+  const usage = { error: '没装 Codex 命令行（codex）', errorAt: 1000 };
+  assert.equal(S.quotaErrorStale('codex', usage, at('ready', 2000)), true);
+  assert.equal(S.quotaErrorStale('codex', usage, at('ready', 500)), false, '查过以后才出的错，是真错');
+  assert.equal(S.quotaErrorStale('codex', usage, at('missing', 2000)), false);
+  assert.equal(S.quotaErrorStale('codex', { short: { used: 10 } }, at('ready', 2000)), false);
+  assert.equal(S.quotaErrorStale('codex', null, at('ready', 2000)), false);
+});

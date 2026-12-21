@@ -152,18 +152,18 @@ test('写代码的额度用完：Claude Code 在同一个副本里接着写，�
   // 共享上下文：两条都记下了，接替那条带着还剩什么
   const ctx = R.readContext('甲');
   assert.deepEqual(ctx.map((e) => [e.job, e.status, e.engine, e.coveringFor, e.summary, e.open, e.changes]), [
-    [id, 'failed', 'codex', undefined, 'Codex套餐额度用完了', undefined, 1],
+    [id, 'failed', 'codex', undefined, 'Codex 套餐额度用完了', undefined, 1],
     [sub.id, 'done', 'claude', 'codex', 'rest.txt：写完了', '还差文档', 2],
   ]);
   // zk wait 原单：跟到接替那一单，说明换过人
   const waited = zk(['wait', id]);
-  assert.match(waited, new RegExp(`^注意：${id} 中途换过人（${id} → ${sub.id}）：Codex套餐额度用完了，换 Claude Code 接着做。`));
+  assert.match(waited, new RegExp(`^注意：${id} 中途换过人（${id} → ${sub.id}）：Codex 套餐额度用完了，换 Claude Code 接着做。`));
   assert.match(waited, /还差文档/);
-  assert.match(zk(['result', id]), new RegExp(`Codex套餐额度用完了，换人接着做了：${sub.id}`));
+  assert.match(zk(['result', id]), new RegExp(`Codex 套餐额度用完了，换人接着做了：${sub.id}`));
   assert.match(zk(['result', sub.id]), /接替：Claude Code 替 Codex 坐「后端大师」/);
   // 冷却期间再派写代码：直接换 Claude，并且带上共享上下文
   const second = zk(['codex', 'write', project, '第二件事']);
-  assert.match(second, /注意：Codex套餐额度用完了（约 1\d\d 分钟后恢复），这一单换 Claude Code 接替来做。/);
+  assert.match(second, /注意：Codex 套餐额度用完了（约 1\d\d 分钟后恢复），这一单换 Claude Code 接替来做。/);
   assert.match(second, /已派出：后端大师（写代码（小时工接替））/);
   const j2 = await settled(second.match(/工单号：(\S+)/)[1]);
   assert.deepEqual([j2.kind, j2.coveringFor, j2.status], ['claude', 'codex', 'done']);

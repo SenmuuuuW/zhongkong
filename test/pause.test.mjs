@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { platformName } from '../lib/platform.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { api, fixture, until, writeCommand, fakeRunner } from './fixture.mjs';
 
@@ -298,9 +298,9 @@ test('三家都暂停时外派任务排队且不打断已在跑的任务；恢�
   assert.equal(fake.readCalls('codex').length, 0);
   assert.match(zk(['task', 'list']), /排队中：额度暂停/);
   const pauseList = zk(['pause']);
-  assert.match(pauseList, /Claude Code：已暂停派活（5 小时额度 92%/);
-  assert.match(pauseList, /Codex：已暂停派活（5 小时额度 93%/);
-  assert.match(pauseList, /Antigravity：已暂停派活（7 天额度 91%/);
+  assert.match(pauseList, /Claude Code：已暂停派活（5 小时额度已用 92%/);
+  assert.match(pauseList, /Codex：已暂停派活（5 小时额度已用 93%/);
+  assert.match(pauseList, /Antigravity：已暂停派活（7 天额度已用 91%/);
   assert.match(pauseList, new RegExp(`排队中.*${qid}`));
 
   // 已在跑的任务不受影响，放行后正常完成
@@ -524,4 +524,45 @@ test('Claude Code 额度最多每 5 分钟读一次：5 分钟内用缓存不重
   assert.equal(fs.readFileSync(countFile, 'utf8'), 'xx');
   assert.equal(Math.round(r3.short.used), 91);
   assert.equal(Math.round(r3.long.used), 88);
+});
+
+test('帮助文案和额度文字：不写就是项目经理、在线项目经理对话、额度统一写已用', async (t) => {
+  const f = await fixture(t);
+  const { C, project, zk } = f;
+  const cli = path.join(f.home, 'lib', 'zk.mjs');
+
+  const taskHelp = zk(['task', 'help']);
+  assert.match(taskHelp, /不写就是项目经理/);
+  assert.doesNotMatch(taskHelp, /不写就是主控/);
+
+  const zkHelp = zk([]);
+  assert.match(zkHelp, /列出在线项目经理对话/);
+  assert.doesNotMatch(zkHelp, /列出在线主控对话/);
+
+  const gemHelp = spawnSync(process.execPath, [cli, 'gemini'], { cwd: project, env: f.env, encoding: 'utf8' });
+  assert.equal(gemHelp.status, 0);
+  assert.match(gemHelp.stderr, /测试由项目经理验收时跑/);
+  assert.doesNotMatch(gemHelp.stderr, /测试由主控验收时跑/);
+
+  const sl = zk(['statusline'], JSON.stringify({
+    model: { display_name: 'Opus' },
+    rate_limits: { five_hour: { used_percentage: 78.6 }, seven_day: { used_percentage: 34.2 } },
+  }));
+  assert.equal(sl, 'Opus   5 小时额度已用 79%   7 天额度已用 34%');
+
+  const now = Date.now();
+  f.config({ pause: { threshold: 90 } });
+  writeClaudeUsage(C, { short: 41.6, shortReset: now + HOUR, long: 12.2, longReset: now + 3 * DAY });
+  assert.match(zk(['pause']), /Claude Code：未暂停（5 小时额度已用 42%，7 天额度已用 12%）/);
+
+  writeClaudeUsage(C, { short: 92, shortReset: now + HOUR });
+  writeCodexRollout(f, { short: 91, shortReset: now + HOUR, long: 95, longReset: now + 4 * DAY });
+  writeGeminiUsage(C, { long: 93, longReset: now + 3 * DAY });
+  assert.match(zk(['pause', 'resume', 'claude']), /5 小时额度暂停（已用 92%/);
+  assert.match(zk(['pause', 'resume', 'codex']), /不过 5 小时额度仍在暂停中（已用 91%/);
+
+  const briefRaw = zk(['hook', 'start'], JSON.stringify({ session_id: 'brief-1', cwd: project, source: 'startup' }));
+  const briefText = JSON.parse(briefRaw).hookSpecificOutput.additionalContext;
+  assert.match(briefText, /额度暂停中：.*Claude Code（5 小时额度已用 92%/);
+  assert.match(briefText, /Antigravity（7 天额度已用 93%，等用户说继续）/);
 });
