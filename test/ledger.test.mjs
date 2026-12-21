@@ -165,14 +165,14 @@ test('任务号认项目三级：--project、对话所在项目、cwd（含 link
   const f = await setup(t);
   const proj2Dir = path.join(f.root, 'zhongkong2.0');
   const linkedCodeDir = path.join(f.root, '_zhongkong');
-  const proj1Home = path.join(f.root, 'zhongkong111');
+  const proj1Home = path.join(f.root, 'linked-proj');
   for (const d of [proj2Dir, linkedCodeDir, proj1Home]) fs.mkdirSync(d, { recursive: true });
   f.C.writeJSON(path.join(proj1Home, f.C.PROJECT_META), { link: linkedCodeDir });
 
   saveTasks(f, 'zhongkong2.0', [{ id: 't1', title: '二点零 t1' }]);
-  saveTasks(f, 'zhongkong111', [{ id: 't1', title: '一一一 t1' }, { id: 't146', title: '一一一 t146' }]);
+  saveTasks(f, 'linked-proj', [{ id: 't1', title: '一一一 t1' }, { id: 't146', title: '一一一 t146' }]);
 
-  assert.equal(f.C.projectOf(linkedCodeDir), 'zhongkong111');
+  assert.equal(f.C.projectOf(linkedCodeDir), 'linked-proj');
 
   writeTranscript(f, 'sess-3tier', 'zhongkong2.0', [
     user(at(2, 1), '轮一'),
@@ -180,7 +180,7 @@ test('任务号认项目三级：--project、对话所在项目、cwd（含 link
     user(at(2, 2), '轮二'),
     assistant(at(2, 2, 1), 'r2', [toolBash('a2', 'zk task done t1')], { input_tokens: 20, output_tokens: 0 }, { cwd: linkedCodeDir }),
     user(at(2, 3), '轮三'),
-    assistant(at(2, 3, 1), 'r3', [toolBash('a3', 'zk task done t1 --project zhongkong111')], { input_tokens: 30, output_tokens: 0 }, { cwd: linkedCodeDir }),
+    assistant(at(2, 3, 1), 'r3', [toolBash('a3', 'zk task done t1 --project linked-proj')], { input_tokens: 30, output_tokens: 0 }, { cwd: linkedCodeDir }),
     user(at(2, 4), '轮四'),
     assistant(at(2, 4, 1), 'r4', [toolBash('a4', 'zk task done t999')], { input_tokens: 40, output_tokens: 0 }, { cwd: linkedCodeDir }),
     user(at(2, 5), '轮五'),
@@ -191,7 +191,7 @@ test('任务号认项目三级：--project、对话所在项目、cwd（含 link
 
   await f.L.syncLedger({ now: at(3, 8) });
   const l2 = f.L.readTaskLedger('zhongkong2.0');
-  const l1 = f.L.readTaskLedger('zhongkong111');
+  const l1 = f.L.readTaskLedger('linked-proj');
   assert.deepEqual(Object.keys(l2.tasks), ['t1']);
   assert.equal(l2.tasks.t1.total, 20);
   assert.deepEqual(Object.keys(l1.tasks).sort(), ['t1', 't146']);
