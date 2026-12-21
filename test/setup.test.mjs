@@ -219,8 +219,12 @@ test('只有 Claude Code：命令行检查、系统检查只提示、写代码�
   set({ codex: 'missing', gemini: 'missing' });
   const out = zk(['setup', '--check']);
   assert.match(out, /Claude Code 已登录/);
-  assert.match(out, /还没装 Codex.*\n  npm install -g @openai\/codex/);
+  const codexFixRe = process.platform === 'win32'
+    ? /还没装 Codex.*\n  Invoke-RestMethod -Uri 'https:\/\/chatgpt\.com\/codex\/install\.ps1' -ErrorAction Stop \| Invoke-Expression/
+    : /还没装 Codex.*\n  curl -fsSL https:\/\/chatgpt\.com\/codex\/install\.sh \| sh/;
+  assert.match(out, codexFixRe);
   assert.match(out, /还没装 Antigravity/);
+  assert.match(out, /Git 已安装|还没装 Git|没查清 Git 的状态/);
   assert.doesNotMatch(out, secret);
   assert.equal(zk(['setup']), out);
   assert.equal(calls('claude').length, 2);
@@ -232,7 +236,7 @@ test('只有 Claude Code：命令行检查、系统检查只提示、写代码�
   const checks = (await request('/api/history/health')).body.checks;
   const check = checks.find((c) => c.title === '三家能不能用');
   assert.equal(check.ok, true);
-  assert.match(check.detail, /npm install -g @openai\/codex.*antigravity\.google/);
+  assert.match(check.detail, /chatgpt\.com\/codex\/install\.(?:sh|ps1).*antigravity\.google/);
   assert.equal(checks.find((c) => c.key === 'unassigned').ok, true);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project });
   git('init', '-q');
@@ -421,7 +425,8 @@ test('Mac 和 Windows 的安装、登录命令及 Windows 默认目录和 npm �
     assert.equal(S.setupFix(key, 'missing', 'mac').command, 'curl -fsSL ' + base + '.sh | bash');
     assert.equal(S.setupFix(key, 'missing', 'win32').command, "Invoke-RestMethod -Uri '" + base + ".ps1' -ErrorAction Stop | Invoke-Expression");
   }
-  assert.equal(S.setupFix('codex', 'missing', 'win').command, 'npm install -g @openai/codex');
+  assert.equal(S.setupFix('codex', 'missing', 'mac').command, 'curl -fsSL https://chatgpt.com/codex/install.sh | sh');
+  assert.equal(S.setupFix('codex', 'missing', 'win').command, "Invoke-RestMethod -Uri 'https://chatgpt.com/codex/install.ps1' -ErrorAction Stop | Invoke-Expression");
   assert.equal(S.setupFix('codex', 'signed-out', 'win').command, 'codex login');
   assert.equal(S.setupFix('gemini', 'signed-out', 'win').command, 'agy login');
   assert.equal(S.setupFix('gemini', 'signed-out', 'mac').command, 'agy');

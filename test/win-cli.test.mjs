@@ -462,6 +462,8 @@ test('Windows 与 Mac 文案和额度路径：升级/登录说法、CODEX_HOME �
 
   // health.mjs 按平台给升级命令，页面字段（title/detail/fix）绝不出现命令和模型 id
   assert.equal(Health.codexUpdateCmd(WIN), 'npm install -g @openai/codex@latest');
+  // 独立安装的没有 npm，再跑一次官方安装命令
+  assert.match(Health.codexUpdateCmd(WIN, { env: { LOCALAPPDATA: 'C:\\L' }, exists: (f) => f === 'C:\\L\\Programs\\OpenAI\\Codex\\bin\\codex.exe' }), /chatgpt\.com\/codex\/install\.ps1/);
   assert.equal(Health.codexUpdateCmd(MAC), 'codex update');
   const failedJob = {
     id: 'cx-w1', kind: 'codex', role: { id: 'backend', name: '后端大师' }, model: 'gpt-6.3-astra',
