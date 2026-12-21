@@ -338,7 +338,7 @@
     const line = (label, used) => {
       const valEl = h('b', { text: used != null ? `${used}%` : '暂无' });
       if (used != null) valEl.style.color = quotaColor(used);
-      return h('div', { class: 'msw-q-line' }, h('span', { class: 'msw-q-lbl', text: label }), valEl);
+      return h('div', { class: 'msw-q-line' }, h('span', { class: 'msw-q-lbl', text: label }), used != null ? h('span', {}, '已用 ', valEl) : valEl);
     };
     return h(
       'div',

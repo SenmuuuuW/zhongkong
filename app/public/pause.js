@@ -76,7 +76,7 @@
     return h(
       'div',
       { class: 'epause epause-5h' },
-      h('span', { class: 'epause-txt', text: `已暂停派活：5 小时额度 ${p.pct}%${at ? `，约 ${at} 恢复` : ''}` }),
+      h('span', { class: 'epause-txt', text: `已暂停派活：5 小时额度已用 ${p.pct}%${at ? `，约 ${at} 恢复` : ''}` }),
     );
   }
 

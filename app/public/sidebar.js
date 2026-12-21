@@ -1,7 +1,7 @@
 'use strict';
 // 侧边栏前端（B 胶囊）：收起时为贴右边缘的深色小胶囊（有人干活时叠放头像并绕转亮弧、没人干活时淡色呼吸主控头像、底部三家额度小点、左上角橙色待处理数），
 // 并按胶囊实际尺寸通知主进程调整收起窗口（旧版未重新打包的 Mac 软件无 zkSidebar.size 时自动退回 18×120 兼容样式）；
-// 悬停先探出、120ms 后展开成浮起卡片（正在干活含转动光环与计时、等你处理可直接回复、额度细条与消耗速度）。
+// 悬停先探出、120ms 后展开成浮起卡片（正在干活含转动光环与计时、等你处理可直接回复、额度细条与查询时间、消耗速度）。
 // 每 15 秒刷新一次（胶囊头像与正在干活行按差异局部更新，避免重播动效）；所有文字使用 textContent，不拼 innerHTML。
 // 中控后台重启后通行码换了（请求回 403）：照 reload-guard.js 问一下 /healthz，后台活着就重新载入页面，回复框里没发出去的字先存进 sessionStorage、载入后放回去。
 // 连不上时有旧数据照旧列着，但顶栏写明是几点的旧数据、三块列表变灰、计时停住、不能回复，连上以后 render() 恢复原样。
@@ -500,55 +500,78 @@
     return stagStart + working.length;
   }
 
+  // 一家的额度在这里要显示的全部内容（悬停提示也算）。什么时候查的、算新还是旧、多久更新一次，和右栏用同一套（quota-age.js）
+  function quotaView(q, now) {
+    if (q.off) {
+      const pct = q.offText || '已停用';
+      const tip = `${q.label} ${pct}`;
+      return { engine: q.engine, label: q.label, state: 'off', level: 'gray', dot: 'off', ratio: 0, pct, tip, dotTip: tip };
+    }
+    const has = q.used != null || q.longUsed != null || !!q.reset;
+    // 平时看 5 小时的；账号只有 7 天窗口时看 7 天的，写明是哪个
+    const long = q.used == null && !q.reset && q.longUsed != null;
+    const used = long ? q.longUsed : q.used;
+    const age = window.zkQuotaAge.quotaAge({ updated: q.updated, has }, now);
+    const how = window.zkQuotaAge.refreshHow(q.engine, q.auto);
+    const none = age.state === 'none';
+    // 旧数据、已过期的不写消耗速度：按旧数算的不准
+    const rate = age.state === 'fresh' ? rateText(q, now) : { text: '', tip: '' };
+    const level = none || age.state === 'expired' ? 'gray' : (long ? q.longLevel : q.level) || 'gray';
+    const pct = used != null ? `${long ? q.longLabel || '7 天' : ''}已用 ${used}%` : q.reset ? '已恢复' : none ? age.text : '暂无';
+    const when = none ? [] : [age.tag, age.text];
+    return {
+      engine: q.engine,
+      label: q.label,
+      state: age.state,
+      level,
+      dot: level,
+      ratio: used != null ? Math.min(100, Math.max(0, used)) / 100 : 0,
+      pct,
+      tag: age.tag,
+      // 没查到过的，这一行写怎么才会有
+      time: none ? how : age.text,
+      error: q.error || '',
+      rate: rate.text,
+      tip: [long ? q.label : `${q.label} ${q.shortLabel || '5 小时'}`, pct, ...when, rate.tip, q.error, how].filter(Boolean).join(' · '),
+      dotTip: [`${q.label}：${pct}${level === 'gray' ? '' : `（${levelLabel(level)}）`}`, ...when].filter(Boolean).join('，'),
+    };
+  }
+
   function renderQuotas(quotas, stagStart) {
-    // 小字要看离恢复还有多久：说法变了也要重画
+    // 只有看得到的变了才重画：「8 分钟前」走到「9 分钟前」、从新变旧、消耗速度的说法变了都算，后台重查了但显示一样不算
     const now = Date.now();
-    const rates = quotas.map((q) => (q.off ? { text: '', tip: '' } : rateText(q, now)));
-    const key = JSON.stringify([quotas, rates.map((r) => r.text)]);
+    const rows = quotas.map((q) => quotaView(q, now));
+    const key = JSON.stringify(rows);
     if (key !== lastQuotasKey) {
       fill(
         dots,
-        quotas.map((q) => {
-          if (q.off) {
-            const tip = `${q.label} ${q.offText || '已停用'}`;
-            return h('span', { class: 'sb-dot off', 'data-engine': q.engine, title: tip, 'aria-label': tip });
-          }
-          const tip = q.used != null
-            ? `${q.label}：已用 ${q.used}%（${levelLabel(q.level)}）`
-            : `${q.label}：${q.reset ? '已恢复' : '暂无数据'}`;
-          return h('span', { class: `sb-dot ${q.level || 'gray'}`, 'data-engine': q.engine, title: tip, 'aria-label': tip });
-        }),
+        rows.map((v) => h('span', { class: `sb-dot ${v.dot}`, 'data-engine': v.engine, title: v.dotTip, 'aria-label': v.dotTip })),
       );
       fill(
         quotaList,
-        quotas.map((q, idx) => {
-          if (q.off) {
-            const tip = `${q.label} ${q.offText || '已停用'}`;
-            return h(
-              'button',
-              { class: 'sb-quota off sb-stag', type: 'button', style: { '--i': stagStart + idx }, title: tip, onclick: () => openInMain('') },
-              h('span', { class: 'sb-q-name', text: q.label }),
-              h('span', { class: 'sb-q-bar' }, h('i', { class: 'gray', style: { '--v': '0' } })),
-              h('span', { class: 'sb-q-pct gray', text: q.offText || '已停用' }),
-            );
-          }
-          const rate = rates[idx];
-          const pctText = q.used != null ? `${q.used}%` : q.reset ? '已恢复' : '暂无';
-          const ratio = q.used != null ? Math.min(100, Math.max(0, q.used)) / 100 : 0;
-          const tip = [
-            `${q.label} ${q.shortLabel || '5 小时'}`,
-            q.used != null ? `已用 ${q.used}%` : q.reset ? '已恢复' : '暂无数据',
-            rate.tip,
-          ].filter(Boolean).join(' · ');
-          return h(
+        rows.map((v, idx) =>
+          h(
             'button',
-            { class: 'sb-quota sb-stag', type: 'button', style: { '--i': stagStart + idx }, title: tip, onclick: () => openInMain('') },
-            h('span', { class: 'sb-q-name', text: q.label }),
-            h('span', { class: 'sb-q-bar' }, h('i', { class: q.level || 'gray', style: { '--v': String(ratio) } })),
-            h('span', { class: `sb-q-pct ${q.level || 'gray'}`, text: pctText }),
-            rate.text ? h('span', { class: 'sb-q-sub', text: rate.text }) : null,
-          );
-        }),
+            { class: `sb-quota ${v.state === 'off' ? 'off' : `q-${v.state}`} sb-stag`, type: 'button', style: { '--i': stagStart + idx }, title: v.tip, onclick: () => openInMain('') },
+            h('span', { class: 'sb-q-name', text: v.label }),
+            h('span', { class: 'sb-q-bar' }, h('i', { class: v.level, style: { '--v': String(v.ratio) } })),
+            h('span', { class: `sb-q-pct ${v.level}`, text: v.pct }),
+            v.time
+              ? h(
+                  'span',
+                  { class: 'sb-q-sub' },
+                  h(
+                    'span',
+                    { class: 'sb-q-when' },
+                    v.tag ? h('span', { class: `sb-q-tag ${v.state}`, text: v.tag }) : null,
+                    h('span', { class: 'sb-q-time', text: v.time }),
+                    v.error ? h('span', { class: 'sb-q-err', text: '读取失败', title: v.error }) : null,
+                  ),
+                  v.rate ? h('span', { class: 'sb-q-rate', text: v.rate }) : null,
+                )
+              : null,
+          ),
+        ),
       );
       lastQuotasKey = key;
     } else {

@@ -800,7 +800,7 @@ button.sb-wait:hover {
 .sb-quota {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(82px, max-content) minmax(0, 1fr) minmax(36px, auto);
+  grid-template-columns: minmax(82px, max-content) minmax(0, 1fr) minmax(58px, auto); /* 58px 放得下「已用 100%」，三家的细条一样长 */
   align-items: center;
   gap: 4px 8px;
   padding: 6px;
@@ -861,22 +861,61 @@ button.sb-wait:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: var(--qc, var(--sb-ink3));
 }
 
-.sb-q-pct.green { color: var(--sb-green); }
-.sb-q-pct.yellow { color: var(--sb-yellow); }
-.sb-q-pct.red { color: var(--sb-red); }
-.sb-q-pct.gray { color: var(--sb-ink3); }
+.sb-q-pct.green { --qc: var(--sb-green); }
+.sb-q-pct.yellow { --qc: var(--sb-yellow); }
+.sb-q-pct.red { --qc: var(--sb-red); }
 
+/* 旧数据：数字和细条减淡一档，还看得出颜色（已过期的由 sidebar.js 换成 gray） */
+.sb-quota.q-old .sb-q-pct { color: color-mix(in srgb, var(--qc, var(--sb-ink3)) 60%, var(--sb-ink3)); }
+.sb-quota.q-old .sb-q-bar > i { opacity: 0.55; }
+
+/* 小字行占满整行：左边什么时候查的（不省略），右边消耗速度（放不下时先省略它） */
 .sb-q-sub {
-  grid-column: 2 / 4;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   margin-top: -2px;
   font-size: 10.5px;
-  color: var(--sb-ink3);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.sb-q-when {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sb-q-time { color: var(--sb-ink2); }
+.sb-q-err { color: var(--sb-red); }
+
+.sb-q-tag {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-yellow) 70%, var(--sb-ink));
+  background: color-mix(in srgb, var(--sb-yellow) 14%, transparent);
+}
+
+.sb-q-tag.expired {
+  color: color-mix(in srgb, var(--sb-red) 85%, var(--sb-ink));
+  background: color-mix(in srgb, var(--sb-red) 12%, transparent);
+}
+
+.sb-q-rate {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--sb-ink3);
 }
 
 /* ---------- 连不上中控后台：下面列的是几点的旧数据（.stale 由 sidebar.js 的 renderOffline 加、render 去掉） ---------- */
