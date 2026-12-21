@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ensureToolPaths, execFile, insidePath, openPath, parsePickFolderResult, platformName, powershellArgs, powershellCommand, realPath, samePath, spawnSync, userHome } from '../lib/platform.mjs';
+import { ensureToolPaths, execFile, insidePath, killChild, openPath, parsePickFolderResult, platformName, powershellArgs, powershellCommand, realPath, samePath, spawn, spawnSync, userHome } from '../lib/platform.mjs';
 import { fileURLToPath } from 'node:url';
 import * as C from '../lib/core.mjs';
 import { jobTitle, projectEventStates, projectFeed, projectSessionList, projectSessionStates } from '../lib/feed.mjs';
@@ -11,7 +11,8 @@ import { startMeeting, getMeeting, listMeetings, followUp, shutdownMeetings } fr
 import * as history from '../lib/history.mjs';
 import { runFreezeReminders } from '../lib/freeze.mjs';
 import { startTaskPlan, taskPlanResult } from '../lib/task-plan.mjs';
-import { financeDir, getReport, listReports, quotaSampler, reportScheduler, retryReportText } from '../lib/finance.mjs';
+import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, retryReportText } from '../lib/finance.mjs';
+import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../lib/ledger.mjs';
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
 import { span } from '../lib/voices.mjs';
 import { ensureFreshModels, modelCatalog, modelLabels } from '../lib/models.mjs';
@@ -862,6 +863,9 @@ async function handleApi(req, res, url) {
       // 顺带这个项目的团队共享上下文（「当前进展」里列最近几件）
       return send(res, 200, { events: history.eventsWithWorkers(events), context: readContext(p.name, 12) });
     }
+    if (method === 'GET' && action === 'ledger' && parts.length === 4) {
+      return send(res, 200, readTaskLedger(p.name));
+    }
     if (method === 'POST' && (action === 'archive' || action === 'delete')) {
       // 移动成功以后才清「等你批准」（这个项目里每个对话的）：移动失败时项目和对话都还在
       const r = action === 'archive' ? { where: C.archiveProject(p.name) } : C.trashProject(p.name);
@@ -1074,10 +1078,24 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
   }
   const runReports = reportScheduler(dispatchReport);
   const sampleQuota = quotaSampler(codexUsage);
-  function financeTick() {
+  let ledgerReportWaitAt = null;
+  let ledgerReportTickAt = 0;
+  function financeTick({ retrySync = true, now = Date.now() } = {}) {
+    let computeNew = true;
+    // 等账本的 10 分钟不算电脑睡着的时间：离上次定时超过 3 分钟（睡过）或系统时间往回拨过，从现在重新计时
+    if (ledgerReportWaitAt != null && (now - ledgerReportTickAt > 3 * 60000 || now < ledgerReportWaitAt)) ledgerReportWaitAt = null;
+    ledgerReportTickAt = now;
     try {
+      const gate = reportGate({ now, updated: ledgerUpdated(), due: hasDueReports(now), waitingSince: ledgerReportWaitAt });
+      if (gate === 'wait') {
+        computeNew = false;
+        if (ledgerReportWaitAt == null) ledgerReportWaitAt = now;
+        if (retrySync) spawnLedgerSync();
+      } else {
+        ledgerReportWaitAt = null;
+      }
       C.listJobs(); // 先认出后台离线期间中断的外派任务，再结算白花的用量。
-      runReports();
+      runReports(now, { computeNew });
     } catch (e) { console.error('出报失败', e.message); }
     sampleQuota().catch((e) => console.error('额度采样失败', e.message));
   }
@@ -1206,12 +1224,77 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       healthRunning = false;
     }
   }
+  // 账本同步（独立子进程，不在后台主进程扫记录文件）：每 5 分钟及每次有外派做完时跑一次，上一次没跑完就跳过；
+  // 满 10 分钟没退出就结束它按失败处理。出报前由 reportGate 判断账本是否跟到今天 0 点，同步完成后马上再判断一次。
+  const LEDGER_SYNC_MS = 5 * 60000;
+  let ledgerSyncRunning = false;
+  let ledgerSyncAt = 0;
+  let ledgerActiveJobs = new Set();
+  function spawnLedgerSync() {
+    if (ledgerSyncRunning) return false;
+    ledgerSyncRunning = true;
+    ledgerSyncAt = Date.now();
+    let finished = false;
+    let outTail = '';
+    let errTail = '';
+    let killTimer = null;
+    const done = (errMsg, skipped = false) => {
+      if (finished) return;
+      finished = true;
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+      ledgerSyncRunning = false;
+      if (errMsg) console.error('账本同步失败', errMsg);
+      invalidateHealthCache();
+      if (ledgerReportWaitAt != null && ((!errMsg && !skipped) || Date.now() - ledgerReportWaitAt >= LEDGER_WAIT_MS)) {
+        financeTick({ retrySync: false });
+      }
+    };
+    try {
+      const child = spawn(process.execPath, [ZK, 'ledger', 'sync'], {
+        cwd: C.ZK_HOME,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: C.workerEnv(),
+      });
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk) => { outTail = (outTail + chunk).slice(-500); });
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk) => { errTail = (errTail + chunk).slice(-500); });
+      killTimer = setTimeout(() => {
+        try { killChild(child); } catch {}
+        done('同步超时（超过 10 分钟），已结束进程');
+      }, LEDGER_WAIT_MS);
+      killTimer.unref?.();
+      child.once('error', (e) => done(e?.message || String(e)));
+      child.once('close', (code) => {
+        const skipped = code === 0 && outTail.includes('这次跳过');
+        done(code === 0 ? '' : errTail.trim() || `退出码 ${code}`, skipped);
+      });
+      return true;
+    } catch (e) {
+      done(e?.message || String(e));
+      return false;
+    }
+  }
+  function ledgerTick(force = false) {
+    let jobEnded = false;
+    try {
+      const running = new Set(C.listJobs(200).filter((j) => j.status === 'running' || j.status === 'queued').map((j) => j.id));
+      jobEnded = [...ledgerActiveJobs].some((id) => !running.has(id));
+      ledgerActiveJobs = running;
+    } catch {}
+    if (!force && !jobEnded && Date.now() - ledgerSyncAt < LEDGER_SYNC_MS) return;
+    spawnLedgerSync();
+  }
   if (primary) setInterval(() => {
     financeTick();
     claudeTick();
     codexTick();
     geminiTick();
     healthTick();
+    ledgerTick();
     quietTick();
     try {
       history.runMainWatchdog();
@@ -1234,6 +1317,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     if (primary) {
       try { syncProjectSettingsInbox(invalidSettings); } catch (e) { console.error('项目设置提醒失败', e.message); }
       syncGlobal();
+      ledgerTick(true);
       financeTick();
       claudeTick(true);
       setImmediate(() => {
