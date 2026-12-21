@@ -1534,3 +1534,168 @@ test('验收单和交接卡的样式：一行不撑宽、颜色走变量、没�
   assert.deepEqual([...block.matchAll(/#[0-9a-f]{3,8}\b/g)].map((m) => m[0]).filter((c) => c !== '#fff'), []);
   assert.match(fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8'), /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
 });
+
+// ---------- 对话在甲里、活记在乙名下：两边都看得到；等外派时不写「空闲」 ----------
+const awayJob = (extra = {}) => ({
+  id: 'cx-7', project: '乙', fromProject: '甲', session: 's-1', role: { id: 'backend' }, kind: 'codex', mode: 'write', status: 'running', taskId: 't1',
+  title: '改派活的归属', task: '改派活的归属', started: minsAgo(3), ...extra,
+});
+// 甲和乙各有一个 t1。look(名字)：切到那个项目，任务图一起换
+function awayHarness(jobs, options = {}) {
+  const h = flowHarness({ fetchImpl: jobApi({}), ...options });
+  h.run(`
+    S.projects = [{ name: '甲', state: 'idle', dir: '/tmp/a' }, { name: '乙', state: 'idle', dir: '/tmp/b' }];
+    S.jobs = ${JSON.stringify(jobs)};
+    const GRAPHS = { 甲: [task(1, 'review', [], 'backend', '甲的登录页')], 乙: [task(1, 'doing', [], 'backend', '乙的派活规矩')] };
+    const look = (name) => { current = name; T = { project: name, type: 'code', tasks: GRAPHS[name] }; };
+    look('甲');
+  `);
+  const member = (id) => {
+    h.run('renderTeam(true)');
+    return h.$('team').querySelectorAll('.member').find((el) => el.dataset.role === id);
+  };
+  return Object.assign(h, {
+    member,
+    pm: () => h.textOf(member('pm').querySelector('.ms')),
+    cards: () => h.textOf(h.$('nowBody').querySelector('.dispatch-col')),
+    say: () => h.textOf(h.$('nowBody').querySelector('.say')),
+    records: () => (h.run('renderJobs()'), h.textOf(h.$('jobList'))),
+  });
+}
+
+test('外派记在别的项目：发起的项目页有这张卡，写着「记在 乙」，成员算工作中，外派记录里也有；乙的页面照旧', async () => {
+  const { run, $, ctx, textOf, member, cards, say, records } = awayHarness([awayJob()]);
+  await paintNow(run);
+  assert.match(cards(), /1 项进行中/);
+  assert.match(cards(), /改派活的归属/);
+  assert.match(cards(), /记在 乙\s+·\s+t1/);
+  assert.doesNotMatch(cards(), /甲的登录页|看任务进程/, '那是乙的 t1，不能当成甲的');
+  assert.match(textOf($('nowBody').querySelector('.say-sub')), /后端大师正在写代码（记在 乙 · t1）/);
+  assert.ok(member('backend').classList.contains('busy'));
+  assert.match(textOf(member('backend')), /记在 乙 · 改派活的归属/);
+  assert.equal($('teamNote').textContent, '1 人工作中');
+  assert.match(records(), /改派活的归属 后端大师 · 记在 乙 · /);
+
+  // 派出去、交回来的纸飞机，在发起的项目页也飞
+  ctx.setTimeout = (fn) => (fn(), 0);
+  run("globalThis.flown = []; plane = (j, back) => flown.push(j.id + (back ? ' 回' : ' 去')); firstLoad = false; flyPlanes(); S.jobs[0].status = 'done'; flyPlanes(); S.jobs[0].status = 'running';");
+  assert.equal(run("flown.join('、')"), 'cx-7 去、cx-7 回');
+  ctx.setTimeout = () => 0;
+
+  // 对话关了、任务图是空的，也不当成没开过工的新项目
+  run("S.projects[0].state = 'off'; T.tasks = [];");
+  await paintNow(run);
+  assert.deepEqual(nowBlocks($), ['main', 'dispatch']);
+
+  run("look('乙')");
+  await paintNow(run);
+  assert.match(cards(), /t1 乙的派活规矩/);
+  assert.match(cards(), /看任务进程/);
+  assert.ok(member('backend').classList.contains('busy'));
+  assert.doesNotMatch(cards() + records() + textOf($('team')), /记在/);
+  assert.match(say(), /项目经理现在空闲/, '在等的是甲的项目经理，不是乙的');
+});
+
+test('甲和乙都有 t1：点卡片看外派详情，点「记在 乙」后面的任务号、点动态都到乙去看；乙不在列表里时不乱开', async () => {
+  const { run, $, textOf, cards } = awayHarness([awayJob({ status: 'done', ended: minsAgo(1) })]);
+  run("globalThis.opened = []; openJob = async (id) => opened.push(id); selectProject = async (name) => look(name);");
+  await paintNow(run);
+  assert.doesNotMatch(cards(), /甲的登录页/);
+  const card = $('nowBody').querySelector('.box2.mini');
+  card.querySelector('.card-open').fire('click');
+  assert.equal(run('opened.join()'), 'cx-7');
+  assert.equal(textOf($('monPanel')), '', '没有打开甲的 t1');
+
+  card.querySelector('.away-note').querySelector('button').fire('click');
+  await settle();
+  assert.equal(run('current'), '乙');
+  assert.match(textOf($('monPanel')), /乙的派活规矩/);
+
+  // 动态里的任务号带上项目名，点了也去乙
+  run(`look('甲'); closeMonPanel();
+    globalThis.feed = feedList(feedItems([{ t: Date.now(), event: 'return', status: 'done', project: '乙', fromProject: '甲', job: 'cx-7', taskId: 't1', summary: '改好了' }], 5));`);
+  assert.match(textOf(run('feed')), /提交了结果（乙 t1）：改好了/);
+  run('feed').querySelector('li').fire('click');
+  await settle();
+  assert.equal(run('current'), '乙');
+  assert.equal(run('MON.panel.id'), 't1');
+
+  // 乙归档了：说一声，留在甲
+  run("look('甲'); closeMonPanel(); S.projects.pop();");
+  await run("openTaskIn('乙', 't1')");
+  assert.deepEqual([run('current'), run('MON.panel')], ['甲', null]);
+  assert.match(textOf($('toasts')), /找不到这个项目了/);
+});
+
+test('等外派：对话都空闲、派出去的活还没回来时，标题、卡片、页头和右栏都不写「空闲」；开着两个对话时写在派活的那一个上', async () => {
+  const { run, $, textOf, pm, say } = awayHarness([awayJob()]);
+  const pill = () => textOf($('nowBody').querySelector('[data-block="main"]').querySelector('.who').querySelector('.pill2'));
+  // 页头的状态是直接放进去的一段字，不是节点
+  const head = () => (run('renderHead()'), $('projState').children.filter((c) => typeof c === 'string').join(''));
+  await paintNow(run);
+  assert.match(say(), /项目经理在等 1 项外派返回结果/);
+  assert.deepEqual([pill(), pm()], ['等外派', '等外派']);
+  assert.equal(head(), '等外派');
+  assert.doesNotMatch(say(), /空闲/);
+
+  run(`S.projects[0].sessions = [
+    { session: 's-1', short: 's-1', title: '派活的', state: 'idle' }, { session: 's-2', short: 's-2', title: '闲着的', state: 'idle' }];`);
+  await paintNow(run);
+  const rows = () => $('nowBody').querySelectorAll('.sess').map((el) => textOf(el.querySelector('.pill2')));
+  assert.match(say(), /「派活的」 等外派 ； 「闲着的」 空闲/);
+  assert.deepEqual(rows(), ['等外派', '空闲']);
+  assert.deepEqual([pill(), pm()], ['等外派', '1 个对话等外派']);
+  // 派活的那个对话已经关了：开着的两个都没在等
+  run("S.jobs[0].session = 's-9'");
+  await paintNow(run);
+  assert.deepEqual([...rows(), pill(), pm()], ['空闲', '空闲', '空闲', '2 个对话空闲']);
+
+  // 只开着一个对话：按这个项目派出去的活算
+  run('S.projects[0].sessions = []');
+  for (const [extra, text] of [
+    [{ status: 'queued', queueReason: 'pause' }, '等外派'],
+    [{ project: '甲', fromProject: undefined }, '等外派'],
+    [{ status: 'done', ended: minsAgo(1) }, '空闲'],
+    [{ project: '甲', fromProject: '乙' }, '空闲'], // 乙的对话派来的，是乙在等
+    [{ project: '甲', fromProject: undefined, source: 'task-plan' }, '空闲'], // 你点的「智能加任务」
+  ]) {
+    run(`S.jobs = ${JSON.stringify([awayJob(extra)])}`);
+    assert.equal(pm(), text, JSON.stringify(extra));
+  }
+  run(`S.jobs = ${JSON.stringify([awayJob()])}; S.projects[0].state = 'working';`);
+  assert.equal(pm(), '工作中');
+});
+
+test('旧后台没有 fromProject：别的项目的外派照旧不出现在这个项目页；全局页里一张单只列一次', async () => {
+  const { run, $, textOf, member, pm, say, records } = awayHarness([awayJob({ fromProject: undefined })]);
+  await paintNow(run);
+  assert.equal($('nowBody').querySelector('.dispatch-col'), null);
+  assert.match(say(), /项目经理现在空闲/);
+  assert.equal(member('backend').classList.contains('busy'), false);
+  assert.match(records(), /本项目暂无外派记录/);
+  assert.equal(run("jobIn({ project: '乙' }, undefined)"), false, '没有当前项目时什么都不算');
+
+  run(`S.jobs = ${JSON.stringify([awayJob()])}; page = 'overview';`);
+  assert.match(records(), /后端大师 · 乙 · /);
+  assert.equal($('jobList').querySelectorAll('.job-row').length, 1);
+  assert.match(textOf(member('backend')), /乙 · 改派活的归属/);
+  assert.equal(pm(), '甲 · 等外派');
+  assert.equal($('teamNote').textContent, '1 人工作中');
+  assert.doesNotMatch(records() + textOf($('team')), /记在/);
+});
+
+test('时间轴：记在别的项目的外派也画出来，点了看外派详情；选中甲的 t1 时不混进乙的 t1', async () => {
+  const { run, $, textOf } = awayHarness([awayJob()], { files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js', 'time.js'] });
+  run(`globalThis.opened = []; openJob = async (id) => opened.push(id);
+    MON.events = [{ t: Date.now(), event: 'return', status: 'done', project: '乙', fromProject: '甲', job: 'cx-7', taskId: 't1', summary: '乙的结果' }];
+    MON.sel = 't1'; views.time.show();`);
+  await settle();
+  const bar = $('timeBody').querySelectorAll('.tl-bar').find((el) => /记在 乙 · t1 写代码/.test(textOf(el)));
+  assert.ok(bar);
+  assert.equal(bar.classList.contains('hl'), false);
+  const detail = textOf($('timeBody').querySelector('.tl-detail'));
+  assert.match(detail, /甲的登录页/);
+  assert.doesNotMatch(detail, /乙的结果/);
+  bar.fire('click');
+  assert.equal(run('opened.join()'), 'cx-7');
+});

@@ -270,7 +270,9 @@ function eventLine(e, mainRecent = false) {
 }
 function eventLineRaw(e, mainRecent) {
   const main = mainRole();
-  const tid = e.taskId ? `（${e.taskId}）` : '';
+  // 记在别的项目的，任务号前面带上项目名：两个项目可能都有 t1。事件日志旁边本来就写着项目，不用带
+  const away = hudAll() ? '' : awayProject(e);
+  const tid = e.taskId ? `（${away ? away + ' ' : ''}${e.taskId}）` : '';
   switch (e.event) {
     case 'prompt':
       return { who: 'user', text: `${inMainApp('里')}发了消息` };
@@ -296,7 +298,7 @@ function eventLineRaw(e, mainRecent) {
       const text = j?.title || e.text || '';
       const task = e.round ? `第 ${e.round} 轮审查` : mainRecent ? text : firstLine(text, 70);
       const qTag = e.queued ? `（${queueText(e.queueReason ? e : j)}）` : '';
-      const tag = hasTaskId(task, e.taskId) ? '' : tid;
+      const tag = !away && hasTaskId(task, e.taskId) ? '' : tid;
       if (mainRecent) return { who: main, text: `→ ${whoName(to)}${coverSuffix(j)}：${task}${qTag}${tag}` };
       return { who: main, to, text: `${isCover(j) ? coverText(j) + ' · ' : ''}${task}${qTag}${tag}` };
     }
@@ -441,7 +443,7 @@ function feedList(items, { empty = '暂无动态' } = {}) {
     items.map(({ e, line }) =>
       h(
         'li',
-        { class: (line.cls || '') + (e.taskId ? ' clickable' : ''), title: new Date(evTime(e)).toLocaleString('zh-CN'), onclick: e.taskId ? () => openProcess(e.taskId) : null },
+        { class: (line.cls || '') + (e.taskId ? ' clickable' : ''), title: new Date(evTime(e)).toLocaleString('zh-CN'), onclick: e.taskId ? () => openTaskIn(awayProject(e), e.taskId) : null },
         h('span', { class: 'when', text: hhmm(evTime(e)) }),
         whoAv(line.who),
         h('span', { class: 'txt' }, h('b', { text: whoName(line.who) }), line.to ? h('span', { class: 'arrow', text: ' → ' }) : null, line.to ? h('b', { text: whoName(line.to) }) : null, '：', line.text),
@@ -454,6 +456,15 @@ function feedList(items, { empty = '暂无动态' } = {}) {
 function taskJobs(t) {
   const ids = new Set(t.jobs || []);
   return S.jobs.filter((j) => j.project === T.project && (j.taskId === t.id || ids.has(j.id))).sort((a, b) => String(a.started).localeCompare(String(b.started)));
+}
+// 反过来，这项外派挂在当前任务图的哪个任务上。记在别的项目的不找：那边的 t1 不是这里的 t1
+const jobTask = (j) => (j.taskId && !awayProject(j) ? T.tasks.find((t) => t.id === j.taskId) : null) || null;
+// 记在别的项目的外派，卡片上加一句「记在 乙 · t1」，点任务号到那个项目看这个任务
+function awayNote(j) {
+  const away = awayProject(j);
+  if (!away) return null;
+  const id = j.taskId;
+  return h('div', { class: 'meta away-note' }, awayText(j), id ? ' · ' : null, id ? h('button', { class: 'link', type: 'button', text: id, title: `到「${away}」看这个任务`, onclick: () => openTaskIn(away, id) }) : null);
 }
 // 主控兼任的 Claude Code 职位（工作方式是「项目经理兼任」）；后台顾问（比如大贤者）是派出去跑的，不算
 const isClaudeWho = (who) => who !== 'user' && roleForWho(who)?.mode === 'self';
@@ -727,6 +738,16 @@ function openProcess(taskId) {
   monSelect(taskId);
   MON.panel = { kind: 'task', id: taskId };
   renderMonPanel();
+}
+// 看某个项目的任务：不是当前项目就先切过去，任务图读回来再打开。
+// 那个项目不在列表里（归档、删了）或者没读到任务图时不打开，免得落到别的项目里同号的任务上
+async function openTaskIn(project, taskId) {
+  if (project && project !== current) {
+    if (!S.projects.some((p) => p.name === project)) return toast('找不到这个项目了', true);
+    await selectProject(project);
+    if (T.project !== project) return;
+  }
+  openProcess(taskId);
 }
 function openFeedPanel() {
   MON.panel = { kind: 'feed' };

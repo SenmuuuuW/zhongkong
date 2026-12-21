@@ -338,6 +338,24 @@ test('全局页成员弹窗：排队中的职位写排队原因，不写「等�
   ]) assert.equal(compare(memberPage([], where, overviewDoing() + setup), id).label, label);
 });
 
+test('项目页成员弹窗：记在别的项目的外派也列出来，写「记在 乙」，任务号指向乙，不拿这个项目同号任务的标题；项目经理在等时写「等外派」', () => {
+  const away = { ...original, id: 'x', project: '乙', fromProject: '甲', status: 'running', ended: null, quota: null };
+  const own = "T.tasks.push({ id: 't20', who: 'backend', status: 'todo', title: '甲自己的任务' });";
+  const seen = compare(memberPage([away], 'project', own), 'backend');
+  assert.match(seen.line, /^记在 乙 · 核对结果 · /);
+  assert.deepEqual(seen.work, [['乙/t20']]);
+  const [work, , recent] = memberPage([away, { ...away, id: 'y', status: 'done', ended: minutesAgo(1) }], 'project', own)('backend');
+  assert.match(work, /写代码 · 记在 乙/);
+  assert.match(recent, /记在 乙 · t20/);
+  assert.doesNotMatch(work + recent, /甲自己的任务/);
+
+  const idle = `S.roles = [${JSON.stringify(mainSeat)}, ...S.roles]; T.tasks = [];`;
+  for (const [where, line] of [['project', '等外派'], ['overview', '甲 · 等外派']]) {
+    const pm = compare(memberPage([away], where, idle), 'pm');
+    assert.deepEqual([pm.cls, pm.line, pm.label], ['', line, '等外派']);
+  }
+});
+
 test('全局页成员弹窗：后端大师名下有进行中任务、没有外派在跑时，「在做」列出这件任务；有外派或小时工在做的不重复', () => {
   const task = { project: '乙', id: 't20', title: '核对结果', who: 'backend', status: 'doing', updated: minutesAgo(5) };
   const own = { project: '甲', id: 't9', title: '主控分担', who: 'temp', status: 'doing', updated: minutesAgo(3) };

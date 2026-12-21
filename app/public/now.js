@@ -52,7 +52,7 @@ function dispatchCards(jobs) {
 
   // 从没开过工：没任务、没外派、没说过话。说没说过话和新手引导用同一个判断，两边不会各说各的
   function neverStarted(p) {
-    if (p.state !== 'off' || (T.project === p.name && T.tasks.length) || S.jobs.some((j) => j.project === p.name)) return false;
+    if (p.state !== 'off' || (T.project === p.name && T.tasks.length) || S.jobs.some((j) => jobIn(j, p.name))) return false;
     return !(window.onboarding?.talkedBefore?.(p) ?? !!(p.since || p.sessions?.length || MON.context?.length));
   }
 
@@ -89,7 +89,7 @@ function dispatchCards(jobs) {
         if (i) parts.push('；');
         parts.push(h('span', { class: 'hi', text: `「${sessionLabel(s, 16)}」`, title: sessionLabel(s) }));
         if (s.approval) return parts.push(h('span', { class: 'wt', text: '在等你批准' }));
-        if (s.state !== 'working') return parts.push('空闲');
+        if (s.state !== 'working') return parts.push(sessionStateText(p, s));
         const t = mainDoing(T.tasks, s.session);
         parts.push(t ? `在做「${t.id} ${firstLine(t.title, 20)}」` : '在工作');
         if (s.action?.text) parts.push(`，正在${firstLine(s.action.text, 30)}`);
@@ -101,16 +101,18 @@ function dispatchCards(jobs) {
       parts.push(cur ? h('span', { class: 'hi', text: `做「${firstLine(cur.title, 24)}」` }) : h('span', { class: 'hi', text: '工作' }));
       const act = mainAction(p);
       if (act) parts.push(`，正在${firstLine(act, 30)}`);
-    } else if (p.state === 'idle') parts.push(`${pmName()}现在空闲`);
+    } else if (pmWaiting(p)) parts.push(`${pmName()}在等 ${waitingJobs(p).length} 项外派返回结果`);
+    else if (p.state === 'idle') parts.push(`${pmName()}现在空闲`);
     else parts.push(window.onboarding?.offTitle?.(p) || `${pmName()}现在没在运行`);
     parts.push('。');
     const out = [h('div', { class: 'say' }, ...parts)];
     if (running.length) {
-      const lines = running.slice(0, 2).map((j) =>
-        j.retrying && j.netRetryAt ? `${jobWorkerName(j)}：${j.statusNote}` : j.status === 'queued'
-          ? `${jobWorkerName(j)}${coverSuffix(j)}（${queueText(j)}${j.taskId ? `，${j.taskId}` : ''}）`
-          : `${jobWorkerName(j)}${coverSuffix(j)}正在${jobKindBase(j)}${j.taskId ? `（${j.taskId}）` : ''}`,
-      );
+      const lines = running.slice(0, 2).map((j) => {
+        const id = [awayText(j), j.taskId].filter(Boolean).join(' · ');
+        return j.retrying && j.netRetryAt ? `${jobWorkerName(j)}：${j.statusNote}` : j.status === 'queued'
+          ? `${jobWorkerName(j)}${coverSuffix(j)}（${queueText(j)}${id ? `，${id}` : ''}）`
+          : `${jobWorkerName(j)}${coverSuffix(j)}正在${jobKindBase(j)}${id ? `（${id}）` : ''}`;
+      });
       if (running.length > 2) lines.push(`还有 ${running.length - 2} 项外派任务在进行或排队`);
       out.push(h('div', { class: 'say-sub', text: `外派：${lines.join('；')}。` }));
     }
@@ -225,7 +227,7 @@ function dispatchCards(jobs) {
   const taskBtn = (t) => h('button', { class: 'ttl', type: 'button', onclick: () => openProcess(t.id) }, h('span', { class: 'id', text: t.id }), t.title, isHelperWho(t.who) ? `（${whoLabel(t.who)}）` : '');
 
   // 开着两个及以上对话时主控那一栏每个对话一行：标题、状态、在做的任务、正在干的那一步、上下文用量
-  function sessionRow(s) {
+  function sessionRow(p, s) {
     const mine = T.tasks.filter((t) => t.status === 'doing' && t.session === s.session);
     const first = mainDoing(mine, s.session);
     const list = first ? [first, ...mine.filter((t) => t !== first)] : mine;
@@ -238,7 +240,7 @@ function dispatchCards(jobs) {
         { class: 'sess-h' },
         h('b', { text: sessionLabel(s, 20), title: sessionLabel(s) }),
         c ? h('small', { text: `对话容量 ${Math.round(c.used)}%` }) : null,
-        h('span', { class: `pill2 ${s.approval ? 'needs' : s.state}`, text: sessionStateText(s) }),
+        h('span', { class: `pill2 ${s.approval ? 'needs' : s.state}`, text: sessionStateText(p, s) }),
       ),
       ...list.slice(0, 2).map(taskBtn),
       s.approval?.message ? h('div', { class: 'meta', text: firstLine(s.approval.message, 80) }) : null,
@@ -253,7 +255,7 @@ function dispatchCards(jobs) {
     const doingMine = mineDoing.length ? mineDoing : p.state === 'working' ? [mainDoing(T.tasks)].filter(Boolean) : [];
     const act = mainAction(p);
     const asks = p.approvals || [];
-    const stText = asks.length ? '待批准' : { working: '工作中', idle: '空闲', off: '未运行' }[p.state] || p.state;
+    const stText = asks.length ? '待批准' : pmWaiting(p) ? '等外派' : { working: '工作中', idle: '空闲', off: '未运行' }[p.state] || p.state;
     const mine = feedItems(
       MON.events, 4,
       (e) => ['dispatch', 'adopt', 'discard', 'ask'].includes(e.event) || (e.event === 'task' && e.by !== 'user' && e.by !== 'zk'),
@@ -286,7 +288,7 @@ function dispatchCards(jobs) {
       { class: 'box2' + (asks.length ? ' ask' : p.state === 'working' ? ' live' : '') },
       h('div', { class: 'who' }, avatar(mainAv), h('div', {}, h('b', { text: pmName() }), subEl), h('span', { class: `pill2 ${asks.length ? 'needs' : p.state}`, text: stText })),
       ...(multiSession(p)
-        ? [h('ul', { class: 'sess-list' }, projectSessions(p).map(sessionRow))]
+        ? [h('ul', { class: 'sess-list' }, projectSessions(p).map((s) => sessionRow(p, s)))]
         : [
             ...doingMine.slice(0, 3).map(taskBtn),
             act ? h('div', { class: 'act' }, h('span', { class: 'spin' }), h('span', { text: act })) : null,
@@ -307,7 +309,7 @@ function dispatchCards(jobs) {
   const cardMeta = (j, count, ...extra) => [jobKindBase(j), coverText(j), ...extra, count > 1 ? `前后派了 ${count} 次` : ''].filter(Boolean).join(' · ');
 
   function jobCard(j, count) {
-    const t = j.taskId ? T.tasks.find((x) => x.id === j.taskId) : null;
+    const t = jobTask(j);
     // 有交接卡就用它说换人的经过（点开看带过去了什么），没有的旧任务照旧写一句
     const card = handoffCard(j);
     const hand = card ? '' : handText(j);
@@ -317,6 +319,7 @@ function dispatchCards(jobs) {
         { class: 'box2 ask' },
         h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: cardMeta(j, count) })), h('span', { class: 'pill2 needs', text: j.netRetryAt ? '等网络重试' : queueText(j) })),
         h('div', { class: 'ttl static' }, t ? h('span', { class: 'id', text: t.id }) : null, t ? t.title : firstLine(j.title || j.task, 80)),
+        awayNote(j),
         card,
         h('div', { class: 'meta', text: networkNote(j) || '额度恢复或你点「继续」后会自动派出。' }),
         h(
@@ -332,6 +335,7 @@ function dispatchCards(jobs) {
       { class: 'box2 live' },
       h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: cardMeta(j, count) })), h('span', { class: 'tm', 'data-clock': j.started, text: dur(j.started) })),
       h('div', { class: 'ttl static' }, t ? h('span', { class: 'id', text: t.id }) : null, t ? t.title : firstLine(j.title || j.task, 80)),
+      awayNote(j),
       card,
       hand ? h('div', { class: 'hand', title: hand, text: hand }) : null,
       tailBox(j.id, 3),
@@ -356,7 +360,8 @@ function dispatchCards(jobs) {
   }
 
   function doneCard(j, count) {
-    const meta = cardMeta(j, count, j.taskId, `${ago(j.ended || j.started)} ${j.status === 'done' ? '提交' : '结束'}`);
+    const away = awayNote(j); // 记在别的项目的：任务号写在这一句里，点了到那边看
+    const meta = cardMeta(j, count, away ? '' : j.taskId, `${ago(j.ended || j.started)} ${j.status === 'done' ? '提交' : '结束'}`);
     const bits = [];
     if (j.mustFix != null) bits.push(j.mustFix ? `${j.mustFix} 项必改` : '没有必改项');
     if (j.suggestions) bits.push(`${j.suggestions} 条建议`);
@@ -382,7 +387,7 @@ function dispatchCards(jobs) {
               : j.mode === 'write'
                 ? ['wait', `等${pmName()}验收`]
                 : ['done', '已提交'];
-    const open = () => (j.taskId ? openProcess(j.taskId) : openJob(j.id));
+    const open = () => (j.taskId && !away ? openProcess(j.taskId) : openJob(j.id));
     const face = [
       h('div', { class: 'who' }, avatar(jobWorker(j)), h('div', {}, h('b', { text: jobWorkerName(j) }), h('small', { text: meta })), h('span', { class: `pill2 ${st[0]}`, text: st[1] })),
       bits.length || j.summary ? h('div', { class: 'meta', text: bits.length ? bits.join('，') : firstLine(plainText(j.summary), 90) }) : null,
@@ -390,9 +395,9 @@ function dispatchCards(jobs) {
     // 还没采纳、放弃的列出每条检查和换人经过；处理过的只留「没验就合了」那一句，免得盖过正在干活的卡
     const checks = checksBlock(j, { limit: 3, list: !j.outcome });
     const hand = j.outcome || j.status !== 'done' ? null : handoffCard(j);
-    if (!checks && !hand) return h('button', { class: 'box2 mini', type: 'button', onclick: open }, ...face);
-    // 检查要能单独点开，整张卡就不能再是一个按钮：上半张是按钮，下面几行各点各的
-    return h('div', { class: 'box2 mini' }, h('button', { class: 'card-open', type: 'button', onclick: open }, ...face), hand, checks);
+    if (!checks && !hand && !away) return h('button', { class: 'box2 mini', type: 'button', onclick: open }, ...face);
+    // 检查、别的项目的任务号要能单独点开，整张卡就不能再是一个按钮：上半张是按钮，下面几行各点各的
+    return h('div', { class: 'box2 mini' }, h('button', { class: 'card-open', type: 'button', onclick: open }, ...face), away, hand, checks);
   }
 
   function waitCol(p) {
@@ -482,7 +487,7 @@ function dispatchCards(jobs) {
       placed = null;
       return root.replaceChildren();
     }
-    const jobs = S.jobs.filter((j) => j.project === p.name);
+    const jobs = S.jobs.filter((j) => jobIn(j, p.name));
     const { running, recent } = dispatchCards(jobs);
     const helpers = T.tasks.filter((t) => t.status === 'doing' && isHelperWho(t.who) && !taskJobs(t).some((j) => j.status === 'running' || j.status === 'queued'));
     const waits = waitCol(p);
@@ -551,7 +556,7 @@ function dispatchCards(jobs) {
     await loadFeed();
     if (replyComposing(root)) return;
     const p = currentProject();
-    const jobs = S.jobs.filter((j) => j.project === p?.name).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j), jobCardSig(j)]);
+    const jobs = S.jobs.filter((j) => jobIn(j, p?.name)).map((j) => [j.id, j.fromProject, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j), jobCardSig(j)]);
     const waits = openInbox().filter((i) => i.project === p?.name).map((i) => [i.id, i.title, i.detail, i.relayedAt, i.jobId, !!i.canReply, i.options || [], (i.choices || []).map((c) => [c.label, c.action, c.kind, c.engine])]);
     const s = JSON.stringify([p?.name, p?.state, p?.approvals, p?.mainAction?.text, projectSessions(p).map((x) => [x.session, x.title, x.state, x.action?.text, x.approval, Math.round(x.context?.used ?? -1)]), T.tasks, jobs, waits, MON.events.length, MON.events[MON.events.length - 1]?.t, MON.context?.length, MON.context?.[MON.context.length - 1]?.t, MON.sel, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face]), S.main?.engine || '', window.onboarding?.nowSig?.(p) || '', p ? neverStarted(p) : '']);
     if (s !== sig || force) {

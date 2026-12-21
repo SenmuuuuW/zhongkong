@@ -490,8 +490,23 @@ const projectSessions = (p) => p?.sessions || [];
 const multiSession = (p) => projectSessions(p).length > 1;
 // 对话叫桌面软件里的对话标题，没有标题叫「对话 2e21b76f」（对话号前 8 位）；n 给了就截到 n 个字
 const sessionLabel = (s, n) => (s.title ? (n ? firstLine(s.title, n) : s.title) : `对话 ${s.short}`);
-const sessionStateText = (s) => (s.approval ? '待批准' : s.state === 'working' ? '工作中' : '空闲');
+const sessionStateText = (p, s) => (s.approval ? '待批准' : s.state === 'working' ? '工作中' : sessionWaiting(p, s) ? '等外派' : '空闲');
 const sessionOf = (p, id) => projectSessions(p).find((s) => s.session === id) || null;
+
+// 对话在项目甲里、活记在项目乙名下时，后台给外派带上 fromProject: 甲（只有和 project 不同时才有）。两个项目的页面都看得到它。
+// 按项目挑外派一律用 jobIn；没给项目名的不算。按任务号找外派不用它：任务号只在自己的项目里有意义
+const jobIn = (j, name) => !!name && (j.project === name || j.fromProject === name);
+// 在现在这个项目里看到、却记在别的项目的外派（动态也带这两个字段）：给那个项目的名字，其余给空字符串
+const awayProject = (x) => (current && x.fromProject === current && x.project && x.project !== current ? x.project : '');
+const awayText = (x) => (awayProject(x) ? `记在 ${awayProject(x)}` : '');
+
+// 项目经理说完话、派出去的活还没回来：不写「空闲」，写「等外派」。在跑、排队、断网等着重试的都算。
+// 只算这个项目的对话派出去的：别的项目派来、记在这里的，是那边在等；「智能加任务」是你在页面上点的，也不算
+const waitingJobs = (p) =>
+  (S.jobs || []).filter((j) => (j.status === 'running' || j.status === 'queued' || (j.retrying && j.netRetryAt)) && (j.fromProject || j.project) === p.name && j.source !== 'task-plan');
+const sessionWaiting = (p, s) => !!s.session && waitingJobs(p).some((j) => j.session === s.session);
+// 开着两个及以上对话时，要对得上是哪个对话在等
+const pmWaiting = (p) => p.state === 'idle' && !p.approvals?.length && (multiSession(p) ? projectSessions(p).some((s) => sessionWaiting(p, s)) : waitingJobs(p).length > 0);
 
 function projectStageOf(p) {
   if (p.stage?.id && p.stage?.label) return p.stage;
@@ -1311,7 +1326,7 @@ function renderHead() {
   $('projTitle').title = p.desc || p.dir;
   const st = $('projState');
   st.hidden = false;
-  fill(st, h('span', { class: `dot ${p.state}` }), PROJECT_STATE[p.state] || p.state, approvalTag(p));
+  fill(st, h('span', { class: `dot ${p.state}` }), pmWaiting(p) ? '等外派' : PROJECT_STATE[p.state] || p.state, approvalTag(p));
   const acts = [];
   // 开会：这个项目已有开着的会时变成「回到会议」。窄窗时只留图标（字在 .meet-label 里，样式表收起），悬停看说明
   const meet = views.meeting?.openFor(p.name);
@@ -1584,6 +1599,8 @@ function mainStatusAll(doing) {
   const t = live.length ? doing.find((x) => x.project === live[0].name) : doing[0];
   if (t) return { cls: 'busy', text: `${t.project} · 在做：${t.title}` };
   if (live.length) return { cls: 'busy', text: `${live[0].name} · 工作中` };
+  const waits = S.projects.filter(pmWaiting);
+  if (waits.length) return { cls: '', text: waits.length > 1 ? `${waits.length} 个项目等外派` : `${waits[0].name} · 等外派`, title: names(waits) };
   return { cls: '', text: S.projects.some((x) => x.state === 'idle') ? '空闲' : '未运行' };
 }
 // p：项目页里看的那个项目，只算它；all：全局页，谁在任何项目里干活都算工作中，「在做」那一行前面写项目名
@@ -1591,12 +1608,13 @@ function memberStatus(r, p, all = false) {
   const pause = S.pauses?.[r.engine];
   const isOff = (pause?.window === 'off' || !!S.enginesOff?.[r.engine]) && !r.main;
   if (!p && !all) return isOff ? { cls: '', text: `${ENGINE_NAME[r.engine]} 已停用` } : { cls: '', text: '空闲' };
-  const mine = (j) => (all || j.project === p.name) && seatRole(j)?.id === r.id;
+  const mine = (j) => (all || jobIn(j, p.name)) && seatRole(j)?.id === r.id;
   const where = (j) => (all ? j.project || '' : '');
+  const away = (j) => (all ? '' : awayText(j));
   const jobs = S.jobs.filter((j) => j.status === 'running' && mine(j));
   if (jobs.length) {
     const j = jobs.find(isCover) || jobs[0];
-    const text = [where(j), jobs.length > 1 ? `${jobs.length} 项外派任务` : '', coverLabel(j), firstLine(j.title || j.task, 40), dur(j.started)].filter(Boolean).join(' · ');
+    const text = [where(j), jobs.length > 1 ? `${jobs.length} 项外派任务` : '', away(j), coverLabel(j), firstLine(j.title || j.task, 40), dur(j.started)].filter(Boolean).join(' · ');
     return { cls: 'busy', text, job: j };
   }
   if (all) {
@@ -1605,7 +1623,7 @@ function memberStatus(r, p, all = false) {
     if (doing.length) return { cls: 'busy', text: `${doing[0].project} · 在做：${doing[0].title}` };
   }
   const queued = S.jobs.find((j) => j.status === 'queued' && mine(j));
-  if (queued) return { cls: 'needs', text: [where(queued), queueText(queued), coverLabel(queued), firstLine(queued.title || queued.task, 40)].filter(Boolean).join(' · '), job: queued };
+  if (queued) return { cls: 'needs', text: [where(queued), queueText(queued), away(queued), coverLabel(queued), firstLine(queued.title || queued.task, 40)].filter(Boolean).join(' · '), job: queued };
   if (isOff) return { cls: '', text: `${ENGINE_NAME[r.engine]} 已停用` };
   // 这一家额度用完、在冷却：派给这个职位的活会自动换小时工接替
   const cool = S.cooldowns?.[r.engine];
@@ -1627,16 +1645,19 @@ function memberStatus(r, p, all = false) {
     // 开着两个及以上对话：写几个对话在工作（有等批准的先说），悬停列出每个对话的标题和状态
     if (multiSession(p)) {
       const ss = projectSessions(p);
-      const title = ss.map((s) => `${sessionLabel(s)}：${sessionStateText(s)}`).join('\n');
+      const title = ss.map((s) => `${sessionLabel(s)}：${sessionStateText(p, s)}`).join('\n');
       const asks = ss.filter((s) => s.approval).length;
       const busy = ss.filter((s) => s.state === 'working').length;
+      const waits = ss.filter((s) => sessionWaiting(p, s)).length;
       if (asks) return { cls: 'needs', text: `${asks} 个对话等你批准`, title };
       if (busy) return { cls: 'busy', text: `${busy} 个对话在工作`, title };
+      if (waits) return { cls: '', text: `${waits} 个对话等外派`, title };
       return { cls: '', text: `${ss.length} 个对话空闲`, title };
     }
     if (p.approvals?.length) return { cls: 'needs', text: '等你批准' };
     if (p.state === 'working') return { cls: 'busy', text: '工作中' };
     if (p.state === 'off') return { cls: '', text: '未运行' };
+    if (pmWaiting(p)) return { cls: '', text: '等外派' };
   }
   const t = T.project === p.name && T.tasks.find((x) => x.who === r.id && x.status === 'doing');
   if (t && r.mode === 'self') return { cls: p.state === 'working' ? 'busy' : '', text: `在做：${t.title}` };
@@ -1655,7 +1676,7 @@ const IDLE_LINGER = 60000;
 const TROUBLE_KEEP = 86400000;
 // 上一件外派出了错、还没人接着处理的那一件：重试过、换人接着做、采纳或放弃过的不算；已失败、已中断的只算最近一天
 function memberTrouble(r, p, all) {
-  const j = S.jobs.find((x) => (all || x.project === p?.name) && seatRole(x)?.id === r.id);
+  const j = S.jobs.find((x) => (all || jobIn(x, p?.name)) && seatRole(x)?.id === r.id);
   if (!j || j.outcome || j.retriedBy || j.substitutedBy || j.status === 'running' || j.status === 'queued') return null;
   if (j.retrying && j.netRetryAt) return j;
   if (j.needsHuman && openInbox().some((i) => i.jobId === j.id)) return j; // 那件待处理还没处理；处理完就按下面的算
@@ -1845,7 +1866,7 @@ function renderTeam(force) {
     if (active) team.seen.set(r.id, now);
     const justDone = () =>
       now - (team.seen.get(r.id) ?? -Infinity) < IDLE_LINGER ||
-      S.jobs.some((j) => j.ended && now - new Date(j.ended).getTime() < IDLE_LINGER && (all || j.project === p?.name) && seatRole(j)?.id === r.id);
+      S.jobs.some((j) => j.ended && now - new Date(j.ended).getTime() < IDLE_LINGER && (all || jobIn(j, p?.name)) && seatRole(j)?.id === r.id);
     const out = r.main || TEAM_CORE.has(r.id) || active || justDone() || (team.out.has(r.id) && (hovering || held.has(r.id)));
     if (out) team.out.add(r.id);
     else team.out.delete(r.id);
@@ -2014,7 +2035,7 @@ function renderJobs() {
   const all = hudAll() || scope === 'all';
   $('scopeSeg').hidden = hudAll();
   const p = currentProject();
-  const list = S.jobs.filter((j) => all || (p && j.project === p.name)).slice(0, 12);
+  const list = S.jobs.filter((j) => all || jobIn(j, p?.name)).slice(0, 12);
   // 带着现在的范围（本项目 / 全部）去「记录」页的执行记录
   const toRecords = h(
     'li',
@@ -2026,7 +2047,7 @@ function renderJobs() {
     $('jobList'),
     list.map((j) => {
       const st = jobStatus(j);
-      const meta = [jobWorkerName(j), coverText(j), all && j.project, j.status === 'running' ? dur(j.started) : j.status === 'queued' ? '排队中' : ago(j.ended || j.started)].filter(Boolean).join(' · ');
+      const meta = [jobWorkerName(j), coverText(j), all ? j.project : awayText(j), j.status === 'running' ? dur(j.started) : j.status === 'queued' ? '排队中' : ago(j.ended || j.started)].filter(Boolean).join(' · ');
       return h(
         'li',
         { class: 'job-row' + (isCover(j) ? ' cover' : '') + (networkNote(j) ? ' network-retry' : ''), onclick: () => openJob(j.id), title: '点击查看详情' },
@@ -2117,7 +2138,7 @@ function flyPlanes() {
   for (const j of S.jobs) {
     const prev = seenJobs.get(j.id);
     seenJobs.set(j.id, j.status);
-    if (firstLoad || !p || j.project !== p.name) continue;
+    if (firstLoad || !p || !jobIn(j, p.name)) continue;
     if ((prev === undefined || prev === 'queued') && j.status === 'running') events.push({ j, back: false });
     else if (prev === undefined && j.status !== 'queued' && Date.now() - new Date(j.started).getTime() < 60000) {
       events.push({ j, back: false });
