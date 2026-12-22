@@ -559,6 +559,13 @@ test('guard 剥壳与复合结构：子 shell、关键字、前缀、zk-check、
     ['zk-check cx-1 --timeout=5 rm -rf ~/x', 'delete'],
     ['zk-check cx-1 git push --force -- origin main', 'git'],
     ['/Users/alice/General/_zhongkong/bin/zk-check cx-1 --timeout 5 -- rm -rf ~/x', 'delete'],
+    // 登记验收命令：选项先后不限，值可以用等号写，「--」可以省，都要看到后面的真命令
+    ['zk-check --allow 清理 -- rm -rf ~/x', 'delete'],
+    ['zk-check --allow 清理 rm -rf ~/x', 'delete'],
+    ['zk-check --allow=清理 --timeout=5 rm -rf ~/x', 'delete'],
+    ['zk-check --timeout 5 --project 甲 --allow 清理 -- rm -rf ~/x', 'delete'],
+    ['zk-check --project=甲 --allow 清理 -- git push --force', 'git'],
+    ['zk-check --allow 清理 -- bash -c "rm -rf ~/x"', 'delete'],
     ['echo $(rm -rf ~/x)', 'delete'],
     ['echo "$(rm -rf ~/x)"', 'delete'],
     ['echo `rm -rf ~/x`', 'delete'],
@@ -590,6 +597,10 @@ test('guard 剥壳与复合结构：子 shell、关键字、前缀、zk-check、
     '(cd /Users/alice/General/other && echo ok) && rm -rf dist',
     'rm -rf dist > /Users/alice/out.log 2>&1',
     "echo '`rm -rf ~/x`'",
+    'zk-check --allow 测试 --timeout 20 -- node --test',
+    'zk-check --disallow 测试',
+    'zk-check --auto on',
+    'zk-check --list --project 甲',
   ];
   for (const cmd of safeCases) {
     assert.equal(risky(cmd, MAC_CTX), null, `不应误报：${cmd}`);

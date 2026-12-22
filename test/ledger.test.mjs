@@ -714,6 +714,8 @@ test('命令里认局号：zk run --task 归到任务，局号换成那一局所
   const target = { project: '甲', task: 't3' };
   const knownRuns = f.L.runTargets(f.C.readJobs());
   assert.deepEqual([...knownRuns], [[run, target]]);
+  // 工单倒着传进来也一样：自己比开始时间，不靠顺序
+  assert.deepEqual([...f.L.runTargets(f.C.readJobs().reverse())], [[run, target]]);
 
   const ctx = { sessionProject: '甲', hasTask: (p, id) => p === '甲' && id === 't3', knownRuns };
   for (const command of [
@@ -726,6 +728,13 @@ test('命令里认局号：zk run --task 归到任务，局号换成那一局所
     `cat state/runs/${run}.json`,
     `cat "state/runs/${run}/log"`,
     `Get-Content state\\runs\\${run}.json`,
+    `zk wait ${run}`,
+    `zk run show ${run}`,
+    // 停一局只认局号，后面误写的 --task 不算
+    `zk run stop ${run} --task t9`,
+    // 分号后面的另一段命令也要认
+    `echo 好; zk wait ${run}`,
+    `cd /tmp;zk run show ${run}`,
   ]) assert.deepEqual(f.L.extractCommandRefs(command, ctx), [target], command);
   for (const command of [
     'zk run wait run-0602-090000-ffff',
@@ -736,6 +745,11 @@ test('命令里认局号：zk run --task 归到任务，局号换成那一局所
     `cat pre${run}`,
     `echo ${run}`,
     `zk status ${run}`,
+    'zk run',
+    'zk run on --task t3',
+    'zk run show run-0602-090000-ffff --task t3',
+    // heredoc 正文里提到的局号不算
+    `zk task add "看看" --desc - <<'EOF'\n上一局是 ${run}\nEOF`,
   ]) assert.deepEqual(f.L.extractCommandRefs(command, ctx), [], command);
   assert.deepEqual(f.L.extractCommandRefs(`zk run wait ${run}`, { sessionProject: '甲' }), []);
 
@@ -805,6 +819,30 @@ test('runCost 按局现算：失败、被停、续接、接替、没计量和在
   const byTask = f.L.aggregateTasks(entries, jobs);
   assert.equal(byTask.get('甲').t1.total, 162);
   assert.deepEqual(f.L.aggregateTasks(entries, old), byTask);
+});
+
+test('runCost 分步：第 0 步算数，空字符串当成没有，没有第几步、没有位置的固定排最后；中断的单也算', async (t) => {
+  const f = await setup(t);
+  const run = 'run-0602-090000-ab12';
+  const add = (id, more) => saveJob(f, { id, kind: 'claude', project: '甲', run, started: iso(at(2, 1)), ended: iso(at(2, 1, 5)), usage: { input: 1, cached: 0, output: 0 }, ...more });
+  add('cc-both-empty', {});
+  add('cc-step-blank', { step: '' });
+  add('cc-seat-only', { seat: 'writer' });
+  add('cc-step-only', { step: 1 });
+  add('cc-one', { step: 1, seat: 'writer' });
+  add('cc-zero', { step: 0, seat: 'writer' });
+  add('cc-lost', { step: 2, seat: 'reviewer', status: 'lost', usage: { input: 5, cached: 2, output: 1 } });
+  const cost = f.L.runCost(run);
+  assert.deepEqual(cost.byStep, [
+    { step: 0, seat: 'writer', fresh: 1, cached: 0, jobs: 1 },
+    { step: 1, seat: 'writer', fresh: 1, cached: 0, jobs: 1 },
+    { step: 1, seat: null, fresh: 1, cached: 0, jobs: 1 },
+    { step: 2, seat: 'reviewer', fresh: 6, cached: 2, jobs: 1 },
+    { step: null, seat: 'writer', fresh: 1, cached: 0, jobs: 1 },
+    { step: null, seat: null, fresh: 2, cached: 0, jobs: 2 },
+  ]);
+  assert.deepEqual([cost.fresh, cost.cached, cost.jobs, cost.running, cost.unmetered], [12, 2, 7, 0, 0]);
+  assert.deepEqual(f.L.runCost(run, f.C.readJobs().reverse()), cost);
 });
 
 test('zk ledger --help / -h / help 在项目外也能打印帮助并以 0 退出', async (t) => {
