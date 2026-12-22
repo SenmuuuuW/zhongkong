@@ -37,6 +37,9 @@ button.run-step:hover { box-shadow: inset 0 0 0 1px var(--line2); }
 .run-text > .fold-body { padding: 4px 6px 0; }
 .run-text .ck-out { max-height: 320px; }
 
+/* 去阵型页看：开打、收下都在那边 */
+.run-go { display: block; margin-top: 8px; }
+
 /* 面板窄到放不下三格时改成从上到下，一步一行 */
 @container run (max-width: 240px) {
   .run-steps { grid-template-columns: minmax(0, 1fr); gap: 4px; }

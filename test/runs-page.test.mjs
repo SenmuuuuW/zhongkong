@@ -504,6 +504,13 @@ test('四种状态：头上写阵型、状态、多久了、花了多少；停�
   const off = await show({ ...RUN, status: 'stopped', reason: '你叫停的' });
   assert.match(off.head, /^写审改 已停止 /);
   assert.equal(off.textOf(off.el.querySelector('.run-why')), '原因： 你叫停的');
+
+  // 哪一步的话和这一局的原因一模一样，就不再写一遍；不一样的照写
+  const notes = async (note) => {
+    const { el, textOf } = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note }] });
+    return el.querySelectorAll('.run-note').map(textOf);
+  };
+  assert.deepEqual([await notes('你叫停的'), await notes('额度用完')], [[], ['第 2 步没做成：额度用完']]);
 });
 
 test('五种步骤状态：从左到右一步一格，记号形状各不同；跳过和没做成的写原因；点一格打开那项外派任务', async () => {
@@ -554,10 +561,10 @@ test('字段缺了就不显示那一项，不报错，也不写 undefined', asyn
     return { ...h, el: h.box() };
   };
   const bare = await show({ id: 'a' });
-  assert.equal(bare.textOf(bare.el), '这一局');
+  assert.equal(bare.textOf(bare.el), '这一局 去阵型页看');
 
   const odd = await show({ id: 'a', formation: '单挑', status: 'odd', started: '不是时间', seats: null, steps: [null, {}, { step: 2, seat: 'x', state: 'odd' }], cost: {}, receipt: null });
-  assert.equal(odd.textOf(odd.el), '单挑 第 1 步 第 2 步', '认不出的状态不写');
+  assert.equal(odd.textOf(odd.el), '单挑 第 1 步 第 2 步 去阵型页看', '认不出的状态不写');
 
   assert.equal((await show({ id: 'a', status: 'blocked' })).el.querySelector('.run-why'), null);
   assert.equal((await show({ id: 'a', status: 'done' })).el.querySelector('.run-receipt'), null);
@@ -604,6 +611,24 @@ test('好几局：默认看最近一局，能切过去；切过去后刷新、�
   const one = runsHarness([RUN]);
   await one.open();
   assert.equal(one.box().querySelector('.run-pick'), null, '只有一局不出现切换');
+});
+
+test('去阵型页看：把正在看的这一局交给「阵型」页，补上项目、任务名和每一步实际是哪一家', async () => {
+  const h = runsHarness([{ ...DONE, id: 'run-2' }, { ...RUN, id: 'run-1', status: 'stopped', outcome: 'discarded' }]);
+  await h.open();
+  h.run(`
+    S.jobs = [{ id: 'cc-1222-160000-aaaa', kind: 'claude', coveringFor: 'codex' }, { id: 'gm-1222-161000-bbbb', kind: 'gemini' }];
+    globalThis.staged = [];
+    views.formations = { show: (run) => staged.push(run) };
+  `);
+  const go = () => h.box().querySelector('.run-go').fire('click');
+  go();
+  h.box().querySelectorAll('.run-pick button')[1].fire('click');
+  go();
+  const staged = JSON.parse(h.run('JSON.stringify(staged)'));
+  assert.deepEqual(staged.map((r) => [r.id, r.status, r.outcome ?? null, r.project, r.taskTitle]),
+    [['run-2', 'done', null, '甲', '任务9'], ['run-1', 'stopped', 'discarded', '甲', '任务9']]);
+  assert.deepEqual(staged[0].steps.map((s) => [s.step, s.engine, s.cover]), [[1, 'claude', true], [2, 'gemini', false], [3, null, false]]);
 });
 
 test('刷新：跟着页面的节奏、在跑时隔 5 秒才再读；没变不重画；变了也留住展开的全文、滚动位置和键盘焦点', async () => {
@@ -830,7 +855,7 @@ test('内容里有 <script> 时按文字显示', async () => {
     assert.equal(h.textOf(h.box()).split(evil).length - 1, count);
     assert.equal(h.box().querySelectorAll('script').length, 0);
   };
-  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: evil }] }, 4);
+  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: `没审 ${evil}` }] }, 4);
   await check({ ...DONE, receipt: { look: [evil], text: evil } }, 2);
   // 假页面不会解析标签，所以再看一眼源码：没有把字当网页塞进去的写法，也没有自己另起定时器
   assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, 'runs.js'), 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|setInterval|setTimeout/);

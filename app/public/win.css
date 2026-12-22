@@ -25,7 +25,7 @@ html[data-platform="win"] ::-webkit-scrollbar-thumb:hover { background-color: co
 html[data-platform="win"] :is(
   .side-scroll, .hud-scroll, .job-sheet .sb, .flow-panel, .mon-panel,
   .ov-scroll, .view-scroll, .roles-scroll, .fm-scroll, .rp-scroll, .dec-scroll, .hs-body, .hd-body, .st-body,
-  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg
+  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg, .fm-dlg-body
 ) { scrollbar-gutter: stable; }
 html[data-platform="win"] .side-scroll { margin-right: calc(0px - var(--bar)); padding-right: 0; }
 html[data-platform="win"] .hud-scroll,
@@ -44,7 +44,8 @@ html[data-platform="win"] .hs-body { padding-right: calc(12px - var(--bar)); }
 html[data-platform="win"] .st-body,
 html[data-platform="win"] .meet-screen,
 html[data-platform="win"] #roleDlg .dlg,
-html[data-platform="win"] .meet-dlg .dlg { padding-right: calc(22px - var(--bar)); }
+html[data-platform="win"] .meet-dlg .dlg,
+html[data-platform="win"] .fm-dlg-body { padding-right: calc(22px - var(--bar)); }
 html[data-platform="win"] .member-pop,
 html[data-platform="win"] .ts-pop { padding-right: calc(15px - var(--bar)); }
 /* 窄的时候原来就换了边距的两处（meeting.css、report.css） */
@@ -75,7 +76,7 @@ html[data-platform="win"].is-app .job-sheet { padding-top: calc(var(--wco-h) - 1
 html[data-platform="win"].is-app dialog.glass-dlg,
 html[data-platform="win"].is-app .st-dlg { max-height: var(--dlg-max); }
 html[data-platform="win"].is-app .plan-dlg .dlg { max-height: min(86vh, var(--dlg-max)); }
-html[data-platform="win"].is-app .meet-dlg .dlg { max-height: min(88vh, var(--dlg-max)); }
+html[data-platform="win"].is-app :is(.meet-dlg, .fm-dlg) .dlg { max-height: min(88vh, var(--dlg-max)); }
 html[data-platform="win"].is-app .member-pop,
 html[data-platform="win"].is-app .ts-pop { max-height: calc(100vh - 16px - var(--wco-h)); }
 

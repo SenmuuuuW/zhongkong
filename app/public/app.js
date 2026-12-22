@@ -226,10 +226,11 @@ const firstLine = (s, n = 90) => {
   const l = String(s || '').trim().split('\n').find((x) => x.trim()) || '';
   return l.length > n ? l.slice(0, n) + '…' : l;
 };
-function toast(text, err = false) {
-  const t = h('div', { class: 'toast' + (err ? ' err' : ''), text });
+// ms：话比较长、要多留一会儿的才给，样子也换成能换行的那种
+function toast(text, err = false, ms = 0) {
+  const t = h('div', { class: 'toast' + (err ? ' err' : '') + (ms ? ' wide' : ''), text });
   $('toasts').append(t);
-  setTimeout(() => t.remove(), err ? 5000 : 2600);
+  setTimeout(() => t.remove(), ms || (err ? 5000 : 2600));
 }
 // 模型的显示名字，不写死对照表（出了新款不用改这里）：
 // 1. Antigravity 的型号最后一段是思考档位（gemini-4-neon-high）：只写名字、不写版本号，中、高两档不加字，
@@ -2639,13 +2640,18 @@ async function renderJobDetail() {
   logBox.scrollTop = logBox.scrollHeight;
   if (active) detailTimer = setTimeout(renderJobDetail, 1500);
 }
+// 返回看到的是哪份内容（副本的指纹，「阵型」页收下时要带上）；没读到、没等读完就关了或者又去看别的了，返回空的
+let diffTurn = 0;
 async function showDiff(j) {
+  const mine = ++diffTurn;
+  const left = () => mine !== diffTurn || !$('diffDlg').open;
   $('diffTitle').textContent = `${jobWorkerName(j)}的改动`;
   const body = $('diffBody');
   body.textContent = '读取中…';
   $('diffDlg').showModal();
   try {
-    const { diff } = await api(`/api/jobs/${enc(j.id)}/diff`);
+    const { diff, tree } = await api(`/api/jobs/${enc(j.id)}/diff`);
+    if (left()) return '';
     fill(
       body,
       diff.split('\n').map((l) => {
@@ -2656,8 +2662,10 @@ async function showDiff(j) {
         return h('div', { class: cls, text: l || ' ' });
       }),
     );
+    return tree || '';
   } catch (e) {
-    body.textContent = e.message;
+    if (!left()) body.textContent = e.message;
+    return '';
   }
 }
 
