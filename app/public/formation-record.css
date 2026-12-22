@@ -1,0 +1,91 @@
+/* 「阵型」页的成绩单（formation-record.js）：像一张纸，从上到下是一句话、每种做法一张小卡、一行一件活的表、一句结论。
+   颜色、圆角都用 style.css 开头的变量，深浅色跟着走；状态标签（.st-chip）、转圈（.spin）、切换（.seg）、悬停的小卡（.tl-tip）、
+   小字（.fm-note）都是现成的，这里只管排版 */
+.fr { position: relative; min-width: 0; padding: 18px 20px 20px; border-radius: var(--r-panel); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2), 0 6px 18px var(--glass-shade); font-size: 12.5px; line-height: 1.55; color: var(--ink2); font-variant-numeric: tabular-nums; }
+
+.fr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; }
+.fr-lead { flex: 1 1 320px; margin: 0; font-size: 15px; font-weight: 650; line-height: 1.5; color: var(--ink); text-wrap: balance; }
+.fr-meta { display: flex; gap: 8px; min-width: 0; max-width: 100%; margin: 0; white-space: nowrap; color: var(--ink3); }
+.fr-meta b { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink2); }
+/* 考到第几格了；有几批时切换看哪一批 */
+.fr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.fr-bar > .st-chip { padding: 2px 9px 2px 8px; }
+.fr-tabs { flex-wrap: wrap; max-width: 100%; }
+
+/* 每种做法一张小卡 */
+.fr-arms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.fr-arm { min-width: 0; padding: 12px 14px 11px; border-radius: var(--r-ctl); background: var(--sunk); }
+.fr-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.fr-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-height: 30px; margin: 4px 0; font-size: 13px; }
+.fr-big b { font-size: 24px; font-weight: 650; line-height: 1.25; color: var(--ink); }
+.fr-big small { margin-left: 4px; font-size: 12px; color: var(--ink3); }
+.fr-of { font-size: 16px; line-height: 30px; color: var(--ink3); }
+.fr-avg, .fr-than { margin: 0; }
+
+/* 成绩单：一行一件活，一列一种做法 */
+.fr-table { width: 100%; margin-top: 16px; border-collapse: collapse; table-layout: fixed; }
+.fr-table th { font-weight: 400; text-align: left; }
+.fr-table thead th { padding: 0 6px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line2); font-size: 12px; font-weight: 600; text-align: center; color: var(--ink2); }
+.fr-table thead th:first-child { width: 36%; padding-left: 2px; font-weight: 400; text-align: left; color: var(--ink3); }
+.fr-table tbody th { padding: 8px 12px 8px 2px; }
+.fr-table td { padding: 5px 3px; }
+.fr-table tbody tr + tr > * { border-top: 1px solid var(--line); }
+.fr-case { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13.5px; font-weight: 550; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+
+/* 一格：上面是记号，下面是花了多少的横杠。没有横杠的格，记号也和旁边的对齐 */
+.fr-cell { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 50px; padding: 8px 10px; border-radius: var(--r-ctl); }
+.fr-cell:hover { background: var(--hover); }
+.fr-cell:focus-visible { outline-offset: -2px; border-radius: var(--r-ctl); }
+.fr-mk { position: relative; flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
+.fr-mk::before, .fr-mk::after { position: absolute; left: 50%; top: 50%; box-sizing: border-box; }
+.fr-cell.is-pass > .fr-mk { color: var(--card); background: var(--st-done); }
+.fr-cell.is-pass > .fr-mk:not(.is-n)::after { content: ""; width: 10px; height: 6px; margin: -4.5px 0 0 -5px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.fr-cell.is-fail > .fr-mk { color: var(--st-blocked); box-shadow: inset 0 0 0 1.5px currentColor; }
+.fr-cell.is-fail > .fr-mk:not(.is-n)::before, .fr-cell.is-fail > .fr-mk:not(.is-n)::after { content: ""; width: 10px; height: 2px; margin: -1px 0 0 -5px; border-radius: 1px; background: currentColor; transform: rotate(45deg); }
+.fr-cell.is-fail > .fr-mk:not(.is-n)::after { transform: rotate(-45deg); }
+.fr-cell.is-todo > .fr-mk { border: 1.5px dashed var(--ink3); }
+/* 跑了几遍的写「2 / 3」：全对是实心的，全错是空心的，有对有错的在中间 */
+.fr-mk.is-n { width: auto; min-width: 48px; padding: 0 10px; border-radius: 999px; font-weight: 650; white-space: nowrap; }
+.fr-cell.is-some > .fr-mk { color: var(--ink); background: color-mix(in srgb, var(--st-done) 18%, transparent); }
+.fr-word { line-height: 22px; font-size: 12px; white-space: nowrap; color: var(--ink2); }
+/* --fr-w 是这一格占这一行最贵那格的几成，formation-record.js 填 */
+.fr-cost { display: block; width: min(104px, 100%); height: 4px; border-radius: 2px; background: var(--line); }
+.fr-cost > i { display: block; width: var(--fr-w); height: 100%; border-radius: inherit; background: var(--ink2); }
+.fr-cell:is(.is-void, .is-unfinished) > .fr-cost > i { background: var(--ink3); }
+
+/* 悬停的小卡：原因、名字里有一长串英文也要折行 */
+.fr-tip { overflow-wrap: anywhere; }
+
+.fr-legend { gap: 0 14px; margin-top: 10px; }
+.fr-say { margin-top: 14px; padding: 11px 14px; border-radius: var(--r-ctl); background: var(--sunk); font-size: 13.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.fr-say p { margin: 0; }
+.fr-say p + p { margin-top: 4px; }
+.fr-say b { font-weight: 650; }
+
+.fr-usual { margin: 10px 0 0; padding: 0 2px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+
+/* 窄的时候：小卡里的字分左右两边；表格一行变成一张小卡，做法竖着排，横杠拉满，上下好比长短 */
+@container fm (max-width: 480px) {
+  .fr { padding: 14px 12px; }
+  .fr-arms { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .fr-arm { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 10px; padding: 9px 12px; }
+  .fr-name { grid-area: 1 / 1; }
+  .fr-big { grid-area: 2 / 1; margin: 0; }
+  .fr-avg { grid-area: 1 / 2; text-align: right; }
+  .fr-than { grid-area: 2 / 2; text-align: right; }
+  .fr-table, .fr-table tbody, .fr-table tr, .fr-table th, .fr-table td { display: block; }
+  .fr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fr-table tbody tr { padding: 10px 10px 5px; border-radius: var(--r-ctl); box-shadow: inset 0 0 0 1px var(--line2); }
+  .fr-table tbody tr + tr { margin-top: 8px; }
+  .fr-table tbody tr + tr > * { border-top: 0; }
+  .fr-table tbody th { padding: 0 2px 4px; }
+  .fr-table td { padding: 0; }
+  .fr-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; min-height: 0; padding: 6px 2px; }
+  .fr-cell::before { content: attr(data-arm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fr-cost { grid-column: 1 / -1; width: 100%; }
+}
+
+/* 跑完一格亮一格：用成员栏现成的入场动效（style.css），放一次就停。系统设了「减少动态效果」就不动 */
+@media (prefers-reduced-motion: no-preference) {
+  .fr-cell.is-new > :is(.fr-mk, .fr-word) { animation: member-in 180ms ease-out; }
+}

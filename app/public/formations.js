@@ -1,5 +1,6 @@
 'use strict';
-// 「阵型」页：先选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、舞台、最近几局、用在任务上、战绩。
+// 「阵型」页：先选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、舞台、最近几局、用在任务上、战绩
+// （拿旧活考过的，战绩里先放成绩单，在 formation-record.js）。
 // 这里只看，不开局；唯一会存的是「用在任务上」：把选中的阵型写进任务的 formation，和任务面板里的「怎么做」是同一个字段、同一个接口。
 // 数据来自后台的 /api/formations。哪些阵型能选以它给的名单为准，INFO 只管每一种怎么说：后台加了新的，这里自动变成能选。
 // 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。任务名、项目名、原因都是别处写来的字，一律当纯文字放。
@@ -36,6 +37,8 @@
   ]);
 
   function load(force = false) {
+    // 成绩单自己读自己的：没读到不影响上面几块
+    window.formationRecord?.load(changeKey(), force, render);
     if (c.reading || document.hidden || partsCooling(KEY)) return;
     const key = changeKey();
     if (!force && c.at && !c.error) {
@@ -330,17 +333,19 @@
     ]);
   }
 
-  // 只写真实的数，不下结论
+  // 只写真实的数，不下结论。拿旧活考过的成绩单在上面，平时走完的局在下面
   function drawScore() {
     const rows = c.data.formations.map((f) => {
       const done = num(c.data.totals[f.name]?.done);
       const avg = num(c.data.totals[f.name]?.avgFresh);
       return [f.name, !done ? '还没走完过' : avg ? `走完 ${done} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${done} 局，用量记录不全，算不出平均`];
     });
-    put(box.scoreList, rows, () => [
+    const usual = () => [
       h('ul', { class: 'fm-score' }, rows.map(([name, text]) => h('li', {}, h('b', { text: name }), h('span', { text })))),
       h('p', { class: 'fm-note' }, h('b', { text: '还没攒够，现在看不出哪种更好' }), h('span', { text: '只数走完的局；平均只算用量记录齐全的。' })),
-    ]);
+    ];
+    const record = window.formationRecord;
+    put(box.scoreList, [rows, record?.view()], () => (record ? record.draw(usual()) : usual()));
   }
 
   // ---------- 去设置打开 ----------
