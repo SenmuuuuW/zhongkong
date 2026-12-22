@@ -1566,7 +1566,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     );
     const howField = h('div', { class: 'field' }, h('span', { text: '怎么做' }), h('div', { class: 'how-pick', role: 'group', 'aria-label': '怎么做' }, howBtns));
     const drawHow = () => {
-      howField.hidden = !hows.length || st.status === 'done' || roleForWho(st.who)?.mode !== 'write';
+      howField.hidden = !hows.length || !canPickHow(st.who, st.status);
       ['', ...hows].forEach((key, i) => {
         howBtns[i].classList.toggle('on', st.formation === key);
         howBtns[i].setAttribute('aria-pressed', String(st.formation === key));

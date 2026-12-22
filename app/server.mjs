@@ -21,7 +21,7 @@ import { followModels } from '../lib/model-follow.mjs';
 import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
-import { FORMATIONS, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
+import { FORMATIONS, pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
 import { avatarEntryMeta } from '../lib/avatar-meta.mjs';
 import { buildSidebar } from '../lib/sidebar.mjs';
@@ -652,6 +652,11 @@ async function handleApi(req, res, url) {
   // 任务面板里看一局怎么跑：这件任务最近 10 局
   if (method === 'GET' && parts[1] === 'runs' && parts.length === 2) {
     return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
+  }
+
+  // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
+  if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
+    return send(res, 200, pageFormations());
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {
