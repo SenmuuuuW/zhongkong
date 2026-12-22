@@ -23,7 +23,10 @@
     done: { text: '做完了', mark: 'ok' },
     skipped: { text: '跳过', mark: 'skip' },
     failed: { text: '没做成', mark: 'bad' },
+    stopped: { text: '停下了', mark: 'skip' },
   };
+  // 整局被停掉（你停的、到了花费上限）时，后台把正在做的那一步、那几个分身也记成 failed：那是停下了，不是没做成
+  const stepState = (run, s) => (run?.status === 'stopped' && s.state === 'failed' ? 'stopped' : s.state);
   const num = (n) => (Number(n) > 0 ? Number(n) : 0);
   const words = (s) => String(s ?? '').trim();
 
@@ -167,7 +170,7 @@
     const bare = num(run.cost?.unmetered);
     return [
       ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !(s.state === 'skipped' && unitOf(run) === '轮')
-        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
+        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[stepState(run, s)].text : ''}：${words(s.note)}` })
         : null)),
       ...stepsOf(run).map((s, i) => (words(s.barred) && !whyText(run).includes(words(s.barred))
         ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 轮不算数：${words(s.barred)}` })
@@ -191,14 +194,15 @@
   function stepEl(run, s, i, fold) {
     const n = stepNo(s, i);
     const unit = unitOf(run);
-    const st = STEP_ST[s.state];
+    const state = stepState(run, s);
+    const st = STEP_ST[state];
     const who = seatOf(run, s.seat);
     const score = unit === '轮' ? roundScore(run, s) : null;
     const marks = unit === '轮' ? roundMarks(s) : [];
     const clones = clonesText(s);
     const cost = stepCost(run, n);
     const job = s.last || s.jobId;
-    const attrs = { class: 'run-step' + (st ? ` is-${s.state}` : ''), 'aria-current': s.state === 'running' ? 'step' : null };
+    const attrs = { class: 'run-step' + (st ? ` is-${state}` : ''), 'aria-current': s.state === 'running' ? 'step' : null };
     const kids = [
       h('span', { class: 'run-n' }, who.r ? avatar(who.r) : null, `第 ${n} ${unit}`),
       who.name ? h('b', { class: 'run-who', text: who.name }) : null,
@@ -306,7 +310,7 @@
       if (root.hidden) return;
       for (const box of root.querySelectorAll('[data-runs]')) sync(box, force);
     },
-    RUN_ST, STEP_ST, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    RUN_ST, STEP_ST, stepState, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
     unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText,
   };
 })();

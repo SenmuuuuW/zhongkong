@@ -510,7 +510,13 @@ test('四种状态：头上写阵型、状态、多久了、花了多少；停�
     const { el, textOf } = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note }] });
     return el.querySelectorAll('.run-note').map(textOf);
   };
-  assert.deepEqual([await notes('你叫停的'), await notes('额度用完')], [[], ['第 2 步没做成：额度用完']]);
+  assert.deepEqual([await notes('你叫停的'), await notes('额度用完')], [[], ['第 2 步停下了：额度用完']]);
+
+  // 后台把停掉的那一步也记成 failed：是停下了，不写没做成，也不标红
+  const cut = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note: '你叫停的' }] });
+  const cell = cut.el.querySelectorAll('.run-step')[1];
+  assert.match(cut.textOf(cell), /^第 2 步 审查官 停下了/);
+  assert.deepEqual([cell.className, cell.querySelector('.run-st').children[0].className], ['run-step is-stopped', 'pl-mk is-skip']);
 });
 
 test('五种步骤状态：从左到右一步一格，记号形状各不同；跳过和没做成的写原因；点一格打开那项外派任务', async () => {

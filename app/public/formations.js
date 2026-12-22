@@ -6,7 +6,7 @@
 // 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。任务名、项目名、原因都是别处写来的字，一律当纯文字放。
 
 (() => {
-  const { RUN_ST, STEP_ST, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf } = window.runsView;
+  const { RUN_ST, STEP_ST, stepState, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf } = window.runsView;
 
   // 名字 → [怎么打, 适合什么活]。没开放的那几种写「还没开放」，不写适合什么活
   const INFO = {
@@ -160,13 +160,13 @@
       // 派出去了、还在排队的，不说「正在做」
       const job = run ? jobById(s.last || s.jobId) : null;
       const waits = run ? s.state === 'running' && job?.status === 'queued' : !lead && !!now?.queued;
-      const st = !run ? null : waits ? { text: queueText(job), mark: 'queued' } : STEP_ST[s.state] || null;
+      const st = !run ? null : waits ? { text: queueText(job), mark: 'queued' } : STEP_ST[stepState(run, s)] || null;
       return {
         n, part: PART[part] || '', name: who.name,
         engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run || lead ? '' : prettyModel(now?.model),
         cover: by.cover ? `${tempName()}接替` : '',
         url: r.avatarUrl, crop: r.crop?.card, color: r.color,
-        waits, now: s.state === 'running', state: STEP_ST[s.state] ? s.state : '', st,
+        waits, now: s.state === 'running', state: STEP_ST[s.state] ? stepState(run, s) : '', st,
       };
     });
   }

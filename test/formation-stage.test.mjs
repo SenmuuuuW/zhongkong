@@ -482,6 +482,10 @@ test('循环，第 1 轮正在验收：圆环转着，去的那条线亮着，�
   // 停下来了、那一轮却没验：不说正在验收
   const off = await show(loop([{ ...DID, state: 'done' }], { ...ENDED, status: 'stopped', reason: '你叫停的' }));
   assert.deepEqual([off.gate(), off.bars()[0], off.says()[0]], [['没验', '停在第 1 轮', 'is-stop', null], ['', '没验', '', null], '第 1 轮，没验']);
+
+  // 写到一半被停掉的那一轮，后台记成 failed：写停下了，不写没做成、不标红
+  const cut = await show(loop([tested(3, 8, { best: true }), { ...DID, state: 'failed', note: '你叫停的' }], { ...ENDED, status: 'stopped', reason: '你叫停的' }));
+  assert.deepEqual([cut.bars()[1], cut.says()[1], cut.texts('.fm-who')[0]], [['', '停下了', '', null], '第 2 轮，停下了', '再改 后端大师 Codex 停下了']);
 });
 
 test('循环，第 3 轮正在写、第 2 轮最好：看得出第几轮、哪一轮最好、过了几条；台上是第 3 轮的人', async () => {
@@ -668,6 +672,11 @@ test('蜂群，分身在做什么：Claude Code 报的英文换成中文，认�
   const h = await show(swarm({ state: 'running', clones: doing.map((d, i) => clone(`第 ${i + 1} 块`, 'running', d)) }));
   assert.deepEqual(h.texts('.fs-doing'), ['在看 lib/a.mjs', '在写 b.txt', '在改 设置.js', '在搜 TODO', '在找 **/*.md', '在看文件', '在跑命令', 'Thinking hard']);
   assert.equal(says(h)[0], '第 1 块，正在做：在看 lib/a.mjs');
+});
+
+test('蜂群，整局停掉了：没写完的分身写停下了，不写没做成、不标红', async () => {
+  const h = await show(swarm({ state: 'failed', note: '你叫停的', clones: [clone('登录页', 'done'), clone('接口', 'failed')] }, { ...ENDED, status: 'stopped', reason: '你叫停的' }));
+  assert.deepEqual([looks(h), says(h)], [['is-done', 'is-stopped'], ['登录页，做完了', '接口，停下了']]);
 });
 
 test('蜂群，有没做成的：标出来，线也是红的', async () => {

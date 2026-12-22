@@ -903,6 +903,7 @@ test('页面：到花费上限被停的，格子和卡片都写明；花费被�
   const thrice = pageHarness({ batches: await recordOf(t, batchOf('三遍', [['c1', '断网自动重试', { 单挑: ['PFF', 200000], 写审改: ['OPO', 600000] }]], { ...TWO, repeats: 3 })) });
   await thrice.open();
   assert.equal(thrice.texts('.fr-arm')[1], '写、审、改 做对 1 / 3 遍 平均一遍用量 60 万 花费没法比 2 遍到花费上限停的');
+  assert.equal(thrice.text('.fr-lead'), '拿你做过的活，让几种做法各重做 3 遍，用当年的测试判对错。');
 });
 
 test('页面：用量没记全的，格子里写没算全，卡片上不写平均；一点都没记的，不写成花了 0', async (t) => {
