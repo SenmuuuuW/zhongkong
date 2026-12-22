@@ -194,17 +194,17 @@ test('任务上选「怎么做」：新加、批量加、修改都认，空的�
 
   const before = C.readText(C.tasksFile('甲'));
   for (const bad of ['轮流', 'constructor', '__proto__', 1, true, ['单挑'], {}]) {
-    assert.throws(() => C.addTask('甲', { title: '不该加上', formation: bad }), /只能选 单挑、写审改、循环/, String(bad));
-    assert.throws(() => C.updateTask('甲', 't1', { formation: bad }), /只能选 单挑、写审改、循环/, String(bad));
+    assert.throws(() => C.addTask('甲', { title: '不该加上', formation: bad }), /只能选 单挑、写审改、循环、蜂群，/, String(bad));
+    assert.throws(() => C.updateTask('甲', 't1', { formation: bad }), /只能选 单挑、写审改、循环、蜂群，/, String(bad));
     const r = await post('/t1', { formation: bad });
     assert.equal(r.code, 400);
-    assert.match(r.body.error, /只能选 单挑、写审改、循环/);
+    assert.match(r.body.error, /只能选 单挑、写审改、循环、蜂群，/);
     assert.equal((await post('/batch', { tasks: [{ ...row('p'), formation: bad }] })).code, 400);
   }
   assert.equal(C.readText(C.tasksFile('甲')), before);
 
   // 命令行
-  assert.match(zk(['task', 'help']), /--formation[^]*单挑 或 写审改 或 循环/);
+  assert.match(zk(['task', 'help']), /--formation[^]*单挑 或 写审改 或 循环 或 蜂群/);
   zk(['task', 'add', '命令加的', '--formation', '写审改']);
   const id = C.loadTasks('甲').tasks.at(-1).id;
   assert.equal(task(id).formation, '写审改');
@@ -219,7 +219,7 @@ test('任务上选「怎么做」：新加、批量加、修改都认，空的�
   assert.doesNotMatch(line(), /怎么做/);
   const wrong = spawnSync(process.execPath, [path.join(home, 'lib/zk.mjs'), 'task', 'set', id, '--formation', '轮流'], { cwd: project, env: f.env, encoding: 'utf8' });
   assert.notEqual(wrong.status, 0);
-  assert.match(wrong.stderr, /没有「轮流」这种做法，只能选 单挑、写审改、循环/);
+  assert.match(wrong.stderr, /没有「轮流」这种做法，只能选 单挑、写审改、循环、蜂群，/);
 });
 
 test('用户选了「怎么做」：项目经理的上下文里带上该用哪条命令，每个对话说一次、改了再说；总开关关着不提', async (t) => {
@@ -275,6 +275,18 @@ test('用户选了「怎么做」：项目经理的上下文里带上该用哪�
   C.updateTask('甲', 't2', { formation: '写审改' }, 'user');
   f.config({});
   assert.doesNotMatch(hook(), /zk run/);
+});
+
+test('用户选了蜂群：写的人用的不是 Claude Code，给项目经理的命令里带上换它；本来就是的不带', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  f.config({ formations: { enabled: true } });
+  for (const who of ['backend', 'frontend', 'partner']) C.addTask('甲', { title: '几块活', who, formation: '蜂群' });
+  assert.deepEqual(C.taskContext('甲').join('\n').split('\n').slice(1), [
+    '- t1「几块活」用户选了蜂群：用 zk run 蜂群 <项目目录> - --task t1 --engine claude 开局',
+    '- t2「几块活」用户选了蜂群：用 zk run 蜂群 <项目目录> - --task t2 --who frontend 开局',
+    '- t3「几块活」用户选了蜂群：用 zk run 蜂群 <项目目录> - --task t3 --who partner --engine claude 开局',
+  ]);
 });
 
 async function reminderFixture(t) {

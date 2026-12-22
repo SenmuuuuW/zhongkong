@@ -43,13 +43,13 @@ test('接口：一局都没有时也给开放的阵型和现在会上场的人�
   const f = await server(t);
   const model = (id) => f.C.findRole(id).model;
   const rest = {
-    formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }, { name: '循环', steps: ['write', 'again', 'again', 'again'] }],
+    formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }, { name: '循环', steps: ['write', 'again', 'again', 'again'] }, { name: '蜂群', steps: ['lead'] }],
     seats: {
       writer: { role: 'backend', name: '后端大师', engine: 'codex', model: model('backend') },
       reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: model('reviewer') },
     },
     runs: [],
-    totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null }, 循环: { done: 0, avgFresh: null } },
+    totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null }, 循环: { done: 0, avgFresh: null }, 蜂群: { done: 0, avgFresh: null } },
   };
   assert.deepEqual(await f.get(), { enabled: true, ...rest });
   f.config({ formations: { enabled: false } });
@@ -131,7 +131,7 @@ test('接口：战绩只数走完的局，平均只用用量记录齐全的算�
   play('done', [null], { formation: '写审改' });
 
   const totals = async () => (await f.get()).totals;
-  const now = { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null }, 循环: { done: 0, avgFresh: null } };
+  const now = { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null }, 循环: { done: 0, avgFresh: null }, 蜂群: { done: 0, avgFresh: null } };
   assert.deepEqual(await totals(), now);
   assert.deepEqual(await totals(), now, '再问一次还是这个数');
   f.C.updateJob(`cc-${later.id}-0`, { usage: { input: 70, output: 10 } });

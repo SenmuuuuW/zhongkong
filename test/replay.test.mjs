@@ -551,6 +551,14 @@ test('从三家的运行记录里取工具调用，名字统一；换了家接�
   assert.ok(fromClaude.every((e) => e.job === claude.id && e.engine === 'claude' && e.cwd === dir));
   assert.deepEqual(check(fromClaude).hits.map((h) => [h.index, h.rule]), [[2, 'subagent']]);
 
+  // 蜂群的主将本来就要带分身，不作废；它的分身去看不许看的地方，照样作废
+  const lead = (id, tool, file_path) => check(s.R.eventsFromJob(save({ id, kind: 'claude', clones: 3 },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Task', input: { description: '写求和', prompt: '只改 src/a.js' } }] } },
+    { type: 'assistant', parent_tool_use_id: 'a', message: { content: [{ type: 'tool_use', id: 'b', name: tool, input: { file_path } }] } })));
+  const split = lead('cc-0101-000006-ffff', 'Edit', 'src/a.js');
+  assert.deepEqual([split.voided, split.hits, split.review, split.events], [false, [], [], 2]);
+  assert.deepEqual(lead('cc-0101-000007-abab', 'Read', path.join(s.root, '甲', 'a.js')).hits.map((h) => [h.index, h.rule]), [[1, 'read-forbidden']]);
+
   const codex = save({ id: 'cx-0101-000002-bbbb', kind: 'codex' },
     { type: 'item.started', item: { id: '1', type: 'command_execution', command: "bash -lc 'ls'" } },
     { type: 'item.completed', item: { id: '1', type: 'command_execution', command: "bash -lc 'ls'", exit_code: 0 } },
@@ -895,7 +903,10 @@ test('命令入口：validate 逐件说能不能用，哪件不行、为什么�
   assert.match(bad('--batch', '试'), /要写 --max-tokens <每格最多花多少新用量>，没有默认值/);
   assert.match(bad('--batch', '试', '--max-tokens', '很多'), /--max-tokens 要填正整数/);
   assert.match(bad('--batch', '试', '--max-tokens', '1000', '--only', '题二'), /考题文件里没有：题二/);
-  assert.match(bad('--batch', '试', '--max-tokens', '1000', '--arms', '单挑,乱写'), /没有这种做法：乱写。可选：单挑、自查、写审改/);
+  assert.match(bad('--batch', '试', '--max-tokens', '1000', '--arms', '单挑,乱写'), /没有这种做法：乱写。可选：单挑、自查、写审改、蜂群/);
+  for (const engine of [[], ['--engine', 'codex']]) {
+    assert.match(bad('--batch', '试', '--max-tokens', '1000', '--arms', '单挑,蜂群', ...engine), /蜂群要由 Claude Code 带分身，加上 --engine claude 再跑/);
+  }
   assert.match(bad('--batch', '试', '--max-tokens', '1000', '--快点', '1'), /不认得 --快点/);
   assert.ok(!fs.existsSync(path.join(s.C.STATE, 'replays')));
 });
