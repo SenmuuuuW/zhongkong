@@ -1,11 +1,12 @@
 'use strict';
-// 看一局怎么跑：一件任务是用阵型跑的（单挑、写审改、循环），点开任务就在面板最上面看到走到第几步、哪个职位在做、花了多少，
+// 看一局怎么跑：一件任务是用阵型跑的（单挑、写审改、循环、蜂群），点开任务就在面板最上面看到走到第几步、哪个职位在做、花了多少，
 // 走完了看验收单。这里只看；开打、停下、收下、不要在「阵型」页，点最下面的「去阵型页看」过去。
 // 数据来自后台的 /api/runs；没有这个接口、这件任务没有局时，这一块藏着、不占地方。
 // 和「分工」同一套做法（monitor.js 的 partsBox）：自己读、自己刷新，只重画自己这一块，面板别处正在改的字不动；
 // 展开着的全文和键盘焦点由 keepFold 放回去。flow.js 用 window.runsView 的 box（放进面板）和 refresh（页面每次刷新时调）。
 // formation、reason、note、text 这些都是别处写来的字，一律当纯文字放。
-// 状态的说法、记号、花费写法「阵型」页（formations.js、formation-open.js）也用，从 window.runsView 拿，不另写一份
+// 状态的说法、记号、花费写法，循环一轮过了几条、蜂群带了几个分身，「阵型」页（formations.js、formation-stage.js、formation-open.js）也用，
+// 从 window.runsView 拿，不另写一份
 
 (() => {
   // 认不出的状态不写字，免得把英文露出来
@@ -103,6 +104,53 @@
   const markEl = (mark) => (mark ? h('i', { class: `pl-mk is-${mark}`, 'aria-hidden': 'true' }) : h('span', { class: 'spin', 'aria-hidden': 'true' }));
   const stepNo = (s, i) => s.step ?? i + 1;
   const stepsOf = (run) => (Array.isArray(run.steps) ? run.steps : []).filter(Boolean);
+
+  // ---------- 循环的一轮、蜂群的分身 ----------
+  // 循环的一步就是一轮
+  const unitOf = (run) => (words(run.formation) === '循环' ? '轮' : '步');
+  // 走到哪一轮：正在做、正在验收的那一轮；停下了、走完了就是最后走过的那一轮。一轮都还没走就是第 1 轮
+  const roundAt = (run) => stepsOf(run).filter((s) => ['running', 'done', 'failed'].includes(s.state)).at(-1) || stepsOf(run)[0] || null;
+  // 过了就停，不一定走满，所以没走完时写「最多 4 轮」
+  function roundText(run) {
+    const steps = stepsOf(run);
+    const at = roundAt(run);
+    const n = at ? stepNo(at, steps.indexOf(at)) : 1;
+    if (run.status === 'done') return `共 ${n} 轮`;
+    return `${run.status === 'running' ? '' : '停在'}第 ${n} 轮，最多 ${steps.length} 轮`;
+  }
+  // 过没过只认验收命令全过、而且这一轮算数；测试全过、别的命令没过的不算
+  const roundPassed = (s) => num(s.checks?.total) > 0 && s.checks.passed === s.checks.total && !s.barred;
+  // 这一轮过了多少，没验过是 null。text 给人看；part 是占满格的多少（0 到 1）；of 是数的什么，passed、total 数不出来时是 null。
+  // 数得出测试的看测试，满格是各轮里跑得最多的那一轮：代码写坏、只跑起来 1 条的那轮不会显得很高。
+  // 整局都数不出测试的，看过了几条验收命令；命令只有一条、或者只有这一轮数不出来的，就只说过没过
+  function roundScore(run, s) {
+    const cmds = num(s.checks?.total);
+    if (!cmds) return null;
+    const ok = num(s.checks.passed);
+    const most = Math.max(...stepsOf(run).map((x) => num(x.tests?.total)));
+    const total = num(s.tests?.total);
+    if (total) {
+      const passed = num(s.tests.passed);
+      return { of: '测试', passed, total, part: passed / most, text: `${passed} / ${total}` };
+    }
+    if (!most && cmds > 1) return { of: '命令', passed: ok, total: cmds, part: ok / cmds, text: `命令 ${ok} / ${cmds}` };
+    return { of: '', passed: null, total: null, part: ok === cmds ? 1 : 0, text: ok === cmds ? '过了' : '没过' };
+  }
+  // 这一轮的记号。不算数的原因鼠标放上去看
+  const roundMarks = (s) => [
+    s.best ? ['最好', roundPassed(s) ? 'done' : 'doing'] : null,
+    s.barred ? ['不算数', 'blocked', words(s.barred)] : null,
+    s.undone ? ['撤掉了', 'todo'] : null,
+  ].filter(Boolean).map(([text, st, why]) => h('span', { class: `st-chip st-${st}`, title: why || null, text }));
+  const clonesOf = (s) => (Array.isArray(s.clones) ? s.clones : []).filter(Boolean);
+  // 主将带了几个分身。没列全的（clonesMore）不知道一共做完几个，就只写带了几个
+  function clonesText(s) {
+    const list = clonesOf(s);
+    const more = num(s.clonesMore);
+    if (!list.length && !more) return '';
+    return `带了 ${list.length + more} 个分身${more ? '' : `，做完 ${list.filter((c) => c.state === 'done').length} 个`}`;
+  }
+
   // 停在半路、被停掉的写原因
   const whyText = (run) => (run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '');
   function whyEl(run) {
@@ -110,13 +158,13 @@
     return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
   }
   // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
-  // 和上面写的「原因」一模一样的不再写一遍
+  // 和上面写的「原因」一模一样的不再写一遍；循环过了以后，后面几轮为什么不用做看得出来，也不写
   function noteEls(run) {
     const going = num(run.cost?.running);
     const bare = num(run.cost?.unmetered);
     return [
-      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run)
-        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 步${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
+      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !(s.state === 'skipped' && unitOf(run) === '轮')
+        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
         : null)),
       going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,
       bare ? h('div', { class: 'cost-note', text: `有 ${bare} 项外派没有用量记录，没算进来` }) : null,
@@ -132,18 +180,25 @@
     const by = Array.isArray(run.cost?.byStep) ? run.cost.byStep : [];
     return by.filter((x) => x && String(x.step) === String(n)).reduce((sum, x) => sum + num(x.fresh), 0);
   }
-  // 一步一格。派出去过的是按钮，点了看那项外派任务（中途换人、接着做过的看最后那一项）；还没派的只是一格字
+  // 一步一格，循环是一轮一格，多写这一轮过了几条、是不是最好的；蜂群多写带了几个分身。
+  // 派出去过的是按钮，点了看那项外派任务（中途换人、接着做过的看最后那一项）；还没派的只是一格字
   function stepEl(run, s, i, fold) {
     const n = stepNo(s, i);
+    const unit = unitOf(run);
     const st = STEP_ST[s.state];
     const who = seatOf(run, s.seat);
+    const score = unit === '轮' ? roundScore(run, s) : null;
+    const marks = unit === '轮' ? roundMarks(s) : [];
+    const clones = clonesText(s);
     const cost = stepCost(run, n);
     const job = s.last || s.jobId;
     const attrs = { class: 'run-step' + (st ? ` is-${s.state}` : ''), 'aria-current': s.state === 'running' ? 'step' : null };
     const kids = [
-      h('span', { class: 'run-n' }, who.r ? avatar(who.r) : null, `第 ${n} 步`),
+      h('span', { class: 'run-n' }, who.r ? avatar(who.r) : null, `第 ${n} ${unit}`),
       who.name ? h('b', { class: 'run-who', text: who.name }) : null,
       st ? h('span', { class: 'run-st' }, markEl(st.mark), h('span', { text: st.text })) : null,
+      score || marks.length ? h('span', { class: 'run-score' }, score ? h('b', { text: score.text }) : null, marks) : null,
+      clones ? h('span', { class: 'run-clones', text: clones }) : null,
       cost ? h('span', { class: 'run-used', text: `用量 ${tokenText(cost)}` }) : null,
     ];
     return h('li', {}, job
@@ -208,7 +263,7 @@
       pickEl(box, key, runs, at),
       headEl(run),
       whyEl(run),
-      steps.length ? h('ol', { class: 'run-steps', 'aria-label': '每一步' }, steps.map((s, i) => stepEl(run, s, i, fold))) : null,
+      steps.length ? h('ol', { class: 'run-steps', 'aria-label': `每一${unitOf(run)}` }, steps.map((s, i) => stepEl(run, s, i, fold))) : null,
       noteEls(run),
       receiptEl(run, fold),
       h('button', { class: 'link run-go', type: 'button', 'data-fold': `${fold}:stage`, text: '去阵型页看', onclick: () => toStage(box, run) }),
@@ -246,5 +301,6 @@
       for (const box of root.querySelectorAll('[data-runs]')) sync(box, force);
     },
     RUN_ST, STEP_ST, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, clonesOf, clonesText,
   };
 })();

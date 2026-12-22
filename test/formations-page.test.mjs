@@ -592,7 +592,7 @@ test('左边栏点「阵型」进得来；中控重启、页面重新载入后�
   assert.match(html, /id="formationsView" hidden>[\s\S]*?<h1>阵型<\/h1>[\s\S]*?id="fmBody"/);
   assert.match(html, /<dialog id="formationDlg"[^>]*aria-labelledby="fmDlgTitle"/);
   assert.match(html, /<link rel="stylesheet" href="\/formations\.css"/);
-  const order = ['app', 'monitor', 'runs', 'formation-open', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
+  const order = ['app', 'monitor', 'runs', 'formation-stage', 'formation-record', 'formation-open', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), '要排在它用到的几个脚本后面');
 });
 
@@ -681,13 +681,13 @@ test('有局在跑：不用点就是它，正在做的突出、做完的打勾�
   assert.equal(h.text('.fm-where'), '现在派活，会是他们上场');
 });
 
-test('循环停下来：写停在最后做完的那一轮，不算还没开始的', async () => {
+test('循环停下来：一步叫一轮，写停在最后做完的那一轮，不算还没开始的', async () => {
   const round = (step, state) => ({ ...LIVE.steps[0], step, state, ...(state === 'planned' ? { jobId: null, last: null, engine: null } : {}) });
   const loop = { ...STUCK, formation: '循环', reason: '连着 2 轮没比第 1 轮更好', steps: [round(1, 'done'), round(2, 'done'), round(3, 'done'), round(4, 'planned')] };
   const h = pageHarness({ data: withRuns(loop) });
   await h.open();
   h.all('.fm-row')[0].fire('click');
-  assert.match(h.text('.fm-where'), /^停在第 3 步，共 4 步 /);
+  assert.match(h.text('.fm-where'), /^停在第 3 轮，最多 4 轮 /);
 });
 
 test('最近几局：一行一局，点一行舞台换成那一局，刷新也不跳走；停在半路的写停在第几步、为什么', async () => {

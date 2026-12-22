@@ -132,8 +132,19 @@ test('只有蜂群的主将带 Agent 和那几个环境变量：续接、单挑�
   const prompt = args(lead)[1];
   for (const s of ['拆不出两块互不相干的', '只能改哪些文件', '做到什么算完', '两个分身不能改同一个文件', '一次最多 3 个，多的会被直接拒绝，不排队']) assert.ok(prompt.includes(s), `派活单里没有「${s}」`);
   assert.equal(lead.task, '做个小功能', '怎么带分身不写进派活单原文，换人接着做时看不到');
-  // 去掉那两处 Agent 和最后那段说明，和不带分身的同一张单一字不差
-  assert.deepEqual(args(lead).filter((a) => a !== 'Agent').map((a) => a.replace(/,Agent$/, '').replace(/\n\n# 你是主将，[^]*$/, '')), args({ ...lead, clones: undefined }));
+  // 只多一个 Agent。改文件的工具不在它的放行名单里：写进去等于副本外面也能改；也不许把分身开到别的副本里
+  const solo = { ...lead, clones: undefined };
+  const list = (job, flag) => {
+    const rest = args(job).slice(args(job).indexOf(flag) + 1);
+    const end = rest.findIndex((a) => a.startsWith('--'));
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  assert.deepEqual(list(lead, '--tools'), [`${list(solo, '--tools')[0]},Agent`]);
+  assert.deepEqual(list(lead, '--allowedTools'), ['Read', 'Glob', 'Grep', 'Agent']);
+  assert.deepEqual(list(lead, '--disallowedTools'), [...list(solo, '--disallowedTools'), 'Agent(isolation:worktree)', 'Agent(isolation:remote)']);
+  // 别的参数和派活单，去掉最后那段说明，和不带分身的同一张单一字不差
+  const others = (job) => [...args(job).slice(0, args(job).indexOf('--tools')), ...list(job, '--effort')].map((a) => a.replace(/\n\n# 你是主将，[^]*$/, ''));
+  assert.deepEqual(others(lead), others(solo));
   assert.match(args(again)[1], /这次开不了分身，没做完的你自己做完。/);
   for (const job of f.C.readJobs().filter((j) => ![lead.id, again.id].includes(j.id))) assert.doesNotMatch(args(job).join('\n'), /分身/, job.id);
 
@@ -234,12 +245,15 @@ test('跑到一半换了人、断网重来：接着写的那张不带分身，�
   const quota = await broken("say({ type: 'result', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) + 3600) });",
     { failover: { enabled: true, writeOrder: ['codex'] } });
   assert.deepEqual([quota.f.calls(), quota.next.kind, quota.next.task], [['claude-write', 'write'], 'codex', '做个小功能']);
-  assert.match(quota.next.handoff, /它可能带着几个分身一起写，有的文件只写了一半[^]*你一个人接着做，不要开分身。/);
-  assert.match(quota.text, /\n分身：带了 2 个，写登录页、写注册页（没做完）。中途换了人，后半段没带分身\n/);
+  assert.match(quota.next.handoff, /前面可能带着几个分身一起写，有的文件只写了一半[^]*你一个人接着做，不要开分身。/);
+  assert.match(quota.text, /\n分身：带了 2 个，写登录页、写注册页（中途停了，接着做的人收的尾，看一眼这块）。中途换了人，后半段没带分身\n/);
 
   const net = await broken("say({ type: 'result', is_error: true, result: 'API Error: ECONNRESET' });", { netRetry: { max: 3, delaysMin: [0, 0, 0] } });
   assert.deepEqual([net.f.calls(), net.next.kind, net.next.netRetryCount], [['claude-write', 'claude-write'], 'claude', 1]);
-  assert.match(net.text, /\n分身：带了 2 个，写登录页、写注册页（没做完）。中途断过，接着写的那段没带分身\n/);
+  assert.match(net.text, /\n分身：带了 2 个，写登录页、写注册页（中途停了，接着做的人收的尾，看一眼这块）。中途断过，接着写的那段没带分身\n/);
+  // 重来的那张自己不带 clones，它再换人时照样提醒：前面有主将带着分身写过
+  const { handoffData } = await net.f.mod('relay');
+  assert.match(handoffData(net.next, 'codex', '额度用完了').handoff, /前面可能带着几个分身一起写/);
 });
 
 test('页面上的分身：在做、做完、没做完分得清，被拒绝没开成的不算，主将停了还在做的算没做完；名字里的路径换掉、太长的截短；最多给 20 个，在做的一定在', async (t) => {
@@ -305,6 +319,12 @@ test('页面上的分身：在做、做完、没做完分得清，被拒绝没�
   look([], { status: 'failed', ended: at('30') });
   f.C.saveJob({ id: 'cx-0102-003000-abcd', kind: 'codex', mode: 'write', run: run.id, status: 'done', started: at('30'), ended: at('40') });
   assert.equal(line('cx-0102-003000-abcd'), '分身：一个没带。中途换了人，后半段没带分身');
+});
+
+test('有个分身中途停了、主将自己收了尾：这一局照样走完，验收单说清是谁收的尾，不写成没做完', async (t) => {
+  const f = await swarm(t, { claude: `${print(started('a1', '写登录页'), ended('a1'), started('a2', '写注册页'), ended('a2', 'failed'))}\n${WRITE}` });
+  const text = f.zk(['wait', f.go()]);
+  assert.match(text, /\n分身：带了 2 个，写登录页、写注册页（中途停了，主将收的尾，看一眼这块）\n/);
 });
 
 test('拆不开、一个分身都没开：照样走完，页面上没有分身，验收单写明是主将自己写的；设置里改成 2 个，主将最多就带 2 个', async (t) => {
