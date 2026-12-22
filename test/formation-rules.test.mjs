@@ -241,7 +241,7 @@ test('GET /api/runs：没走到的步也列出来，在跑的那步带现在这�
   job('cc-new', { substituteFor: 'cc-mid' });
 
   const { runs: [seen] } = await get('?project=甲&task=t1');
-  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'steps', 'cost', 'receipt'].sort());
+  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'steps', 'cost', 'receipt', 'outcome'].sort());
   assert.deepEqual([seen.id, seen.formation, seen.status, seen.reason, seen.taskId, seen.ended, seen.maxTokens, seen.checks, seen.receipt],
     [run.id, '写审改', 'running', null, 't1', null, 3000000, ['测试'], null]);
   assert.deepEqual(seen.seats, { writer: { role: '写手', engine: 'claude' }, reviewer: { role: '已删掉的职位' } });
