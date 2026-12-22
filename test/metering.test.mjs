@@ -126,9 +126,12 @@ test('Claude Code：中间那单崩了没写结束时间、过后才补上、记
   next('cc-d', 'cc-c', 13, [200, 50, 5000, 150]);
   next('cc-e', 'cc-d', 14, [230, 60, 6000, 180]);
   assert.deepEqual([used(f, 'cc-d'), used(f, 'cc-e')], [[10, 100, 5, 1], [40, 1000, 30, 1]]);
-  // 排着队还没开始的不碍事
-  job(f, 'cc-wait', 'claude', [at(2, 13, 30)], { ...resume('cc-d', S), status: 'queued' });
-  assert.deepEqual(used(f, 'cc-e'), [40, 1000, 30, 1]);
+  // 从没跑起来过的不碍事：还在排队的、排着队被取消的、运行器没起来就停了的
+  for (const [ended, more] of [[undefined, { status: 'queued', queuedAt: iso(at(2, 13, 30)) }],
+    [at(2, 13, 40), { status: 'stopped', queuedAt: iso(at(2, 13, 30)) }], [at(2, 13, 40), { status: 'stopped', stopRequested: true }]]) {
+    job(f, 'cc-wait', 'claude', [at(2, 13, 30), ended], { ...resume('cc-d', S), ...more });
+    assert.deepEqual(used(f, 'cc-e'), [40, 1000, 30, 1], JSON.stringify(more));
+  }
 
   fs.rmSync(f.C.jobFile('cc-b'));
   assert.deepEqual(used(f, 'cc-c'), [54 + 65, 1500 + 1500, 42 + 42, 3], '从 cc-a 接着做的，扣得到 cc-a');
@@ -402,6 +405,24 @@ test('旧账补到上一单的日志、分身的记录正被占用的单：算�
   const next = await f.L.syncLedger({ now: at(3, 8, 5) });
   assert.deepEqual([next.appended, next.backfillLeft], [3, 0]);
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, NEW_TOTAL);
+});
+
+test('上一单的日志、工单文件正被占用：刚做完的这一单也先不记，不拿不准的数盖掉记过的', async (t) => {
+  const f = await setup(t);
+  threeRounds(f);
+  const { readFileSync } = fs, now = at(2, 11, 12), entry = () => f.L.readAllRawEntries().entries.get('job:cc-c');
+  const row = (e) => e && [e.in, e.cached, e.out, e.think];
+  for (const busy of [f.C.jobLog('cc-b'), f.C.jobFile('cc-b')]) {
+    const stub = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+      if (file === busy) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return readFileSync(file, ...args);
+    });
+    assert.equal((await f.L.syncLedger({ now })).backfillLeft, 0);
+    assert.equal(entry(), undefined, busy);
+    stub.mock.restore();
+  }
+  await f.L.syncLedger({ now });
+  assert.deepEqual(row(entry()), [54, 1500, 42, 3]);
 });
 
 test('旧账补到日志没了、工单里也没存用量的 Antigravity 单：只查得到分身的，留着旧数，不拿它顶掉主将的', async (t) => {
