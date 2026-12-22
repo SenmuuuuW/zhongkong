@@ -683,6 +683,15 @@ test('有局在跑：不用点就是它，正在做的突出、做完的打勾�
   assert.equal(h.text('.fm-where'), '现在派活，会是他们上场');
 });
 
+test('循环停下来：写停在最后做完的那一轮，不算还没开始的', async () => {
+  const round = (step, state) => ({ ...LIVE.steps[0], step, state, ...(state === 'planned' ? { jobId: null, last: null, engine: null } : {}) });
+  const loop = { ...STUCK, formation: '循环', reason: '连着 2 轮没比第 1 轮更好', steps: [round(1, 'done'), round(2, 'done'), round(3, 'done'), round(4, 'planned')] };
+  const h = pageHarness({ data: withRuns(loop) });
+  await h.open();
+  h.all('.fm-row')[0].fire('click');
+  assert.match(h.text('.fm-where'), /^停在第 3 步，共 4 步 /);
+});
+
 test('最近几局：一行一局，点一行舞台换成那一局，刷新也不跳走；停在半路的写停在第几步、为什么', async () => {
   const h = pageHarness({ data: withRuns(LIVE, SOLO, STUCK) });
   await h.open();

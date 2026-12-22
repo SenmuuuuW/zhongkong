@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { save, score, setup, setupLoop } from './formation-fixture.mjs';
+import { NO_COUNT, save, score, setup, setupLoop } from './formation-fixture.mjs';
 
 test('第 1 轮没过、第 2 轮过了：第 2 张是新对话，派活单写全；后两步跳过，最后那张单能直接采纳', async (t) => {
   const f = await setupLoop(t);
@@ -30,7 +30,7 @@ test('第 1 轮没过、第 2 轮过了：第 2 张是新对话，派活单写�
   }
   assert.doesNotMatch(second.task, /总能过|已经撤掉/, '过了的命令不用提');
 
-  assert.match(text, /\n每一轮：\n {2}第 1 轮：过了 2 条里的 1 条，2 条测试没过\n {2}第 2 轮：过了 2 条里的 2 条，交的是这一轮\n/);
+  assert.match(text, /\n每一轮：\n {2}第 1 轮：3 条测试过了 1 条\n {2}第 2 轮：3 条测试全过，交的是这一轮\n/);
   assert.deepEqual([f.task().status, f.inbox()], ['review', []]);
   f.zk(['adopt', second.id, '写好了']);
   assert.equal(fs.readFileSync(path.join(f.project, 'score.txt'), 'utf8'), '3 0');
@@ -48,7 +48,7 @@ test('4 轮都没过：交的是最好的第 2 轮，新加的去掉、删掉的
     `${score(4, 2)} ${save('a.txt', '又来了')} ${save('two.txt', '改坏了')} ${save('.gitignore', '')} fs.mkdirSync('dir/deep', { recursive: true }); ${save('dir/deep/three.txt', '第 3 轮的')}`,
     `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify(fs.readdirSync('.').sort())); ${score(4, 2)} ${save('four.txt', '第 4 轮的')}`,
   ]);
-  assert.deepEqual([run.status, run.reason], ['blocked', '做了 4 轮还没过，留下的是最好的第 2 轮，过了 2 条里的 1 条']);
+  assert.deepEqual([run.status, run.reason], ['blocked', '做了 4 轮还没过，留下的是最好的第 2 轮，4 条测试过了 3 条']);
   assert.deepEqual([f.calls().length, f.C.readJobs().length], [4, 4]);
   assert.deepEqual(run.steps.map((s) => s.from), [undefined, 1, 2, 2]);
 
@@ -64,14 +64,15 @@ test('4 轮都没过：交的是最好的第 2 轮，新加的去掉、删掉的
   // 自己那一轮跑了两条，换回来又重跑两条
   assert.deepEqual(jobs[3].checks.map((c) => c.tree), [3, 3, 1, 1].map((i) => run.steps[i].tree));
   assert.deepEqual([f.inbox(), f.task().status], [['run:' + id], 'blocked']);
-  assert.match(text, /\n每一轮：\n {2}第 1 轮：过了 2 条里的 1 条，3 条测试没过\n {2}第 2 轮：过了 2 条里的 1 条，1 条测试没过，交的是这一轮\n {2}第 3 轮：[^\n]*2 条测试没过\n {2}第 4 轮：[^\n]*2 条测试没过\n/);
+  assert.match(text, /\n每一轮：\n {2}第 1 轮：4 条测试过了 1 条\n {2}第 2 轮：4 条测试过了 3 条，交的是这一轮\n {2}第 3 轮：4 条测试过了 2 条\n {2}第 4 轮：4 条测试过了 2 条\n/);
   assert.match(text, new RegExp(`接着做用 codex-worker resume ${jobs[1].id} [^]*zk adopt ${jobs[3].id} `), '接着做找写第 2 轮的，采纳用最后那张');
 
-  // 给页面的数据：过了几条命令、几条测试，哪一轮最好，不给输出
+  // 给页面的数据：过了几条命令、几条测试，哪一轮最好、哪几轮撤掉了，不给输出
   const { steps } = F.pageRuns('甲', 't1').runs[0];
   const checks = { passed: 1, total: 2 };
   assert.deepEqual(steps.map((s) => [s.checks, s.best]), [[checks, undefined], [checks, true], [checks, undefined], [checks, undefined]]);
   assert.deepEqual(steps.map((s) => s.tests), [1, 3, 2, 2].map((passed) => ({ passed, total: 4 })));
+  assert.deepEqual(steps.map((s) => [s.undone, s.barred]), [[undefined, undefined], [undefined, undefined], [true, undefined], [true, undefined]]);
   assert.doesNotMatch(JSON.stringify(steps), /not ok|tail/);
 
   // 什么都多的时候也不超过 40 行，每一轮都还在
@@ -83,6 +84,13 @@ test('4 轮都没过：交的是最好的第 2 轮，新加的去掉、删掉的
 
   f.zk(['adopt', jobs[3].id, '先用着']);
   assert.deepEqual(['a.txt', 'two.txt', 'dir', 'four.txt'].map((s) => fs.existsSync(path.join(f.project, s))), [false, true, false, false]);
+});
+
+test('第 1 轮编译都没过、数不出测试：后面几轮过了几条就是更好，不会停早了，也不会换回编译不过的那一版', async (t) => {
+  const f = await setupLoop(t);
+  const { run, read } = f.play([score(NO_COUNT, 1), score(4, 3), score(4, 1), score(4, 1) + save('b.txt', '又改了')]);
+  assert.deepEqual([run.status, run.reason], ['blocked', '做了 4 轮还没过，留下的是最好的第 3 轮，4 条测试过了 3 条']);
+  assert.deepEqual([run.steps.map((s) => s.from ?? null), read('score.txt'), read('b.txt')], [[null, 1, 2, 3], '4 1', null]);
 });
 
 test('第 2 轮中途额度用完换了人：下一轮挂在接替的那张下面，派活单都只写一遍，不越叠越长', async (t) => {
@@ -151,7 +159,7 @@ test('认测试数：真跑 node --test，tap 和 spec 两种输出都认；跳�
   for (const other of ['', '全部通过\ntests 3\nfail 0\ncancelled 0', summary(2).slice(0, 3).join('\n'), summary(2).join('\n别的\n')]) assert.equal(count(other), null, other);
 });
 
-test('比哪一轮好：先比过了几条命令，再比过了几条测试；没过的少、跑的也少不算更好；认不出测试数的命令不比，一样好的算先做的；动了原有测试的、有命令不算数的不算', async (t) => {
+test('比哪一轮好：先比过了几条命令，再比过了几条测试；没过的少、跑的也少不算更好；没过又认不出测试数的算过了 0 条，过了但认不出的不比，一样好的算先做的；动了原有测试的、有命令不算数的不算', async (t) => {
   const { bestRound, compareRounds, nextFrom } = await (await setup(t)).mod('rounds');
   // 每条命令写成：过了是 true，没过写几条测试没过；都是跑了 99 条，不是 99 条的写成 [跑了几条, 几条没过]。没过又认不出测试数是 null
   const tests = (ran, failed) => ({ total: ran, ran, failed, names: [] });
@@ -159,7 +167,7 @@ test('比哪一轮好：先比过了几条命令，再比过了几条测试；�
     : { state: 'failed', tests: c === null ? null : Array.isArray(c) ? tests(...c) : tests(99, c) });
   const round = (step, ...checks) => ({ step, checks: checks.map(check) });
   for (const [a, b, sign] of [
-    [[true, 50], [3, 1], 1], [[true, 2], [true, 5], 1], [[true, 5], [2, true], -1], [[4, 1], [3, 2], 0], [[true, null], [true, 1], 0], [[null, 1], [1, 1], 0], [[true, true], [true, 0], 1],
+    [[true, 50], [3, 1], 1], [[true, 2], [true, 5], 1], [[true, 5], [2, true], -1], [[4, 1], [3, 2], 0], [[true, null], [true, 1], -1], [[null, 1], [1, 1], -1], [[null, 1], [null, 1], 0], [[true, true], [true, 0], 1],
     // 写坏了，只跑得起来 1 条、那 1 条没过；修好了，跑 10 条
     [[[10, 3]], [[1, 1]], 1], [[[10, 1]], [[1, 1]], 1], [[[6, 2]], [[7, 3]], 0],
     // 有一条命令（比如 lint）一直没过、又认不出测试数：别的命令照样比

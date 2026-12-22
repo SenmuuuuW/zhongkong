@@ -8,11 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { until } from './fixture.mjs';
 import { HOLD, release, save, score, setupLoop } from './formation-fixture.mjs';
 
-const KEPT = '留下的是最好的第 1 轮，过了 2 条里的 1 条';
+const KEPT = '留下的是最好的第 1 轮，4 条测试过了 2 条';
 
 // 最后一项是最后那张单上记了几条验收：内容早就有过的那一轮不跑，只有换回来以后重跑的两条
 for (const [name, codes, why, line, checks] of [
-  ['连着 2 轮没更好', [score(4, 2), score(4, 2) + save('b.txt', '多写的'), score(4, 3)], '连着 2 轮没比第 1 轮更好', '第 3 轮：过了 2 条里的 1 条，3 条测试没过', 4],
+  ['连着 2 轮没更好', [score(4, 2), score(4, 2) + save('b.txt', '多写的'), score(4, 3)], '连着 2 轮没比第 1 轮更好', '第 3 轮：4 条测试过了 1 条', 4],
   ['改得和以前某一轮一样', [score(4, 2), score(4, 3), score(4, 3)], '第 3 轮改完和第 2 轮一模一样', '第 3 轮改完和第 2 轮一模一样', 2],
   ['什么都没改', [score(4, 2), ''], '第 2 轮什么都没改', '第 2 轮什么都没改', 2],
   ['把改动全撤了', [score(4, 2), "fs.rmSync('score.txt');"], '第 2 轮把改动全撤了，和开工前一样', '第 2 轮把改动全撤了，和开工前一样', 2],
@@ -22,7 +22,7 @@ for (const [name, codes, why, line, checks] of [
   assert.deepEqual([run.status, run.reason, f.calls().length], ['blocked', `${why}，${KEPT}`, codes.length]);
   assert.deepEqual([files(), read('score.txt')], [['.git', 'a.txt', 'score.txt'], '4 2']);
   assert.ok(text.includes(`\n为什么停在这里：${why}，${KEPT}\n`), text);
-  assert.ok(text.includes('\n  第 1 轮：过了 2 条里的 1 条，2 条测试没过，交的是这一轮\n'), text);
+  assert.ok(text.includes('\n  第 1 轮：4 条测试过了 2 条，交的是这一轮\n'), text);
   assert.ok(text.includes(`\n  ${line}\n`), text);
   assert.equal(jobs.at(-1).checks.length, checks);
   assert.ok(f.ready(jobs.at(-1)));
@@ -39,7 +39,7 @@ test('第 1 轮就什么都没改：停下叫人，没有能留的', async (t) =
 test('最好的那一轮一条命令都没过：照样换回来，但不重跑验收，跑了也采纳不了', async (t) => {
   const f = await setupLoop(t);
   const { run, text, jobs, read } = f.play([score(4, 2), score(4, 3), score(4, 4)], ['--check', '测试']);
-  assert.deepEqual([run.status, run.reason], ['blocked', '连着 2 轮没比第 1 轮更好，留下的是最好的第 1 轮，过了 1 条里的 0 条']);
+  assert.deepEqual([run.status, run.reason], ['blocked', `连着 2 轮没比第 1 轮更好，${KEPT}`]);
   assert.deepEqual([read('score.txt'), jobs.map((j) => j.checks.length)], ['4 2', [1, 1, 1]]);
   assert.doesNotMatch(text, /zk adopt/);
 });
@@ -53,7 +53,7 @@ test('第 1 轮的验收命令超时、跑不起来、自己改了副本里的�
     const { run, text, jobs, files } = f.play([score(4, 0)], ['--check', `总能过,${name}`]);
     assert.deepEqual([run.status, run.reason], ['blocked', `第 1 轮的验收命令「${name}」不算数：${why}，副本里留的是第 1 轮的改动`]);
     assert.deepEqual([jobs.length, files(), f.C.checkTree(run.worktree)], [1, ['.git', 'a.txt', 'score.txt'], run.steps[0].tree], name);
-    assert.ok(text.includes(`\n  第 1 轮：过了 2 条里的 1 条，「${name}」不算数\n`), text);
+    assert.ok(text.includes(`\n  第 1 轮：2 条验收过了 1 条，「${name}」不算数\n`), text);
     assert.doesNotMatch(text, /交的是这一轮|zk adopt/, name);
   }
 });
@@ -74,9 +74,9 @@ for (const [name, change, broken, why, passed, adopt] of [
   change(f);
   release(f);
   const { run, text, jobs, files, read } = f.finish(id);
-  assert.deepEqual([run.status, run.reason], ['blocked', `第 2 轮的验收命令「${broken}」不算数：${why}，留下的是最好的第 1 轮，过了 3 条里的 1 条`]);
+  assert.deepEqual([run.status, run.reason], ['blocked', `第 2 轮的验收命令「${broken}」不算数：${why}，留下的是最好的第 1 轮，3 条验收过了 1 条`]);
   assert.deepEqual([files(), read('score.txt'), f.ready(jobs[adopt])], [['.git', 'a.txt', 'score.txt'], '4 2', true]);
-  assert.ok(text.includes(`\n  第 1 轮：过了 3 条里的 1 条，交的是这一轮\n  第 2 轮：过了 3 条里的 ${passed} 条，「${broken}」不算数\n`), text);
+  assert.ok(text.includes(`\n  第 1 轮：3 条验收过了 1 条，交的是这一轮\n  第 2 轮：3 条验收过了 ${passed} 条，「${broken}」不算数\n`), text);
   assert.match(text, new RegExp(`zk adopt ${jobs[adopt].id} `));
 });
 

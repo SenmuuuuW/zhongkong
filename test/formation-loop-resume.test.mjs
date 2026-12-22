@@ -79,7 +79,7 @@ test('推进器没了再拉起：收尾时正在换回最好的那一轮；只�
   const id = await dieAt(f, "args.includes('--reset') && step.checks");
   assert.deepEqual([f.R.getRun(id).steps.length, f.inbox()], [3, []], '杀的不是那一处');
   const { run, jobs, read } = f.finish(id);
-  assert.deepEqual([run.status, run.reason], ['blocked', '连着 2 轮没比第 1 轮更好，留下的是最好的第 1 轮，过了 2 条里的 1 条']);
+  assert.deepEqual([run.status, run.reason], ['blocked', '连着 2 轮没比第 1 轮更好，留下的是最好的第 1 轮，4 条测试过了 2 条']);
   assert.deepEqual([f.calls().length, f.C.readJobs().length, f.inbox()], [3, 3, ['run:' + id]]);
   assert.deepEqual([read('score.txt'), f.ready(jobs[2])], ['4 2', true]);
 });

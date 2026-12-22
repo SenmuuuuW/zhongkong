@@ -238,7 +238,9 @@
     if (run.status === 'done') return `共 ${cast.length} 步`;
     const at = cast.find((p) => p.state !== 'done' && p.state !== 'skipped');
     if (run.status === 'running') return at ? `第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，正在收尾';
-    return at ? `停在第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
+    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」
+    const last = cast.filter((p) => !['', 'planned', 'skipped'].includes(p.state)).at(-1) || at;
+    return at ? `停在第 ${last.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
   }
   function whereEl(run, cast, known) {
     const title = words(run.taskTitle);
