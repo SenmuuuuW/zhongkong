@@ -1,0 +1,44 @@
+/* 看一局怎么跑（runs.js）：任务面板里「分工」上面的一块。颜色、圆角都用 style.css 开头的变量，深浅色跟着走；
+   状态标签（.st-chip）、切换（.seg）、记号（.pl-mk）、提醒（.warn）、展开（.fold-h）、转圈（.spin）都是现成的，这里只管排版 */
+.run { container: run / inline-size; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.run-pick { flex-wrap: wrap; max-width: 100%; margin-bottom: 8px; }
+
+/* 一行头：阵型名、状态、多久了、花了多少。放不下就换行 */
+.run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.run-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.run-head > .st-chip { padding-left: 7px; }
+.run-when { margin-left: auto; white-space: nowrap; }
+.run-why { margin-top: 8px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 每一步一格，从左到右；步数多了换到下一行 */
+.run-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.run-steps > li { display: grid; min-width: 0; }
+.run-step { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 7px 8px; border: 0; border-radius: var(--r-ctl); background: var(--sunk); text-align: left; font-size: 11.5px; line-height: 1.5; color: var(--ink2); }
+button.run-step:hover { box-shadow: inset 0 0 0 1px var(--line2); }
+.run-n { display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); white-space: nowrap; }
+.run-n .av { width: 15px; height: 15px; }
+.run-who { max-width: 100%; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.run-st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* 正在做的那一格最显眼：有底色、字加粗，和任务卡清单里正在做的那一行一样 */
+.run-step.is-running { background: var(--accent-soft); }
+.run-step.is-running .run-st { font-weight: 600; color: var(--st-doing); }
+.run-step.is-failed .run-st { font-weight: 600; color: var(--st-blocked); }
+/* 跳过的记号：空心圈里一道横 */
+.pl-mk.is-skip { box-shadow: inset 0 0 0 1.5px var(--ink3); }
+.pl-mk.is-skip::after { width: 5px; height: 1.5px; margin: -0.75px 0 0 -2.5px; border-radius: 1px; background: var(--ink3); }
+.run-note { margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* 走完了的验收单：结论一行，下面是要看改动的原因和全文 */
+.run-receipt { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.run-verdict { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.run-verdict b { font-weight: 600; }
+.run-look { margin: 4px 0 0; padding-left: 19px; line-height: 1.55; overflow-wrap: anywhere; }
+.run-text { margin: 4px -6px 0; }
+.run-text > .fold-body { padding: 4px 6px 0; }
+.run-text .ck-out { max-height: 320px; }
+
+/* 面板窄到放不下三格时改成从上到下，一步一行 */
+@container run (max-width: 240px) {
+  .run-steps { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .run-step { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+}

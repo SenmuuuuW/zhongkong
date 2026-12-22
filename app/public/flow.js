@@ -1622,10 +1622,11 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       ),
     ];
     const foldKey = (what) => `${what}:${T.project || ''}:${t.id}`;
-    // 分工（partsBox）自己读、自己刷新：数据晚到、有人做完一段时只重画它那一块，这里正在改的字不动
+    // 这一局（runs.js，用阵型跑的才有）和分工（partsBox）自己读、自己刷新：数据晚到、有人做完一段时只重画它那一块，这里正在改的字不动
     fill(
       panel,
       h('h3', {}, `任务 ${t.id}`, h('button', { class: 'btn small', type: 'button', text: '关闭', onclick: () => select(null) })),
+      window.runsView?.box(t),
       partsBox(t),
       costBox(t),
       done
@@ -1926,8 +1927,11 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     }
     if (f.drag || f.link || f.pan) return;
     syncProject();
-    // 面板里的「分工」自己看要不要重画，和面板别处能不能重画无关（正在改字时也照常更新）
-    if (f.sel && !panel.hidden) refreshParts(panel, force);
+    // 面板里的「分工」和「这一局」自己看要不要重画，和面板别处能不能重画无关（正在改字时也照常更新）
+    if (f.sel && !panel.hidden) {
+      refreshParts(panel, force);
+      window.runsView?.refresh(panel, force);
+    }
     const p = currentProject();
     // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去
     const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.networkError, j.netRetryAt, j.retrying, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp, f.group === 'table' ? ['table', parts.loaded, !parts.loaded && parts.failed, !parts.loaded && !!parts.reading, doneDayKey(Date.now())] : '']);

@@ -1,0 +1,674 @@
+// 「看一局怎么跑」（app/public/runs.js）：任务面板里那一块的页面测试，数据是照后台 /api/runs 的格式编的。
+// 假页面测试台照 test/parts-table.test.mjs 的 createHarness 搭。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const REPO = fileURLToPath(new URL('..', import.meta.url));
+const PUBLIC = path.join(REPO, 'app/public');
+const BEFORE = ['app.js', 'monitor.js', 'member.js', 'now.js', 'parts-table.js', 'flow.js']; // 没有这一块时的页面
+const FILES = ['app.js', 'monitor.js', 'member.js', 'now.js', 'parts-table.js', 'runs.js', 'flow.js'];
+
+function memoryStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+  };
+}
+
+function createHarness({ files, fetchImpl }) {
+  const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  const ids = new Map();
+
+  function matchPart(el, part) {
+    const tagM = /^[a-z][a-z0-9]*/i.exec(part);
+    if (tagM && el.tagName !== tagM[0].toUpperCase()) return false;
+    for (const [, id] of part.matchAll(/#([\w-]+)/g)) if (el.id !== id) return false;
+    for (const [, cls] of part.matchAll(/\.([\w-]+)/g)) if (!el.classList.contains(cls)) return false;
+    for (const [, attr, val] of part.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) {
+      if (val !== undefined) {
+        if (el.getAttribute(attr) !== val) return false;
+      } else if (!el.hasAttr(attr)) return false;
+    }
+    return true;
+  }
+
+  function queryAll(roots, sel) {
+    const out = [];
+    const seen = new Set();
+    const push = (el) => {
+      if (!seen.has(el)) {
+        seen.add(el);
+        out.push(el);
+      }
+    };
+    for (const group of String(sel || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+      const parts = group.split(/\s+/);
+      let cur = roots;
+      for (let i = 0; i < parts.length; i++) {
+        const hit = cur.filter((el) => matchPart(el, parts[i]));
+        if (i === parts.length - 1) hit.forEach(push);
+        else cur = hit.flatMap((el) => el.all());
+      }
+    }
+    return out;
+  }
+
+  class El {
+    constructor(tag = 'div') {
+      this.tagName = String(tag).toUpperCase();
+      this.id = '';
+      this.children = [];
+      this.parentNode = null;
+      this._root = false;
+      this.attrs = {};
+      this.dataset = {};
+      this.listeners = {};
+      this.style = {
+        setProperty(k, v) {
+          this[k] = String(v);
+        },
+      };
+      this.className = '';
+      this.textContent = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.open = false;
+      this.value = '';
+      this.checked = false;
+      this.offsetTop = 0;
+      this.offsetWidth = 800;
+      this.offsetHeight = 600;
+      this.scrollTop = 0;
+      this.scrollLeft = 0;
+      this.scrollHeight = 0;
+    }
+    get isConnected() {
+      return !!this._root || !!this.parentNode?.isConnected;
+    }
+    get classList() {
+      const names = () => this.className.split(/\s+/).filter(Boolean);
+      const put = (list) => {
+        this.className = [...new Set(list)].join(' ');
+      };
+      return {
+        add: (...c) => put([...names(), ...c]),
+        remove: (...c) => put(names().filter((x) => !c.includes(x))),
+        toggle: (c, force) => {
+          const on = force === undefined ? !names().includes(c) : !!force;
+          put(on ? [...names(), c] : names().filter((x) => x !== c));
+          return on;
+        },
+        contains: (c) => names().includes(c),
+      };
+    }
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k === 'class') this.className = String(v);
+      if (k === 'id') {
+        this.id = String(v);
+        ids.set(this.id, this);
+      }
+      if (k.startsWith('data-')) this.dataset[camel(k.slice(5))] = String(v);
+      if (k === 'hidden' || k === 'disabled') this[k] = true;
+    }
+    getAttribute(k) {
+      if (k in this.attrs) return this.attrs[k];
+      if (k === 'id' && this.id) return this.id;
+      return null;
+    }
+    removeAttribute(k) {
+      delete this.attrs[k];
+      if (k.startsWith('data-')) delete this.dataset[camel(k.slice(5))];
+      if (k === 'hidden' || k === 'disabled') this[k] = false;
+    }
+    hasAttr(k) {
+      if (k === 'open') return 'open' in this.attrs || !!this.open;
+      return k.startsWith('data-') ? camel(k.slice(5)) in this.dataset : k in this.attrs;
+    }
+    addEventListener(type, fn) {
+      (this.listeners[type] ||= []).push(fn);
+    }
+    fire(type, ev = {}) {
+      let stopped = false;
+      const event = {
+        target: this,
+        currentTarget: this,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {
+          stopped = true;
+        },
+        ...ev,
+      };
+      let cur = this;
+      while (cur) {
+        event.currentTarget = cur;
+        for (const fn of cur.listeners[type] || []) fn(event);
+        if (stopped || ['close', 'cancel', 'focus', 'blur', 'scroll', 'pointerenter', 'pointerleave'].includes(type)) break;
+        cur = cur.parentNode;
+      }
+      return event;
+    }
+    append(...kids) {
+      for (const k of kids) {
+        if (k instanceof El) {
+          k.remove();
+          k.parentNode = this;
+        }
+        this.children.push(k);
+      }
+    }
+    prepend(...kids) {
+      for (const k of [...kids].reverse()) {
+        if (k instanceof El) {
+          k.remove();
+          k.parentNode = this;
+        }
+        this.children.unshift(k);
+      }
+    }
+    after(...kids) {
+      if (!this.parentNode) return;
+      const i = this.parentNode.children.indexOf(this);
+      for (const k of kids) {
+        if (k instanceof El) {
+          k.remove();
+          k.parentNode = this.parentNode;
+        }
+        this.parentNode.children.splice(i + 1, 0, k);
+      }
+    }
+    insertBefore(node, ref) {
+      if (node instanceof El) {
+        node.remove();
+        node.parentNode = this;
+      }
+      const i = ref ? this.children.indexOf(ref) : -1;
+      if (i < 0) this.children.push(node);
+      else this.children.splice(i, 0, node);
+      return node;
+    }
+    replaceChildren(...kids) {
+      for (const k of this.children) if (k instanceof El) k.parentNode = null;
+      this.children = [];
+      this.append(...kids);
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      this.parentNode = null;
+    }
+    all() {
+      return this.children.flatMap((c) => (c instanceof El ? [c, ...c.all()] : []));
+    }
+    contains(node) {
+      return node === this || this.all().includes(node);
+    }
+    closest(sel) {
+      const parts = String(sel || '').split(',').map((s) => s.trim()).filter(Boolean);
+      let cur = this;
+      while (cur) {
+        if (parts.some((p) => matchPart(cur, p))) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    querySelectorAll(sel) {
+      return queryAll(this.all(), sel);
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+      this.fire('close');
+    }
+    scrollIntoView() {}
+    focus() {
+      if (doc.activeElement === this) return;
+      const prev = doc.activeElement;
+      doc.activeElement = this;
+      if (prev) prev.fire('blur');
+      this.fire('focus');
+    }
+    blur() {
+      if (doc.activeElement !== this) return;
+      doc.activeElement = null;
+      this.fire('blur');
+    }
+    matches(sel) {
+      if (sel === ':focus-visible') return doc.activeElement === this;
+      if (String(sel).includes(':')) return false;
+      return String(sel).split(',').some((part) => matchPart(this, part.trim()));
+    }
+    select() {}
+    getBoundingClientRect() {
+      return { width: 800, height: 600, left: 0, top: 0, right: 800, bottom: 600 };
+    }
+  }
+
+  const DIALOG_IDS = new Set(['newProjectDlg', 'meetDlg', 'planDlg', 'confirmDlg', 'roleDlg', 'settingsDlg', 'diffDlg']);
+  const ensureId = (id) => {
+    if (!ids.has(id)) {
+      const el = new El(DIALOG_IDS.has(id) ? 'dialog' : 'div');
+      el.id = id;
+      el.attrs.id = id;
+      el._root = true;
+      if (id === 'newProjectForm') {
+        el.elements = { folder: new El('input'), name: new El('input'), idea: new El('textarea') };
+        el.reset = () => {};
+      }
+      ids.set(id, el);
+    }
+    return ids.get(id);
+  };
+
+  const canvas = ensureId('flowCanvas');
+  canvas.setAttribute('aria-label', '任务图。按住 Command 滚动缩放，把任务拖到另一行就换人。');
+  const world = ensureId('flowWorld');
+  world.append(ensureId('flowEdges'), ensureId('flowNodes'));
+  canvas.append(ensureId('flowLanes'), world);
+  ensureId('view-flow').append(ensureId('flowBar'), canvas, ensureId('flowPanel'), ensureId('flowEmpty'));
+
+  const body = new El('body');
+  body._root = true;
+  const allDocNodes = () => {
+    const seen = new Set();
+    const out = [];
+    const walk = (el) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
+      out.push(el);
+      for (const c of el.children) if (c instanceof El) walk(c);
+    };
+    walk(body);
+    for (const el of ids.values()) walk(el);
+    return out;
+  };
+
+  const doc = {
+    body,
+    documentElement: new El('html'),
+    activeElement: null,
+    hidden: false,
+    getElementById: (id) => ensureId(id),
+    createElement: (tag) => new El(tag),
+    createElementNS: (_ns, tag) => new El(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    querySelector: (sel) => (sel.includes('zk-token') ? { content: 'tok' } : queryAll(allDocNodes(), sel)[0] || null),
+    querySelectorAll: (sel) => queryAll(allDocNodes(), sel),
+    addEventListener() {},
+  };
+
+  const ctx = vm.createContext({
+    document: doc,
+    Node: El,
+    CSS: { escape: (x) => String(x) },
+    navigator: { userAgent: '' },
+    localStorage: memoryStorage(),
+    sessionStorage: memoryStorage(),
+    location: { hash: '', pathname: '/', search: '' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    fetch: fetchImpl,
+    URLSearchParams,
+    ResizeObserver: class ResizeObserver { observe() {} },
+    MutationObserver: class MutationObserver { observe() {} },
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
+    requestAnimationFrame: (fn) => (fn(), 0),
+    cancelAnimationFrame() {},
+    matchMedia: () => ({ matches: true }),
+    console,
+  });
+  vm.runInContext('globalThis.window = globalThis; window.addEventListener = () => {}; window.history = { replaceState() {} };', ctx);
+  for (const file of files) vm.runInContext(fs.readFileSync(path.join(PUBLIC, file), 'utf8'), ctx, { filename: file });
+
+  const textOf = (el) => {
+    if (!el) return '';
+    if (el.nodeType === 3) return el.textContent;
+    return [el.textContent, ...(el.children || []).map(textOf)].filter(Boolean).join(' ');
+  };
+  return { doc, $: ensureId, textOf, run: (code) => vm.runInContext(code, ctx) };
+}
+
+const ROLES = [
+  { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true },
+  { id: 'backend', name: '后端大师', engine: 'codex', mode: 'write' },
+  { id: 'reviewer', name: '审查官', engine: 'claude', mode: 'review' },
+];
+const NOW_MS = Date.parse('2026-12-22T08:20:00.000Z');
+const TASK = { id: 't9', title: '任务9', status: 'doing', who: 'backend', after: [], updated: '2026-12-22T08:00:00.000Z' };
+const FULL_TEXT = '验收单｜写审改｜第一行\n结论：必须看改动\n  缩进的一行';
+// 派活时定下来的那份样例
+const RUN = {
+  id: 'run-1222-160000-ab12', formation: '写审改', status: 'running', reason: '', taskId: 't9',
+  started: '2026-12-22T08:00:00.000Z', ended: null, maxTokens: 3000000, checks: ['全套测试'],
+  seats: { writer: { role: '后端大师' }, reviewer: { role: '审查官' } },
+  steps: [
+    { step: 1, seat: 'writer', jobId: 'cc-1222-160000-aaaa', last: 'cc-1222-160000-aaaa', state: 'done', note: '' },
+    { step: 2, seat: 'reviewer', jobId: 'gm-1222-161000-bbbb', state: 'running' },
+    { step: 3, seat: 'writer', jobId: null, state: 'planned' },
+  ],
+  cost: { fresh: 820000, cached: 9100000, jobs: 2, running: 1, unmetered: 0, byStep: [{ step: 1, seat: 'writer', fresh: 700000, cached: 8000000, jobs: 1 }] },
+  receipt: { look: ['动了测试文件'], text: FULL_TEXT },
+};
+const DONE = { ...RUN, status: 'done', ended: '2026-12-22T08:12:03.000Z', cost: { ...RUN.cost, running: 0 } };
+
+const okJson = (body) => ({ ok: true, status: 200, json: async () => body });
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+};
+
+// runs：/api/runs 这次回哪几局，null 是没有这个接口（404），中途改 state.runs 就换。asked 记下问过的地址，clock 是页面上的钟
+function runsHarness(runs, files = FILES) {
+  const asked = [];
+  const state = { runs };
+  const h = createHarness({
+    files,
+    fetchImpl: async (url) => {
+      const u = decodeURIComponent(String(url));
+      if (!u.startsWith('/api/runs')) return okJson({ events: [], context: [], tasks: [] });
+      asked.push(u);
+      if (!state.runs) return { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
+      return okJson({ enabled: true, runs: JSON.parse(JSON.stringify(state.runs)) });
+    },
+  });
+  h.run(`
+    globalThis.clock = ${NOW_MS};
+    Date.now = () => clock;
+    S.roles = ${JSON.stringify(ROLES)};
+    S.projects = [{ name: '甲', state: 'idle', dir: '/tmp/a' }];
+    current = '甲';
+    page = 'project';
+    MON.project = '甲';
+    MON.fetched = clock;
+    MON.events = [];
+    T = { project: '甲', type: 'code', tasks: [${JSON.stringify(TASK)}] };
+    globalThis.opened = [];
+    openJob = (id) => opened.push(id);
+  `);
+  const panel = h.$('flowPanel');
+  return Object.assign(h, {
+    asked,
+    state,
+    panel,
+    box: () => panel.querySelector('.run'),
+    // 打开任务图、点开这件任务
+    open: async () => {
+      h.run("showView('flow')");
+      await h.run('views.flow.update()');
+      h.run("views.flow.focus('t9')");
+      await settle();
+      assert.equal(panel.hidden, false);
+    },
+    // 页面过了 ms 毫秒又刷新一次
+    tick: async (ms) => {
+      h.run(`clock += ${ms}`);
+      await h.run('views.flow.update()');
+      await settle();
+    },
+    // 任务图有变化：没有局在跑时，这才会重新读
+    touch: () => h.run('T.tasks[0].updated = new Date(clock).toISOString()'),
+  });
+}
+
+test('没有局、没有这个接口：面板和现在一模一样，不报错、不留空块、不猛问；接口后来有了就出现', async () => {
+  const look = (h) => ({ text: h.textOf(h.panel), kids: h.panel.children.filter((k) => !k.hidden).map((k) => k.className) });
+  const before = runsHarness([], BEFORE);
+  await before.open();
+  assert.equal(before.asked.length, 0);
+  assert.equal(before.box(), null);
+
+  const none = runsHarness([]);
+  await none.open();
+  assert.deepEqual(look(none), look(before));
+  assert.deepEqual([none.box().hidden, none.box().children.length], [true, 0]);
+  assert.deepEqual(none.asked, ['/api/runs?project=甲&task=t9']);
+  await none.tick(6000);
+  assert.equal(none.asked.length, 1, '没有局在跑、任务图也没变：不再问');
+  none.touch();
+  await none.tick(6000);
+  assert.equal(none.asked.length, 2, '任务图变了才重新读');
+
+  const old = runsHarness(null);
+  await old.open();
+  assert.deepEqual(look(old), look(before));
+  assert.equal(old.$('toasts').children.length, 0, '没有接口不弹出错提示');
+  for (let i = 0; i < 4; i++) await old.tick(6000);
+  assert.equal(old.asked.length, 1, '没读到的 1 分钟内不再问');
+  old.state.runs = [RUN];
+  await old.tick(61000);
+  assert.equal(old.asked.length, 2);
+  assert.equal(old.box().hidden, false);
+});
+
+test('四种状态：头上写阵型、状态、多久了、花了多少；停下的写原因；走完了才有验收单；页面上没有英文', async () => {
+  const show = async (run) => {
+    const h = runsHarness([run]);
+    await h.open();
+    assert.equal(h.box().hidden, false);
+    assert.doesNotMatch(h.textOf(h.box()), /[a-z]/i, `${run.status}：不露出英文`);
+    return { ...h, el: h.box(), head: h.textOf(h.box().querySelector('.run-head')) };
+  };
+
+  const going = await show(RUN);
+  assert.match(going.head, /^写审改 正在跑 已耗时 .+ 用量 82 万，占上限 300 万的 27%$/);
+  assert.equal(going.el.querySelector('.run-when').dataset.since, RUN.started, '用时自己一秒一跳，不用重画');
+  assert.match(going.textOf(going.el), /还有 1 项在跑，做完再算用量/);
+  assert.equal(going.el.querySelector('.run-receipt'), null, '还在跑：后台给了验收单也先不显示');
+  // 挂在标题下面、「分工」上面
+  assert.deepEqual([going.panel.children.indexOf(going.el), going.panel.children.indexOf(going.panel.querySelector('details.parts'))], [1, 2]);
+
+  const done = await show(DONE);
+  assert.equal(done.head, '写审改 走完了 用时 12 分 3 秒 用量 82 万，占上限 300 万的 27%');
+  assert.equal(done.textOf(done.el.querySelector('.run-verdict')), '必须看改动');
+  assert.deepEqual(done.el.querySelectorAll('.run-look li').map(done.textOf), ['动了测试文件']);
+
+  const clean = await show({ ...DONE, receipt: { look: [], text: FULL_TEXT } });
+  assert.equal(clean.textOf(clean.el.querySelector('.run-verdict')), '可以直接采纳');
+  assert.equal(clean.el.querySelector('.run-look'), null);
+
+  const stuck = await show({ ...RUN, status: 'blocked', reason: '审查两次都没返回结果' });
+  assert.match(stuck.head, /^写审改 停在半路 20 分钟前 开始 /);
+  const why = stuck.el.querySelector('.run-why');
+  assert.equal(stuck.textOf(why), '原因： 审查两次都没返回结果');
+  assert.ok(why.classList.contains('warn'));
+  assert.equal(stuck.el.children.indexOf(why), 1, '原因紧跟在头一行下面，在每一步上面');
+  assert.equal(stuck.el.querySelector('.run-receipt'), null, '没走完：不写「可以直接采纳」这类结论');
+
+  const off = await show({ ...RUN, status: 'stopped', reason: '你叫停的' });
+  assert.match(off.head, /^写审改 已停止 /);
+  assert.equal(off.textOf(off.el.querySelector('.run-why')), '原因： 你叫停的');
+});
+
+test('五种步骤状态：从左到右一步一格，记号形状各不同；跳过和没做成的写原因；点一格打开那项外派任务', async () => {
+  const steps = [
+    { step: 1, seat: 'writer', jobId: 'cc-1', last: 'cc-1b', state: 'done', note: '' },
+    { step: 2, seat: 'reviewer', jobId: 'gm-2', state: 'running' },
+    { step: 3, seat: 'writer', jobId: null, state: 'planned' },
+    { step: 4, seat: 'reviewer', jobId: null, state: 'skipped', note: '没有必须修的，不用再审' },
+    { step: 5, seat: 'writer', jobId: 'cc-5', state: 'failed', note: '额度用完' },
+  ];
+  const h = runsHarness([{ ...RUN, steps }]);
+  await h.open();
+  const cells = h.box().querySelectorAll('.run-step');
+  assert.deepEqual(cells.map(h.textOf), [
+    '第 1 步 后端大师 做完了 用量 70 万',
+    '第 2 步 审查官 正在做',
+    '第 3 步 后端大师 还没开始',
+    '第 4 步 审查官 跳过',
+    '第 5 步 后端大师 没做成',
+  ]);
+  assert.deepEqual(cells.map((c) => c.querySelector('.run-st').children[0].className), ['pl-mk is-ok', 'spin', 'pl-mk is-queued', 'pl-mk is-skip', 'pl-mk is-bad']);
+  assert.deepEqual(cells.map((c) => c.getAttribute('aria-current')), [null, 'step', null, null, null]);
+  assert.deepEqual(h.box().querySelectorAll('.run-note').map(h.textOf), ['第 4 步跳过：没有必须修的，不用再审', '第 5 步没做成：额度用完']);
+
+  // 派出去过的是按钮（键盘能按），还没派的不是
+  assert.deepEqual(cells.map((c) => c.tagName), ['BUTTON', 'BUTTON', 'DIV', 'DIV', 'BUTTON']);
+  for (const c of cells) if (c.tagName === 'BUTTON') c.fire('click');
+  assert.equal(h.run('opened.join()'), 'cc-1b,gm-2,cc-5', '换过人的看最后那一项');
+});
+
+test('花了多少：不到 1%、还没有数、没有用量记录', async () => {
+  const head = async (cost, maxTokens = 3000000) => {
+    const h = runsHarness([{ ...DONE, cost, maxTokens }]);
+    await h.open();
+    return [h.textOf(h.box().querySelector('.run-cost')), h.box().querySelectorAll('.cost-note').map(h.textOf)];
+  };
+  assert.deepEqual(await head({ fresh: 1000 }), ['用量 1,000，占上限 300 万的不到 1%', []]);
+  assert.deepEqual(await head({ fresh: 820000 }, null), ['用量 82 万', []]);
+  assert.deepEqual(await head({ fresh: 0, running: 1, unmetered: 2 }), ['上限 300 万', ['还有 1 项在跑，做完再算用量', '有 2 项外派没有用量记录，没算进来']]);
+  assert.deepEqual(await head(undefined, null), ['', []]);
+});
+
+test('字段缺了就不显示那一项，不报错，也不写 undefined', async () => {
+  const show = async (...runs) => {
+    const h = runsHarness(runs);
+    await h.open();
+    assert.doesNotMatch(h.textOf(h.box()), /undefined|null|NaN|\[object/);
+    return { ...h, el: h.box() };
+  };
+  const bare = await show({ id: 'a' });
+  assert.equal(bare.textOf(bare.el), '这一局');
+
+  const odd = await show({ id: 'a', formation: '单挑', status: 'odd', started: '不是时间', seats: null, steps: [null, {}, { step: 2, seat: 'x', state: 'odd' }], cost: {}, receipt: null });
+  assert.equal(odd.textOf(odd.el), '单挑 第 1 步 第 2 步', '认不出的状态不写');
+
+  assert.equal((await show({ id: 'a', status: 'blocked' })).el.querySelector('.run-why'), null);
+  assert.equal((await show({ id: 'a', status: 'done' })).el.querySelector('.run-receipt'), null);
+  assert.equal((await show({ id: 'a', status: 'done', receipt: {} })).el.querySelector('.run-receipt'), null);
+  const noLook = await show({ id: 'a', status: 'done', receipt: { text: '只有全文' } });
+  assert.equal(noLook.el.querySelector('.run-verdict'), null, '后台没说要不要看：不写「可以直接采纳」');
+  assert.ok(noLook.el.querySelector('.run-text'));
+  // 整条都坏的当没有
+  assert.equal((await show(null, { formation: '单挑' })).el.hidden, true);
+});
+
+test('好几局：默认看最近一局，能切过去；切过去后刷新、来了新的一局都不跳走；切回最近一局就跟着最新的', async () => {
+  const r3 = { ...RUN, id: 'run-3' };
+  const r2 = { ...DONE, id: 'run-2', formation: '单挑' };
+  const r1 = { ...RUN, id: 'run-1', status: 'stopped', reason: '你叫停的' };
+  const h = runsHarness([r3, r2, r1]);
+  await h.open();
+  const tabs = () => h.box().querySelectorAll('.run-pick button');
+  const on = () => tabs().filter((b) => b.getAttribute('aria-pressed') === 'true').map(h.textOf).join();
+  const head = () => h.textOf(h.box().querySelector('.run-head'));
+  assert.deepEqual(tabs().map(h.textOf), ['第 3 局', '第 2 局', '第 1 局']);
+  assert.equal(on(), '第 3 局');
+  assert.match(head(), /^写审改 正在跑/);
+
+  tabs()[1].focus();
+  tabs()[1].fire('click');
+  assert.equal(on(), '第 2 局');
+  assert.match(head(), /^单挑 走完了/);
+  assert.equal(h.doc.activeElement, tabs()[1], '键盘焦点留在刚按的按钮上');
+  await h.tick(6000);
+  assert.equal(on(), '第 2 局');
+
+  h.state.runs = [{ ...RUN, id: 'run-4' }, r3, r2, r1];
+  await h.tick(6000);
+  assert.equal(tabs().length, 4);
+  assert.equal(on(), '第 2 局', '正在看以前的一局，来了新的也不跳走');
+
+  tabs()[0].fire('click');
+  assert.equal(on(), '第 4 局');
+  h.state.runs = [{ ...RUN, id: 'run-5' }, ...h.state.runs];
+  await h.tick(6000);
+  assert.equal(on(), '第 5 局');
+
+  const one = runsHarness([RUN]);
+  await one.open();
+  assert.equal(one.box().querySelector('.run-pick'), null, '只有一局不出现切换');
+});
+
+test('刷新：跟着页面的节奏、在跑时隔 5 秒才再读；没变不重画；变了也留住展开的全文、滚动位置和键盘焦点', async () => {
+  const live = runsHarness([RUN]);
+  await live.open();
+  const drawn = live.box().querySelector('.run-head');
+  await live.tick(2100);
+  assert.equal(live.asked.length, 1);
+  await live.tick(6000);
+  assert.equal(live.asked.length, 2);
+  assert.strictEqual(live.box().querySelector('.run-head'), drawn, '读回来一样：原地不动');
+
+  const h = runsHarness([DONE]);
+  await h.open();
+  const fold = () => h.box().querySelector('.run-text').querySelector('.fold-h');
+  const full = () => h.box().querySelector('pre');
+  assert.deepEqual([fold().getAttribute('aria-expanded'), full()], ['false', null]);
+  fold().focus();
+  fold().fire('click');
+  assert.equal(fold().getAttribute('aria-expanded'), 'true');
+  assert.equal(full().textContent, FULL_TEXT, '全文原样，换行和缩进都在');
+  full().scrollTop = 40;
+  await h.tick(6000);
+  assert.equal(h.asked.length, 1, '走完了、任务图没变：不再问');
+
+  // 任务图变了：整个面板跟着重画，这一块也换了新数
+  const old = full();
+  h.state.runs = [{ ...DONE, cost: { ...DONE.cost, fresh: 900000 } }];
+  h.touch();
+  await h.tick(6000);
+  assert.equal(h.asked.length, 2);
+  assert.match(h.textOf(h.box().querySelector('.run-head')), /用量 90 万，占上限 300 万的 30%/);
+  assert.equal(h.panel.querySelectorAll('.run').length, 1);
+  assert.notStrictEqual(full(), old);
+  assert.deepEqual([fold().getAttribute('aria-expanded'), full().textContent, full().scrollTop], ['true', FULL_TEXT, 40]);
+  assert.equal(h.doc.activeElement, fold());
+  fold().fire('click');
+  assert.equal(full(), null);
+});
+
+test('正在改任务的字时，这一块照常更新，输入框不被重画', async () => {
+  const h = runsHarness([RUN]);
+  await h.open();
+  const desc = h.panel.querySelector('textarea');
+  desc.value = '改了一半';
+  desc.fire('input');
+  h.state.runs = [{ ...DONE, receipt: { look: [], text: '' } }];
+  h.touch();
+  await h.tick(6000);
+  assert.match(h.textOf(h.box()), /走完了.*可以直接采纳/);
+  assert.strictEqual(h.panel.querySelector('textarea'), desc);
+  assert.equal(desc.value, '改了一半');
+});
+
+test('内容里有 <script> 时按文字显示', async () => {
+  const evil = '<script>alert(1)</script><b>粗</b>';
+  const check = async (run, count) => {
+    const h = runsHarness([run]);
+    await h.open();
+    h.box().querySelector('.fold-h')?.fire('click');
+    assert.equal(h.textOf(h.box()).split(evil).length - 1, count);
+    assert.equal(h.box().querySelectorAll('script').length, 0);
+  };
+  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: evil }] }, 4);
+  await check({ ...DONE, receipt: { look: [evil], text: evil } }, 2);
+  // 假页面不会解析标签，所以再看一眼源码：没有把字当网页塞进去的写法，也没有自己另起定时器
+  assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, 'runs.js'), 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|setInterval|setTimeout/);
+});
+
+test('引入的先后和样式：只用现成的颜色变量，不加动画；面板窄了改成从上到下', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  assert.ok(html.indexOf('/monitor.css') < html.indexOf('/runs.css'));
+  assert.ok(html.indexOf('/monitor.js') < html.indexOf('/runs.js') && html.indexOf('/runs.js') < html.indexOf('/flow.js'));
+  const css = fs.readFileSync(path.join(PUBLIC, 'runs.css'), 'utf8');
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|animation|transition|backdrop-filter/i);
+  const base = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
+  for (const [, name] of css.matchAll(/var\((--[\w-]+)/g)) assert.ok(base.includes(`${name}:`), `${name} 不是现成的变量`);
+  assert.match(css, /\.run \{ container: run \/ inline-size;/);
+  assert.match(css, /@container run \(max-width: 240px\) \{\s*\.run-steps \{ grid-template-columns: minmax\(0, 1fr\);/);
+});
