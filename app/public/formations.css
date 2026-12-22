@@ -1,5 +1,6 @@
-/* 「阵型」页（formations.js）：选阵型、舞台、最近几局、用在任务上、战绩。颜色、圆角都用 style.css 开头的变量，深浅色跟着走；
-   一局的头、原因、小字用 runs.css 的 .run-*，全身像用 .portrait，状态用 .st-chip、.pl-mk、.spin，弹窗里挑任务用 flow.css 的 .how-pick，这里只管排版 */
+/* 「阵型」页：选阵型、舞台、最近几局、战绩（formations.js），舞台下面能动手的那一条和「开打」弹窗（formation-open.js）。
+   颜色、圆角都用 style.css 开头的变量，深浅色跟着走；一局的头、原因、小字用 runs.css 的 .run-*，全身像用 .portrait，状态用 .st-chip、.pl-mk、.spin，
+   弹窗里挑任务、勾命令、收起来的「更多」用 flow.css 的 .how-pick、.deps、.fold-sect，这里只管排版 */
 .fm-page { container: fm / inline-size; }
 .fm-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 16px 18px 28px; }
 .fm-scroll > * { flex: none; min-width: 0; }
@@ -55,7 +56,18 @@
 .fm-step:is(.is-planned, .is-skipped) .fm-fig { opacity: 0.45; filter: grayscale(1); }
 .fm-step:is(.is-planned, .is-skipped) :is(.fm-part, .fm-name) { color: var(--ink2); }
 
-/* 最近几局：一行一局，多了在自己这一块里滚，下面的按钮不会被推得太远 */
+/* 能动手的那一条，紧挨着舞台：一句话加几个按钮，走完了多一份要看的地方 */
+.fm-acts { display: flex; flex-direction: column; gap: 8px; margin-top: -8px; padding: 12px 18px; border-radius: var(--r-panel); box-shadow: inset 0 0 0 1px var(--line2); font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
+.fm-acts > *, .fm-acts-say { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.fm-acts-say b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.fm-acts-say > i { margin-right: 6px; }
+.fm-acts-row, .fm-acts-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.fm-acts-row > .btn { flex: none; }
+.fm-acts-row > .fm-acts-say { flex: 1 1 220px; }
+/* 正在做的那个按钮：点不动，但不像点不了的那么淡 */
+:is(.fm-acts, .fm-dlg) .btn[aria-disabled="true"] { opacity: 0.75; cursor: default; }
+
+/* 最近几局：一行一局，多了在自己这一块里滚，下面的战绩不会被推得太远 */
 .fm-list { display: flex; flex-direction: column; gap: 3px; max-height: 236px; overflow-y: auto; }
 .fm-list > * { flex: none; }
 .fm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 11px; border: 0; border-radius: var(--r-ctl); background: none; text-align: left; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -68,20 +80,28 @@
 /* 能滚的框会裁掉外面那圈焦点框，画在里面 */
 .fm-row:focus-visible, .fm-tasks button:focus-visible { outline-offset: -2px; }
 
-.fm-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.fm-use > .btn { flex: none; }
-.fm-use > span { flex: 1 1 220px; min-width: 0; font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
-
 .fm-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .fm-score > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; padding: 10px 13px; border-radius: var(--r-ctl); background: var(--sunk); font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .fm-score b { font-size: 13.5px; font-weight: 650; color: var(--ink); }
 
-/* 弹窗：挑哪件任务 */
-.fm-tasks { max-height: 300px; overflow-y: auto; }
+/* 「开打」弹窗：中间一块自己滚，标题、提示和按钮一直看得到 */
+dialog.fm-dlg { width: min(560px, 94vw); }
+.fm-dlg .dlg { display: flex; flex-direction: column; max-height: 88vh; }
+.fm-dlg-body { min-height: 0; margin: 0 -22px; padding: 0 22px; overflow-y: auto; }
+.fm-dlg-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.fm-dlg-foot > .warn { overflow-wrap: anywhere; }
+.fm-dlg-foot > .form-error { margin: 0; overflow-wrap: anywhere; }
+.fm-dlg-foot > .form-error:empty { display: none; }
+.fm-dlg-foot > .dlg-actions { flex-wrap: wrap; margin-top: 4px; }
+.fm-tasks { max-height: 232px; overflow-y: auto; }
 .fm-tasks button { flex: none; }
 .fm-tasks button b { min-width: 0; overflow-wrap: anywhere; }
+.fm-more { margin: 10px 0 0; padding: 0; border: 0; }
+.fm-more .deps label { white-space: normal; overflow-wrap: anywhere; }
+.fm-more .field:last-child { margin-bottom: 0; }
 
 @container fm (max-width: 480px) {
   .fm-scroll { padding-left: 12px; padding-right: 12px; }
   .fm-stage { padding: 14px 12px 16px; }
+  .fm-acts { padding: 12px; }
 }

@@ -1416,7 +1416,7 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   const runs = await open({ ...cfg, formations: { enabled: false } });
   const runPrefs = runs.$('settingsPrefs');
   assert.match(runs.textOf(runPrefs), /派一次活，自己走完/);
-  assert.match(runs.textOf(runPrefs), /打开后可以给任务选单挑或写审改：老王派一次，写、审、改、验收自己走完，最后给你一页验收单。/);
+  assert.match(runs.textOf(runPrefs), /打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好单挑或写审改，由老王来派。/);
   const sw = runPrefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === 'formations.enabled');
   assert.equal(sw.checked, false);
   sw.checked = true;

@@ -656,7 +656,7 @@ async function handleApi(req, res, url) {
 
   // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
-    return send(res, 200, pageFormations());
+    return send(res, 200, withOutcome(pageFormations()));
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {
