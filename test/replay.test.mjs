@@ -19,11 +19,11 @@ const GOOD = 'export const sum = (a, b) => a + b;\n';
 const TIP_MARK = '成品标记-9f3a';
 const FAKE_TEST = "console.log('通过');\n";
 
-// 临时环境里 ROOT（项目总文件夹）是 f.root；重放的两个文件不在夹具的复制名单里，这里补进去。
+// 临时环境里 ROOT（项目总文件夹）是 f.root；重放的命令入口不在夹具的复制名单里，这里补进去。
 // out 是放副本的地方，在 ROOT 外面
 async function setup(t) {
   const f = await fixture(t);
-  for (const name of ['replay.mjs', 'replay-cli.mjs']) fs.copyFileSync(path.join(REPO, 'lib', name), path.join(f.home, 'lib', name));
+  fs.copyFileSync(path.join(REPO, 'lib', 'replay-cli.mjs'), path.join(f.home, 'lib', 'replay-cli.mjs'));
   const R = await import(pathToFileURL(path.join(f.home, 'lib', 'replay.mjs')));
   const out = fs.mkdtempSync(path.join(TMP, 'zk-replay-test-'));
   t.after(() => fs.rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));

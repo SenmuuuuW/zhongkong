@@ -34,6 +34,7 @@ import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/se
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
 import { runsApi, withOutcome } from '../lib/run-page.mjs';
+import { pageRecord } from '../lib/formation-record.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(APP, 'public');
@@ -666,6 +667,11 @@ async function handleApi(req, res, url) {
   // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
     return send(res, 200, withOutcome(pageFormations()));
+  }
+
+  // 「阵型」页的成绩单：拿旧活考过的最近 10 批
+  if (method === 'GET' && parts[1] === 'formations' && parts[2] === 'record' && parts.length === 3) {
+    return send(res, 200, pageRecord());
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {

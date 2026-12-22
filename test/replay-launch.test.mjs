@@ -37,7 +37,7 @@ const has = (dir, rel) => fs.existsSync(path.join(dir, ...rel.split('/')));
 
 test('重放真派活：单挑、自查、写审改各走一格，改动搬回副本，判分、工单、花费、型号都对；到花费上限停的照常判分', async (t) => {
   const f = await setup(t, { codex: CODEX, mustFix: 1 });
-  for (const name of ['replay.mjs', 'replay-cli.mjs', 'replay-launch.mjs']) fs.copyFileSync(path.join(REPO, 'lib', name), path.join(f.home, 'lib', name));
+  for (const name of ['replay-cli.mjs', 'replay-launch.mjs']) fs.copyFileSync(path.join(REPO, 'lib', name), path.join(f.home, 'lib', name));
   // 命令入口的主目录换到项目总文件夹外面：副本放在 <主目录>/.zhongkong-replay 里
   const home = fs.mkdtempSync(path.join(TMP, 'zk-replay-launch-'));
   // 推进器的当前目录就是副本，Windows 上它刚收尾、还没退的那一会儿删不掉（EBUSY），等一等再删
