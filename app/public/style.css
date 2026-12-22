@@ -905,10 +905,6 @@ dialog::backdrop { background: rgba(20, 22, 40, 0.22); backdrop-filter: blur(3px
 .dlg-text { color: var(--ink2); margin: 0 0 6px; white-space: pre-wrap; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; grid-column: 1 / -1; }
 .form-error { color: var(--st-blocked); font-size: 12.5px; min-height: 1em; margin: 4px 0 0; grid-column: 1 / -1; }
-.diff { margin: 0; max-height: 70vh; overflow: auto; font-size: 12px; line-height: 1.5; }
-.diff .add { background: color-mix(in srgb, var(--st-done) 12%, transparent); }
-.diff .del { background: color-mix(in srgb, var(--st-blocked) 12%, transparent); }
-.diff .hunk { color: var(--accent); }
 .settings-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; margin: 0 0 8px; }
 .settings-list dt { color: var(--ink3); }
 .settings-list dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: break-all; }

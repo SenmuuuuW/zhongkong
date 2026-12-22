@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const PUBLIC = fileURLToPath(new URL('../app/public', import.meta.url));
 const read = (name) => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
-const FILES = ['app.js', 'monitor.js', 'runs.js', 'formation-stage.js', 'formation-open.js', 'formations.js'];
+const FILES = ['app.js', 'monitor.js', 'diff-view.js', 'runs.js', 'formation-stage.js', 'formation-open.js', 'formations.js'];
 
 function memoryStorage(init = {}) {
   const m = new Map(Object.entries(init));
