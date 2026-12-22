@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { testCounter } from '../lib/rounds.mjs';
-import { score, setupLoop } from './formation-fixture.mjs';
+import { save, score, setupLoop } from './formation-fixture.mjs';
 
 const rows = (...lines) => lines.join('\n') + '\n';
 
@@ -14,7 +14,8 @@ function count(out, { size = 1, stream } = {}) {
   return c.result();
 }
 
-// 照各家自己的写法编的：[哪种情形, 输出, 一共几条, 真的跑了几条, 几条没过, 没过的叫什么]。每份输出里只有一次总数
+// 照各家自己的写法编的：[哪种情形, 输出, 一共几条, 真的跑了几条, 几条没过, 没过的叫什么, 至少跑了几条]。每份输出里只有一次总数。
+// 最后一格只有可能把一条测试数两遍的才写
 const SAMPLES = {
   Jest: [
     ['全过', rows('PASS ./a.test.js', '  算术', '    ✓ 加法 (1 ms)', '', 'Test Suites: 1 passed, 1 total', 'Tests:       5 passed, 5 total',
@@ -38,10 +39,13 @@ const SAMPLES = {
   pytest: [
     ['全过', rows('===== test session starts =====', 'collected 5 items', '', 'test_a.py .....           [100%]', '', '===== 5 passed in 0.12s ====='), 5, 5, 0, []],
     ['有没过的', rows('===== short test summary info =====', 'FAILED test_a.py::test_sub - assert 1 == 2', 'ERROR test_a.py::test_db - RuntimeError: 连不上',
-      '==== 1 failed, 5 passed, 2 skipped, 1 xfailed, 1 error in 0.12s ===='), 10, 8, 2, ['test_a.py::test_sub']],
-    ['-q，有筛掉的、警告、重跑的，跑了一分多钟', rows('FAILED test_b.py::test_mul - assert 1 == 2',
-      '1 failed, 4 passed, 2 skipped, 3 deselected, 1 xpassed, 2 warnings, 2 errors, 1 rerun in 75.30s (0:01:15)'), 10, 8, 3, ['test_b.py::test_mul']],
-    ['有子测试', rows('1 failed, 2 passed, 3 subtests passed in 0.02s'), 6, 6, 1, []],
+      '==== 1 failed, 5 passed, 2 skipped, 1 xfailed, 1 error in 0.12s ===='), 10, 8, 2, ['test_a.py::test_sub'], 7],
+    ['-q，有筛掉的、警告、重跑的、重试的，跑了一分多钟', rows('FAILED test_b.py::test_mul - assert 1 == 2',
+      '1 failed, 4 passed, 2 skipped, 3 deselected, 1 xpassed, 2 warnings, 2 errors, 1 rerun, 1 retried in 75.30s (0:01:15)'), 10, 8, 3, ['test_b.py::test_mul'], 6],
+    ['有子测试', rows('1 failed, 2 passed, 3 subtests passed in 0.02s'), 6, 6, 1, [], 3],
+    // 没过的子测试和它所在的那条测试，pytest 都算进 failed
+    ['子测试没过', rows('SUBFAILED[大数] test_c.py::test_div - assert 1 == 2', 'SUBFAILED(i=3) test_c.py::test_div - assert 1 == 2',
+      'FAILED test_c.py::test_div - contains 2 failed subtests', '3 failed, 4 passed, 1 subtests passed in 0.02s'), 8, 8, 3, ['test_c.py::test_div'], 5],
     ['一条都没有', rows('===== no tests ran in 0.01s ====='), 0, 0, 0, []],
     ['-q，一条都没有', rows('no tests ran in 0.01s'), 0, 0, 0, []],
     ['全筛掉了', rows('===== 3 deselected in 0.01s ====='), 0, 0, 0, []],
@@ -49,9 +53,9 @@ const SAMPLES = {
   Mocha: [
     ['全过', rows('', '', '  算术', '    ✔ 加法', '', '', '  5 passing (12ms)', ''), 5, 5, 0, []],
     ['有没过的', rows('  算术', '    ✔ 加法', '    1) 减法', '    - 除法', '', '', '  5 passing (12ms)', '  1 pending', '  2 failing', '',
-      '  1) 算术', '       减法:', '     AssertionError: 不对', ''), 8, 7, 2, []],
+      '  1) 算术', '       减法:', '     AssertionError: 不对', ''), 8, 7, 2, [], 5],
     ['有跳过的', rows('  5 passing (2s)', '  1 pending', ''), 6, 5, 0, []],
-    ['有没过的，没有跳过的', rows('  5 passing (1m)', '  2 failing', ''), 7, 7, 2, []],
+    ['有没过的，没有跳过的', rows('  5 passing (1m)', '  2 failing', ''), 7, 7, 2, [], 5],
     ['一条都没有', rows('', '  0 passing (0ms)', ''), 0, 0, 0, []],
   ],
   'cargo test': [
@@ -60,11 +64,11 @@ const SAMPLES = {
     ['有没过的', rows('running 8 tests', 'test tests::add ... ok', 'test tests::sub ... FAILED', 'test tests::later ... ignored', '', 'failures:', '    tests::sub', '',
       'test result: FAILED. 5 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s', ''), 8, 6, 1, ['tests::sub']],
     ['有跳过的、测速的、筛掉的，没写用时', rows('test result: ok. 2 passed; 0 failed; 1 ignored; 3 measured; 4 filtered out'), 6, 5, 0, []],
-    ['一条都没有', rows('running 0 tests', '', 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'), 0, 0, 0, []],
+    ['一条都没有，当成认不出', rows('running 0 tests', '', 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'), null],
   ],
 };
 const ALL = Object.values(SAMPLES).flat();
-const wanted = ([, , total, ran, failed, names]) => ({ total, ran, failed, names });
+const wanted = ([, , total, ran, failed, names, least]) => (total === null ? null : { total, ran, failed, names, ...(least === undefined ? {} : { least }) });
 
 // 颜色码套在每个词上，也套在整行外面；收尾用的有 cargo 的那几种
 const paint = (out) => out.replace(/\S+/g, (s) => `\x1b[1m\x1b[31m${s}\x1b(B\x1b[m`).replace(/^.+$/gm, (s) => `\x1b[2m${s}\x1b[22m\x0f`);
@@ -92,11 +96,14 @@ test('输出断在半行上：要么认不出，要么和完整的一样，不�
 
 test('一条命令里跑了几次的加在一起，几家混着的、和 node --test 混着的也加在一起；两路来的不会串', () => {
   for (const sample of ALL) {
-    const { total, ran, failed, names } = wanted(sample);
-    assert.deepEqual(count(sample[1] + sample[1]), { total: total * 2, ran: ran * 2, failed: failed * 2, names }, sample[0]);
+    const one = wanted(sample);
+    const two = one && { total: one.total * 2, ran: one.ran * 2, failed: one.failed * 2, names: one.names, ...('least' in one ? { least: one.least * 2 } : {}) };
+    assert.deepEqual(count(sample[1] + sample[1]), two, sample[0]);
   }
-  const sum = (key) => ALL.reduce((n, sample) => n + wanted(sample)[key], 0);
-  assert.deepEqual(count(ALL.map((sample) => sample[1]).join('')), { total: sum('total'), ran: sum('ran'), failed: sum('failed'), names: ALL.flatMap((sample) => wanted(sample).names) });
+  const each = ALL.map(wanted).filter(Boolean);
+  const sum = (key) => each.reduce((n, one) => n + (one[key] ?? one.ran), 0);
+  assert.deepEqual(count(ALL.map((sample) => sample[1]).join('')),
+    { total: sum('total'), ran: sum('ran'), failed: sum('failed'), names: each.flatMap((one) => one.names), least: sum('least') });
 
   // cargo 一次打好几行：单元测试、接口测试、文档里的例子
   assert.deepEqual(count(rows('running 6 tests', 'test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s', '',
@@ -114,15 +121,16 @@ test('一条命令里跑了几次的加在一起，几家混着的、和 node --
   c.write('提醒\nTests:       3 pas', 'stderr');
   c.write('ling\n\n');
   c.write('sed, 3 total\n', 'stderr');
-  assert.deepEqual(c.result(), { total: 10, ran: 10, failed: 2, names: [] });
+  assert.deepEqual(c.result(), { total: 10, ran: 10, failed: 2, names: [], least: 8 });
 });
 
 test('没过的名字：Jest 点了两次名的只留写全了的，小标题不算，最多 20 个，一个最多 100 字', () => {
   const names = Array.from({ length: 25 }, (_, i) => `第 ${i + 1} 条`);
-  const got = count(rows('FAIL ./a.test.js', '  ● Console', '', '    console.log', '      你好', '', ...names.map((s) => `    ✕ ${s} (1 ms)`), '',
+  const got = count(rows('● Validation Warning:', '', '  Unknown option "tset" was found.', '', '● Deprecation Warning:', '', '  ●  Cannot log after tests are done. Did you forget to wait?',
+    'FAIL ./a.test.js', '  ● Console', '', '    console.log', '      你好', '', ...names.map((s) => `    ✕ ${s} (1 ms)`), '',
     ...names.map((s) => `  ● 算术 › ${s}`), 'Tests:       25 failed, 25 total'));
   assert.deepEqual([got.failed, got.names.length, got.names.slice(0, 2)], [25, 20, ['算术 › 第 1 条', '算术 › 第 2 条']]);
-  assert.deepEqual(got.names.filter((s) => /Console/.test(s)), []);
+  assert.deepEqual(got.names.filter((s) => /Console|Warning|Cannot/.test(s)), []);
   assert.deepEqual(count(rows(`  ● ${'长'.repeat(150)}`, 'Tests:       1 failed, 1 total')).names, ['长'.repeat(100)]);
 });
 
@@ -175,4 +183,24 @@ test('走一局 Jest：第 2 轮全过了，可是只跑了 3 条，停下叫人
   const why = '让「测试」的测试变少了：从 8 条变成 3 条';
   assert.deepEqual([run.status, run.reason, read('score.txt')], ['blocked', `第 2 轮${why}，留下的是最好的第 1 轮，8 条测试过了 5 条`, '8 3']);
   assert.ok(text.includes(`\n  第 1 轮：8 条测试过了 5 条，交的是这一轮\n  第 2 轮：3 条测试全过，${why}\n`), text);
+});
+
+// 照着 out.txt 打，写着没过、出错就退出 1。pytest、Mocha 没过的那一轮，一条测试可能数了两遍
+const SAY = `const out = require('fs').readFileSync('out.txt', 'utf8');
+console.log(out);
+process.exitCode = /failed|failing|error/.test(out) ? 1 : 0;`;
+
+test('没过的那一轮把一条测试数了两遍，修好以后条数变小，不算测试变少；真的变少照样停下', async (t) => {
+  const f = await setupLoop(t);
+  f.allow('测试', SAY);
+  for (const [name, before, after] of [
+    ['pytest 收尾出错，同一条算了两次', '3 failed, 7 passed, 1 error in 0.50s', '10 passed in 0.50s'],
+    ['Mocha 的钩子出错也算一条', '  5 passing (12ms)\\n  1 failing', '  5 passing (12ms)'],
+  ]) {
+    const { run, jobs } = f.play([save('out.txt', before), save('out.txt', after)]);
+    assert.deepEqual([run.status, run.reason, jobs.length], ['done', null, 2], name);
+  }
+  const { run, read } = f.play([save('out.txt', '3 failed, 7 passed, 1 error in 0.50s'), save('out.txt', '6 passed in 0.50s')]);
+  assert.deepEqual([run.status, read('out.txt')], ['blocked', '3 failed, 7 passed, 1 error in 0.50s']);
+  assert.match(run.reason, /^第 2 轮让「测试」的测试变少了：从 10 条变成 6 条，/);
 });
