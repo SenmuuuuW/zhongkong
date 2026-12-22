@@ -190,7 +190,7 @@ test('Mac 参数逐字回归：三家在 buildCommand、seatCommand、meeting、
   const probe = fF.claudeProbeCommand(cfg, MAC);
   assert.equal(probe.stdin, null);
   assert.deepEqual(probe.args, [
-    '-p', '只回答：好', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config',
+    '-p', '只回答：好', '--model', 'haiku', '--tools', '', '--strict-mcp-config',
     '--settings', '{"disableAllHooks":true}', '--output-format', 'stream-json', '--verbose',
   ]);
 });

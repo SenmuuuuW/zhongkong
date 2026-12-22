@@ -16,7 +16,8 @@ import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../li
 import { readProjectParts, readTaskParts } from '../lib/task-parts.mjs';
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
 import { span } from '../lib/voices.mjs';
-import { ensureFreshModels, modelCatalog, modelLabels } from '../lib/models.mjs';
+import { ensureFreshModels, formatModelCatalog, modelLabels } from '../lib/models.mjs';
+import { followModels } from '../lib/model-follow.mjs';
 import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
@@ -496,7 +497,21 @@ async function handleApi(req, res, url) {
 
   // 职位页的模型下拉框：每家能用哪些模型（?refresh=1 重新问一遍各家）
   if (method === 'GET' && parts[1] === 'models' && parts.length === 2) {
-    return send(res, 200, await modelCatalog({ refresh: url.searchParams.get('refresh') === '1' }));
+    const curCfg = C.loadConfig();
+    const refresh = url.searchParams.get('refresh') === '1';
+    const cat = await ensureFreshModels({ cfg: curCfg, force: refresh });
+    if (refresh && PORT === Number(curCfg.port || 7788)) {
+      try {
+        const followed = followModels(cat, { cfg: curCfg });
+        if (followed.changed.length) {
+          try { resolveFixedHealthInbox(); } catch {}
+          invalidateHealthCache();
+        }
+      } catch (e) {
+        console.error('自动换新模型失败', e.message);
+      }
+    }
+    return send(res, 200, formatModelCatalog(cat, curCfg));
   }
   // 新建项目或设置忽略文件夹时选文件夹：弹出系统的选择窗口，返回选中的路径、默认的项目名和能不能用
   if (method === 'POST' && parts[1] === 'pick-folder' && parts.length === 2) {
@@ -689,7 +704,7 @@ async function handleApi(req, res, url) {
   const strOf = (v) => (typeof v === 'string' ? v : undefined);
   if (parts[1] === 'roles' && parts[2] === 'assign' && method === 'POST' && parts.length === 3) {
     try {
-      const r = assignRole(String(body?.id || ''), { engine: body?.engine, model: strOf(body?.model), effort: strOf(body?.effort), mode: strOf(body?.mode) },
+      const r = assignRole(String(body?.id || ''), { engine: body?.engine, model: strOf(body?.model), effort: strOf(body?.effort), mode: strOf(body?.mode), pinned: typeof body?.pinned === 'boolean' ? body.pinned : undefined },
         typeof body?.version === 'string' ? { version: body.version } : {});
       try { resolveFixedHealthInbox(); } catch {}
       invalidateHealthCache();
@@ -1247,7 +1262,12 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     healthDueAt = nowMs + HEALTH_INTERVAL_MS;
     healthRunning = true;
     try {
-      await ensureFreshModels();
+      const cat = await ensureFreshModels();
+      try {
+        followModels(cat);
+      } catch (e) {
+        console.error('自动换新模型失败', e.message);
+      }
       syncHealthInbox(runHealthCheck({ now: nowMs }), { now: nowMs });
       invalidateHealthCache();
     } catch (e) {
@@ -1364,7 +1384,16 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       autoConfirmTick();
       quietTick();
       scheduleHealthLater();
-      ensureFreshModels().then(invalidateHealthCache).catch((e) => console.error('刷新模型列表失败', e.message));
+      ensureFreshModels()
+        .then((cat) => {
+          try {
+            followModels(cat);
+          } catch (e) {
+            console.error('自动换新模型失败', e.message);
+          }
+          invalidateHealthCache();
+        })
+        .catch((e) => console.error('刷新模型列表失败', e.message));
       try { ensureHealthSince(healthTickWall); } catch {}
     } else console.log('这是测试用的后台：不跑出报表、读额度、各种提醒这些定时的活。');
     console.log(`中控已启动：http://127.0.0.1:${PORT}`);

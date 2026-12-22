@@ -399,9 +399,9 @@ if (fs.existsSync('hang')) setInterval(() => {}, 1000);`);
   assert.deepEqual(probes().map(({ pid, ...rest }) => rest), [{ cwd: fs.realpathSync.native(f.financeDir), background: '1',
     stdin: platformName() === 'win' ? '只回答：好' : null,
     args: platformName() === 'win'
-      ? ['-p', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
+      ? ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
           '--output-format', 'stream-json', '--verbose']
-      : ['-p', '只回答：好', '--model', 'claude-haiku-5-5', '--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
+      : ['-p', '只回答：好', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
           '--output-format', 'stream-json', '--verbose'] }]);
   assert.deepEqual(f.quotaSamples().at(-1), { t: at(2, 10), codex: null,
     claude: { five: 65, seven: 15, fiveResetsAt: 1796170800, sevenResetsAt: 1796709600 } });

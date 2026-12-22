@@ -36,7 +36,14 @@ function gitInit(project) {
 
 const GOOD_CATALOG = {
   at: Date.now(),
-  versions: { codex: '0.177.4', gemini: '1.5.21' },
+  versions: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.177.4', gemini: '1.5.21' },
+  checked: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.177.4', gemini: '1.5.21' },
+  claude: [
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5', efforts: [] },
+    { id: 'claude-fable-5-2', label: 'Fable 5.2', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  ],
   codex: [
     { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
     { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
@@ -48,18 +55,55 @@ const GOOD_CATALOG = {
   ],
 };
 
-// 自查会读命令行版本；在临时中控里模拟升级后的 Codex 和 agy，不碰本机账号。
-function fakeModelCommands(f) {
+// 自查会读命令行版本；在临时中控里模拟三家命令行，不碰本机账号和 Claude 桌面软件。
+function fakeModelCommands(f, t) {
+  const prev = {};
+  for (const [k, v] of [['HOME', f.root], ['USERPROFILE', f.root], ['APPDATA', path.join(f.root, 'appdata')]]) {
+    prev[k] = process.env[k];
+    process.env[k] = v;
+    f.env[k] = v;
+  }
+  if (t) {
+    t.after(() => {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+  }
   const command = (name, version, args, output) => {
     return writeCommand(path.join(f.root, name + '.mjs'), [
       "const cmd = process.argv.slice(2).join(' ');",
-      "if (cmd === '--version') console.log(" + JSON.stringify(version) + ");",
-      "else if (cmd === " + JSON.stringify(args) + ") console.log(" + JSON.stringify(output) + ");",
+      "if (cmd === '--version') console.log(" + JSON.stringify(version) + ');',
+      "else if (cmd === " + JSON.stringify(args) + ') console.log(' + JSON.stringify(output) + ');',
       'else process.exit(1);',
     ].join('\n'));
   };
+  const claudeModels = GOOD_CATALOG.claude.map((m) => ({
+    value: m.id,
+    resolvedModel: m.id,
+    displayName: m.label,
+    supportedEffortLevels: m.efforts,
+  }));
+  const claude = writeCommand(path.join(f.root, 'claude.mjs'), [
+    "const readline = require('node:readline');",
+    'const args = process.argv.slice(2);',
+    "if (args.length === 1 && args[0] === '--version') { console.log('2.1.354'); process.exit(0); }",
+    "if (args.includes('stream-json')) {",
+    '  const rl = readline.createInterface({ input: process.stdin });',
+    "  rl.on('line', (line) => {",
+    '    try {',
+    '      const msg = JSON.parse(line);',
+    "      if (msg.type === 'control_request' && msg.request && msg.request.subtype === 'initialize') {",
+    "        process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { claude_code_version: '2.1.354', models: " + JSON.stringify(claudeModels) + " } } }) + '\\n');",
+    '      }',
+    '    } catch {}',
+    '  });',
+    '} else { process.exit(1); }',
+  ].join('\n'));
   const models = [{ slug: 'gpt-6.3-astra' }, ...GOOD_CATALOG.codex.map((m) => ({ slug: m.id, display_name: m.label }))];
   f.config({
+    claude: { command: claude },
     codex: { command: command('codex', 'codex-cli 0.177.4', 'debug models', JSON.stringify({ models })) },
     gemini: { command: command('agy', '1.5.21', 'models', GOOD_CATALOG.gemini.map((m) => m.id + '\t' + m.label).join('\n')) },
   });
@@ -128,7 +172,7 @@ test('批量写设置跳过坏文件，其他项目照写，启动和定时自�
 
 test('职位模型检查：不在可用列表里标严重并给页面修法（不写命令和模型 id）；命令仅在 cmd 与 zk health 输出；读不到列表按未知不误报；项目经理兼任与停用工具跳过', async (t) => {
   const f = await fixture(t);
-  fakeModelCommands(f);
+  fakeModelCommands(f, t);
   const { H, M } = await load(f);
   await M.cliVersions();
 
@@ -170,11 +214,11 @@ test('职位模型检查：不在可用列表里标严重并给页面修法（�
   assert.doesNotMatch(`${retiredSol[0].title}\n${retiredSol[0].detail}\n${retiredSol[0].fix}`, /gpt-6\.2-sol|gpt-6\.2-astra|zk role set/);
   assert.equal(retiredSol[0].cmd, 'zk role set 审查官 codex --model gpt-6.2-astra');
 
-  // 列表读不到（cachedModels 为 null 或某家为空数组）：Codex / Gemini 按未知处理不误报；Claude 用固定列表照查
+  // 列表读不到（cachedModels 为 null 或某家为空数组）：三家都按未知处理不误报
   const unknownList = H.runHealthCheck(baseOpts({ roles: badRoles, cachedModels: null }));
-  assert.deepEqual(unknownList.map((p) => p.id), ['model:sage']);
-  const emptyList = H.runHealthCheck(baseOpts({ roles: badRoles, cachedModels: { codex: [], gemini: [] } }));
-  assert.deepEqual(emptyList.map((p) => p.id), ['model:sage']);
+  assert.deepEqual(unknownList, []);
+  const emptyList = H.runHealthCheck(baseOpts({ roles: badRoles, cachedModels: { claude: [], codex: [], gemini: [] } }));
+  assert.deepEqual(emptyList, []);
 
   // 停用的工具不查
   const codexOff = H.runHealthCheck(baseOpts({ roles: badRoles, enginesOff: { codex: { at: Date.now() } } }));
@@ -183,7 +227,7 @@ test('职位模型检查：不在可用列表里标严重并给页面修法（�
 
 test('同步自查：版本未核实、不一致或目录过期时只提醒，不建议把新型号换回旧型号', async (t) => {
   const f = await fixture(t);
-  fakeModelCommands(f);
+  fakeModelCommands(f, t);
   const { H, M } = await load(f);
   const roles = [f.C.loadRoles().find((r) => r.id === 'backend')];
   const check = (cachedModels) => H.runHealthCheck(baseOpts({ roles, cachedModels }))[0];
@@ -195,18 +239,18 @@ test('同步自查：版本未核实、不一致或目录过期时只提醒，�
   };
   warn(GOOD_CATALOG); // 进程刚启动，还没有查过版本
   await M.cliVersions();
-  warn({ ...GOOD_CATALOG, versions: { ...GOOD_CATALOG.versions, codex: '0.173.0' } });
-  warn({ ...GOOD_CATALOG, versions: {} });
-  warn({ ...GOOD_CATALOG, at: Date.now() - 12 * HOUR });
+  warn({ ...GOOD_CATALOG, checked: { ...GOOD_CATALOG.checked, codex: '0.173.0' } });
+  warn({ ...GOOD_CATALOG, checked: {} });
+  warn({ ...GOOD_CATALOG, at: Date.now() - 3 * HOUR });
   assert.equal(check(GOOD_CATALOG).level, 'bad');
   writeCommand(path.join(f.root, 'codex.mjs'), 'process.exit(1);');
   await M.cliVersions(f.C.loadConfig(), { force: true });
-  warn({ ...GOOD_CATALOG, versions: { ...GOOD_CATALOG.versions, codex: null } });
+  warn({ ...GOOD_CATALOG, checked: { ...GOOD_CATALOG.checked, codex: null } });
 });
 
 test('Codex 模型不支持时，职位和外派失败提示先升级，终端给出升级命令，报错显示模型友好名', async (t) => {
   const f = await fixture(t);
-  fakeModelCommands(f);
+  fakeModelCommands(f, t);
   const { H, M } = await load(f);
   const backend = f.C.loadRoles().find((r) => r.id === 'backend');
   const model = 'gpt-6.3-astra';
@@ -762,7 +806,7 @@ test('首次启用自查记下开始时间：之前的失败单仍可在自查�
 
 test('zk health 命令行与 /api/state 的 health 字段：终端带命令、页面无命令和模型 id、60 秒缓存及变更失效、启用前失败单不入箱', async (t) => {
   const f = await fixture(t);
-  fakeModelCommands(f);
+  fakeModelCommands(f, t);
   const { C, zk } = f;
   const { FD, M } = await load(f);
 
@@ -776,6 +820,7 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
   C.writeJSON(file, {
     ...GOOD_CATALOG,
     versions: { ...GOOD_CATALOG.versions, codex: '0.173.0' },
+    checked: { ...GOOD_CATALOG.checked, codex: '0.173.0' },
   });
 
   // 没有访问任何页面，zk health 先刷新再判断，不误报也不入箱
@@ -793,7 +838,7 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
   // zk health 打印异常、页面修法与终端命令，并写入 health:model:backend 待处理（待处理里不带命令和模型 id）
   const badOut = zk(['health']);
   assert.match(badOut, /中控自查：发现 1 个问题/);
-  assert.match(badOut, /后端大师的模型「gpt-9\.9-ghost」不能用/);
+  assert.match(badOut, /后端大师的模型「GPT-9\.9 Ghost」不能用/);
   assert.match(badOut, /在团队页把「后端大师」换成 GPT-6\.3 Astra/);
   assert.match(badOut, /命令：zk role set 后端大师 codex --model gpt-6\.3-astra/);
   const badInbox = C.listInbox().find((i) => i.key === 'health:model:backend');
