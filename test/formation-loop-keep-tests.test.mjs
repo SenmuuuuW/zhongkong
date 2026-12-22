@@ -31,6 +31,7 @@ for (const [name, code, why] of [
   ['跳过了一条测试', score(4, 0, 1), '让「测试」的测试变少了：从 4 条变成 3 条'],
   ['认不出跑了几条', score(NO_COUNT, 0), '认不出「测试」跑了几条测试，之前是 4 条'],
   ['一条测试都没跑', score(0, 0), '「测试」过了，但一条测试都没跑'],
+  ['全跳过了', score(4, 0, 4), '「测试」过了，但一条测试都没跑'],
 ]) test(`全过了也停下叫人，那一轮不算最好的，换回第 1 轮：${name}`, async (t) => {
   const f = await withTests(t);
   const { run, text, jobs, read } = f.play([score(4, 2), code]);
@@ -46,6 +47,25 @@ test('第 1 轮就动了原有的测试（只写整个项目不算点名）：�
   const { run, read } = f.play([`${score(4, 0)} fs.rmSync('${TEST}');`], ['--files', './', '--check', '总能过,留产物']);
   assert.deepEqual([run.status, run.reason], ['blocked', `第 1 轮动了原有的测试：删了 ${TEST}，副本里留的是第 1 轮的改动`]);
   assert.deepEqual([read(TEST), read('产物.txt'), f.C.checkTree(run.worktree)], [null, null, run.steps[0].tree]);
+});
+
+test('第 1 轮就把测试全跳过了：没有更早的可以比，也停下叫人', async (t) => {
+  const f = await setupLoop(t);
+  const { run } = f.play([score(4, 0, 4)]);
+  assert.deepEqual([run.status, run.reason], ['blocked', '第 1 轮「测试」过了，但一条测试都没跑，副本里留的是第 1 轮的改动']);
+});
+
+test('Python 项目加个依赖照样走得完；改了 pytest 的设置就停下叫人', async (t) => {
+  const f = await setupLoop(t);
+  const toml = (dep, paths) => `[project]\ndependencies = ["${dep}"]\n\n[tool.pytest.ini_options]\ntestpaths = ["${paths}"]\n`;
+  fs.writeFileSync(path.join(f.project, 'pyproject.toml'), toml('flask', 'tests'));
+  f.git(f.project, 'add', '-A');
+  f.git(f.project, 'commit', '-qm', 'Python 项目');
+  const { run } = f.play([`${score(4, 0)} fs.writeFileSync('pyproject.toml', ${JSON.stringify(toml('httpx', 'tests'))});`]);
+  assert.deepEqual([run.status, run.reason], ['done', null]);
+  f.zk(['discard', run.steps[0].jobId]);
+  const { run: next } = f.play([`${score(4, 0)} fs.writeFileSync('pyproject.toml', ${JSON.stringify(toml('flask', 'tests/unit'))});`]);
+  assert.deepEqual([next.status, next.reason], ['blocked', '第 1 轮动了测试的配置：改了 pyproject.toml 的 tool.pytest.ini_options，副本里留的是第 1 轮的改动']);
 });
 
 for (const [name, bad, why, output] of [
@@ -83,15 +103,16 @@ for (const [name, files, codes, left] of [
   assert.deepEqual([run.status, run.reason, jobs.length], ['done', null, codes.length]);
   for (const [file, text] of Object.entries(left)) assert.equal(read(file), text);
   // 只写一遍；有点名的，紧跟着点名的那一行写
-  const keep = '不要为了通过去改、去删原有的测试。';
+  const keep = '不要为了通过去改、去删原有的测试，测试的配置、跑测试的命令也别动。';
   for (const { task } of jobs) {
     assert.equal(task.split('不要为了通过去改').length, 2, task);
     assert.ok(task.includes(files ? `不要动手。\n\n除了上面点名的，${keep}` : `做个小功能\n\n${keep}`), task);
   }
 });
 
-test('package.json 里哪些变化算动了测试：原有的命令被改被删、测试框架的配置变了；新加命令、改依赖、换顺序都不算，读不懂的当没变', async (t) => {
-  const { TEST_CONFIG, testPartChanged } = await (await setup(t)).mod('rounds');
+test('package.json、pyproject.toml 里哪些变化算动了测试：原有的命令被改被删、测试框架的配置变了；新加命令、改依赖、换顺序都不算，读不懂的当没变', async (t) => {
+  const { MIXED_CONFIG, TEST_CONFIG, testPartChanged } = await (await setup(t)).mod('rounds');
+  const json = (a, b) => testPartChanged('app/package.json', a, b);
   const before = { scripts: { test: 'vitest', build: 'tsc' }, jest: { verbose: true, bail: 1 } };
   const text = JSON.stringify(before);
   for (const [change, part] of [
@@ -102,10 +123,28 @@ test('package.json 里哪些变化算动了测试：原有的命令被改被删�
     [{ scripts: undefined }, 'scripts.test'],
     [{ jest: { verbose: true } }, 'jest'],
     [{ mocha: { spec: '没有的' } }, 'mocha'],
-  ]) assert.equal(testPartChanged(text, JSON.stringify({ ...before, ...change })), part, JSON.stringify(change));
-  assert.deepEqual([testPartChanged('{ 坏的', '{}'), testPartChanged(text, '{ 坏的'), testPartChanged('', text)], ['', '', '']);
-  assert.deepEqual([testPartChanged('\uFEFF' + text, text), testPartChanged('\uFEFF' + text, '{}')], ['', 'scripts.test'], '开头带 BOM 的读得懂');
+  ]) assert.equal(json(text, JSON.stringify({ ...before, ...change })), part, JSON.stringify(change));
+  assert.deepEqual([json('{ 坏的', '{}'), json(text, '{ 坏的'), json('', text)], ['', '', '']);
+  assert.deepEqual([json('\uFEFF' + text, text), json('\uFEFF' + text, '{}')], ['', 'scripts.test'], '开头带 BOM 的读得懂');
 
-  for (const name of ['jest.config.js', 'vitest.config.mts', 'playwright.config.ts', '.mocharc', '.mocharc.json', 'pytest.ini', 'conftest.py', 'tox.ini', 'pyproject.toml']) assert.match(name, TEST_CONFIG);
-  for (const name of ['package.json', 'tsconfig.json', 'my-jest.config.js', 'jest.config']) assert.doesNotMatch(name, TEST_CONFIG);
+  for (const name of ['jest.config.js', 'vitest.config.mts', 'playwright.config.ts', '.mocharc', '.mocharc.json', 'pytest.ini', 'conftest.py', 'tox.ini']) assert.match(name, TEST_CONFIG);
+  for (const name of ['package.json', 'pyproject.toml', 'tsconfig.json', 'my-jest.config.js', 'jest.config']) assert.doesNotMatch(name, TEST_CONFIG);
+  for (const name of ['package.json', 'pyproject.toml']) assert.match(name, MIXED_CONFIG);
+
+  // Python：加依赖、改版本号、改格式工具都不算；pytest、覆盖率、跑测试的环境和命令变了才算
+  const toml = ['[project]', 'name = "app"', 'dependencies = [', '  "flask",', ']', '', '[tool.ruff]', 'line-length = 100', '',
+    '[tool.pytest.ini_options]', 'testpaths = ["tests"]', 'addopts = [', '  "-ra",', ']', '', '[ tool . hatch . envs . test ]  # 跑测试的环境', 'dependencies = ["pytest"]', ''].join('\n');
+  for (const [from, to, part] of [
+    ['  "flask",', '  "flask",\n  "httpx",', ''],
+    ['line-length = 100', 'line-length = 120', ''],
+    ['testpaths = ["tests"]', '# 说明\n\n  testpaths = ["tests"]', ''],
+    ['testpaths = ["tests"]', 'testpaths = ["tests/unit"]', 'tool.pytest.ini_options'],
+    ['  "-ra",', '  "-ra", "-k not slow",', 'tool.pytest.ini_options'],
+    ['dependencies = ["pytest"]', 'dependencies = []', 'tool.hatch.envs.test'],
+    [']\n\n[tool.ruff]', ']\n\n[tool.coverage.run]\nomit = ["app/*"]\n\n[tool.ruff]', 'tool.coverage.run'],
+  ]) {
+    assert.ok(toml.includes(from), from);
+    assert.equal(testPartChanged('pyproject.toml', toml, toml.replace(from, to)), part, to);
+  }
+  assert.deepEqual([testPartChanged('pyproject.toml', toml, ''), testPartChanged('pyproject.toml', toml.replaceAll('\n', '\r\n'), toml)], ['tool.pytest.ini_options', '']);
 });

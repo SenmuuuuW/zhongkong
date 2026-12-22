@@ -1005,7 +1005,7 @@ test('分叉对话去重：子任务文件被复制到两个对话的 subagents 
   assert.deepEqual(r.byProject, [{ name: '甲', total: 20 }, { name: '乙', total: 5 }]);
 });
 
-test('上一期旧报表没有 dedup 时 prevTotal 用重算去重后的数，带 dedup: true 时沿用存档', async (t) => {
+test('上一期旧报表没有 dedup 或 fullUsage 时 prevTotal 用重算的数，两个都有才沿用存档', async (t) => {
   const f = await setup(t);
   transcript(f, 'prev-orig', '甲', user(at(1, 10), '昨天'), assistant(at(1, 10), 'p1', 10, 0), user(at(2, 10), '今天'), assistant(at(2, 10), 't1', 20, 0));
   const f2 = path.join(f.root, 'prev-fork.jsonl');
@@ -1017,12 +1017,15 @@ test('上一期旧报表没有 dedup 时 prevTotal 用重算去重后的数，�
   f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', numbers: { total: 99 } });
 
   const r1 = f.computeReport('daily', at(2));
-  assert.equal(r1.dedup, true);
+  assert.deepEqual([r1.dedup, r1.fullUsage], [true, true]);
   assert.deepEqual([r1.numbers.prevTotal, r1.numbers.total], [10, 25]);
 
+  // 去过重、但外派用量还按旧算法记的，也不能直接拿来比
   f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', dedup: true, numbers: { total: 99 } });
-  const r2 = f.computeReport('daily', at(2));
-  assert.equal(r2.numbers.prevTotal, 99);
+  assert.equal(f.computeReport('daily', at(2)).numbers.prevTotal, 10);
+
+  f.C.writeJSON(prevFile, { kind: 'daily', id: '2025-06-01', dedup: true, fullUsage: true, numbers: { total: 99 } });
+  assert.equal(f.computeReport('daily', at(2)).numbers.prevTotal, 99);
 });
 
 test('没有消息编号的旧记录照常算', async (t) => {

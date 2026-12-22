@@ -17,7 +17,7 @@ const isTrash = (where) => where === '废纸篓' || where === '回收站';
 let S = { projects: [], jobs: [], inbox: [], archived: [], roles: [], avatarLibrary: [], usage: {}, models: {}, enginesOff: {}, teamPlans: [], pauses: {}, health: [], formations: [] };
 let T = { project: null, type: null, tasks: [] }; // 当前项目的任务图
 let current = localStorage.getItem('zk.project') || null;
-let page = 'overview'; // overview | project | roles | history | decisions | report | meeting
+let page = 'overview'; // overview | project | roles | formations | history | decisions | report | meeting
 // 项目页的三个视图：当前进展（now）、任务图、时间轴（以前存的「对话」「终端」已经拆掉了，落回「当前进展」）
 let view = ['now', 'flow', 'time'].includes(localStorage.getItem('zk.view')) ? localStorage.getItem('zk.view') : 'now';
 let scope = 'project';
@@ -100,7 +100,7 @@ async function api(path, opts = {}) {
 // 连续自动重载 2 次还是 403，不再自动重载，写「页面过期了，请重新打开中控」，只留「重试」（pageStale）。
 // api() 和 meeting.js 里直接 fetch 的两处（会议图片、实时消息）都调它；返回 'reload' | 'hold' | 'wait' | 'expired' | 'offline'
 const RESUME_KEY = 'zk.resume';
-const RESUME_PAGES = ['overview', 'project', 'roles', 'history', 'decisions', 'report', 'meeting'];
+const RESUME_PAGES = ['overview', 'project', 'roles', 'formations', 'history', 'decisions', 'report', 'meeting'];
 const reloadGuard =
   window.zkReloadGuard?.createReloadGuard({
     key: 'zk.reloadAt',
@@ -593,6 +593,7 @@ function renderSide() {
     );
   $('overviewBtn').classList.toggle('on', page === 'overview');
   $('rolesBtn').classList.toggle('on', page === 'roles');
+  $('formationsBtn').classList.toggle('on', page === 'formations');
   // 「记录」一页里有决定记录（page 是 decisions）和执行记录、事件日志、技能记录（page 是 history）
   $('recordsBtn').classList.toggle('on', page === 'history' || page === 'decisions');
   $('reportBtn').classList.toggle('on', page === 'report');
@@ -985,6 +986,7 @@ function showPage(p) {
   $('overviewView').hidden = p !== 'overview';
   $('projectView').hidden = p !== 'project';
   $('rolesView').hidden = p !== 'roles';
+  $('formationsView').hidden = p !== 'formations';
   $('recordsView').hidden = p !== 'history' && p !== 'decisions';
   $('historyView').hidden = p !== 'history';
   $('decisionsView').hidden = p !== 'decisions';
@@ -993,7 +995,7 @@ function showPage(p) {
   syncRecTabs();
   syncSide();
   renderSide();
-  // 右栏跟着页面换口径：项目页只算这个项目，全局页（总览、团队、会议室、用量报表、记录）算全部项目。还没读到数据时先不画
+  // 右栏跟着页面换口径：项目页只算这个项目，全局页（总览、团队、阵型、会议室、用量报表、记录）算全部项目。还没读到数据时先不画
   if (was !== p && !firstLoad) renderHud();
   if (was === 'meeting' && p !== 'meeting') views.meeting?.leave();
   if (was === 'roles' && p !== 'roles') {
@@ -1002,6 +1004,7 @@ function showPage(p) {
   }
   if (p === 'overview') views.overview?.enter();
   else if (p === 'roles') views.roles?.render();
+  else if (p === 'formations') views.formations?.enter();
   else if (p === 'history') views.history?.enter();
   else if (p === 'decisions') views.decisions?.enter();
   else if (p === 'report') views.report?.enter();
@@ -1610,7 +1613,7 @@ function renderEngines() {
 }
 
 // ---------- 右侧：成员（每个职位这会儿在做什么） ----------
-// 右栏的口径：项目页只算这个项目；全局页（总览、团队、会议室、用量报表、记录）按全部项目算，不露出上一次打开的项目
+// 右栏的口径：项目页只算这个项目；全局页（总览、团队、阵型、会议室、用量报表、记录）按全部项目算，不露出上一次打开的项目
 const hudAll = () => page !== 'project';
 // 全部项目里这个职位名下进行中、没有外派在做的任务：和总览「N 件在跑」用同一份数据（/api/overview）、同样的算法
 // （有外派在跑或排队的，按外派算），总览列出来的每一件，做它的人在右栏都是工作中。总览还没读到时先看当前项目的任务图

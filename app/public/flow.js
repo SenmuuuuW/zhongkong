@@ -156,7 +156,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const shortTitle = (id) => `「${firstLine(f.L.byId.get(id)?.title || id, 10)}」`;
   const tasksUrl = (project, sub = '') => `/api/projects/${enc(project)}/tasks${sub}`;
   // 「怎么做」每一种的说明。能选哪几种看 S.formations，这里没写到的只显示名字
-  const HOW = { 单挑: '一个人写完，自动验收', 写审改: '写完有人审，有必须改的改一次', 循环: '验收没过就换个新对话接着改，最多 4 轮' };
+  const HOW = { 单挑: '一个 AI 从头做到尾', 写审改: '写完有人审，有必须改的改一次', 循环: '验收没过就换个新对话接着改，最多 4 轮' };
 
   // 提示条：能多放一会儿、可以带一个按钮（撤销）
   function noteToast(text, act, ms = 7000) {
@@ -1566,7 +1566,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     );
     const howField = h('div', { class: 'field' }, h('span', { text: '怎么做' }), h('div', { class: 'how-pick', role: 'group', 'aria-label': '怎么做' }, howBtns));
     const drawHow = () => {
-      howField.hidden = !hows.length || st.status === 'done' || roleForWho(st.who)?.mode !== 'write';
+      howField.hidden = !hows.length || !canPickHow(st.who, st.status);
       ['', ...hows].forEach((key, i) => {
         howBtns[i].classList.toggle('on', st.formation === key);
         howBtns[i].setAttribute('aria-pressed', String(st.formation === key));

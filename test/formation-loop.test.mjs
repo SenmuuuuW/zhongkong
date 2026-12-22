@@ -23,7 +23,7 @@ test('第 1 轮没过、第 2 轮过了：第 2 张是新对话，派活单写�
   const [first, second] = jobs;
   assert.equal(f.C.readJobs().length, 2);
   assert.deepEqual([second.parent, second.worktree, second.run, second.step, second.taskId], [first.id, first.worktree, id, 2, 't1']);
-  assert.equal(first.task, '做个小功能\n\n不要为了通过去改、去删原有的测试。', '第 1 轮就要说');
+  assert.equal(first.task, '做个小功能\n\n不要为了通过去改、去删原有的测试，测试的配置、跑测试的命令也别动。', '第 1 轮就要说');
   assert.equal(f.C.maxFollowRound(second), 0, '几轮都不算返工，走完照常能续接两次');
   for (const s of ['做个小功能\n', '# 这是第 2 轮', '现在是第 1 轮的内容', '- 测试：', '（退出码 1）', '没过的测试（一共 2 条）', '  - 第 2 条', '# fail 2', '第 1 轮试过的：\n- b.txt：写好了', '不要为了通过去改、去删原有的测试']) {
     assert.ok(second.task.includes(s), `派活单里没有「${s}」：\n${second.task}`);
@@ -67,10 +67,11 @@ test('4 轮都没过：交的是最好的第 2 轮，新加的去掉、删掉的
   assert.match(text, /\n每一轮：\n {2}第 1 轮：过了 2 条里的 1 条，3 条测试没过\n {2}第 2 轮：过了 2 条里的 1 条，1 条测试没过，交的是这一轮\n {2}第 3 轮：[^\n]*2 条测试没过\n {2}第 4 轮：[^\n]*2 条测试没过\n/);
   assert.match(text, new RegExp(`接着做用 codex-worker resume ${jobs[1].id} [^]*zk adopt ${jobs[3].id} `), '接着做找写第 2 轮的，采纳用最后那张');
 
-  // 给页面的数据：过了几条、哪一轮最好，不给输出
+  // 给页面的数据：过了几条命令、几条测试，哪一轮最好，不给输出
   const { steps } = F.pageRuns('甲', 't1').runs[0];
   const checks = { passed: 1, total: 2 };
   assert.deepEqual(steps.map((s) => [s.checks, s.best]), [[checks, undefined], [checks, true], [checks, undefined], [checks, undefined]]);
+  assert.deepEqual(steps.map((s) => s.tests), [1, 3, 2, 2].map((passed) => ({ passed, total: 4 })));
   assert.doesNotMatch(JSON.stringify(steps), /not ok|tail/);
 
   // 什么都多的时候也不超过 40 行，每一轮都还在
