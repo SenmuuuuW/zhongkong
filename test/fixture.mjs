@@ -111,6 +111,7 @@ export async function fixture(t) {
     fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true });
     fs.copyFileSync(path.join(repo, f), path.join(home, f));
   }
+  fs.copyFileSync(path.join(repo, 'lib/rounds.mjs'), path.join(home, 'lib/rounds.mjs')); // 循环阵型用的，lib/formation-run.mjs 引用
   const roleDocs = path.join(repo, 'rules/roles');
   if (fs.existsSync(roleDocs)) copyDir(roleDocs, path.join(home, 'rules/roles'));
   const sampleDir = path.join(repo, 'templates/样板');

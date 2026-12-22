@@ -43,13 +43,13 @@ test('接口：一局都没有时也给开放的阵型和现在会上场的人�
   const f = await server(t);
   const model = (id) => f.C.findRole(id).model;
   const rest = {
-    formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }],
+    formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }, { name: '循环', steps: ['write', 'again', 'again', 'again'] }],
     seats: {
       writer: { role: 'backend', name: '后端大师', engine: 'codex', model: model('backend') },
       reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: model('reviewer') },
     },
     runs: [],
-    totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null } },
+    totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null }, 循环: { done: 0, avgFresh: null } },
   };
   assert.deepEqual(await f.get(), { enabled: true, ...rest });
   f.config({ formations: { enabled: false } });
@@ -131,8 +131,9 @@ test('接口：战绩只数走完的局，平均只用用量记录齐全的算�
   play('done', [null], { formation: '写审改' });
 
   const totals = async () => (await f.get()).totals;
-  assert.deepEqual(await totals(), { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null } });
-  assert.deepEqual(await totals(), { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null } }, '再问一次还是这个数');
+  const now = { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null }, 循环: { done: 0, avgFresh: null } };
+  assert.deepEqual(await totals(), now);
+  assert.deepEqual(await totals(), now, '再问一次还是这个数');
   f.C.updateJob(`cc-${later.id}-0`, { usage: { input: 70, output: 10 } });
   assert.equal((await totals()).单挑.avgFresh, 100);
   assert.equal((await f.get()).runs.length, 7, '没挂项目的那局不列');
@@ -609,12 +610,12 @@ test('选阵型：后台名单里有的能选，别的写「还没开放」、�
   ]);
   assert.ok(later().every((b) => !b.listeners.click));
 
-  h.state.data = { ...DATA, formations: [...DATA.formations, { name: '循环', steps: ['write', 'review'] }, { name: '新打法', steps: ['write', 'fix'] }] };
+  h.state.data = { ...DATA, formations: [...DATA.formations, { name: '循环', steps: ['write', 'again', 'again'] }, { name: '新打法', steps: ['write', 'fix'] }] };
   await h.open();
-  assert.deepEqual(open().slice(2), ['循环 做完就查，不行再改。', '新打法 写、改']);
+  assert.deepEqual(open().slice(2), ['循环 做完就查，不行再改。 适合：能自动判对错的活。', '新打法 写、改']);
   assert.equal(later().length, 4);
   h.card('循环').fire('click');
-  assert.deepEqual([h.on(), h.cast()], ['循环', ['写 后端大师 Codex', '审 审查官 Claude Code']]);
+  assert.deepEqual([h.on(), h.cast()], ['循环', ['写 后端大师 Codex', '再改 后端大师 Codex', '再改 后端大师 Codex']]);
 });
 
 test('没有在跑的局：台上是现在派活会上场的人，选哪种就换成哪种；刷新不跳走，没变不重画，键盘焦点不丢', async () => {
@@ -680,6 +681,15 @@ test('有局在跑：不用点就是它，正在做的突出、做完的打勾�
   h.run("showPage('overview')");
   await h.open();
   assert.equal(h.text('.fm-where'), '现在派活，会是他们上场');
+});
+
+test('循环停下来：写停在最后做完的那一轮，不算还没开始的', async () => {
+  const round = (step, state) => ({ ...LIVE.steps[0], step, state, ...(state === 'planned' ? { jobId: null, last: null, engine: null } : {}) });
+  const loop = { ...STUCK, formation: '循环', reason: '连着 2 轮没比第 1 轮更好', steps: [round(1, 'done'), round(2, 'done'), round(3, 'done'), round(4, 'planned')] };
+  const h = pageHarness({ data: withRuns(loop) });
+  await h.open();
+  h.all('.fm-row')[0].fire('click');
+  assert.match(h.text('.fm-where'), /^停在第 3 步，共 4 步 /);
 });
 
 test('最近几局：一行一局，点一行舞台换成那一局，刷新也不跳走；停在半路的写停在第几步、为什么', async () => {

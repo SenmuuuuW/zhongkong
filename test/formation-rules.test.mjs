@@ -57,6 +57,17 @@ test('安全：没登记的命令、别的项目登记的、没打开自动验�
   }
 });
 
+test('验收单里写清是哪几条测试没过，最多写三条；认不出名字的才贴输出的最后几行', async (t) => {
+  const f = await setup(t);
+  const print = (...lines) => `console.log(${JSON.stringify(lines.join('\n'))}); process.exitCode = 1`;
+  f.allow('自带的', print(...['甲', '乙', '丙', '丁'].map((name, i) => `not ok ${i + 1} - ${name}`), '# tests 9', '# fail 5', '# cancelled 0', "      operator: 'strictEqual'", '  }'));
+  f.allow('jest', print('  ✕ 能删 (12 ms)', 'Tests: 1 failed'));
+  f.auto();
+  const id = f.open('单挑', ['--check', '自带的,jest']);
+  const text = f.zk(['wait', id]);
+  assert.match(text, /没过  自带的（退出码 1）\n {6}没过：甲\n {6}没过：乙\n {6}没过：丙，另外还有 2 条\n {2}没过  jest（退出码 1）\n {6}没过：能删\n/);
+});
+
 test('验收命令没过、超时、改了文件都算没过，不重试，验收单附最后几行', async (t) => {
   const f = await setup(t);
   f.allow('会挂', "require('fs').appendFileSync('../../挂.log', 'x'); for (let i = 1; i <= 9; i++) console.log('第 ' + i + ' 行'); process.exitCode = 3");
@@ -121,7 +132,7 @@ test('任务上选了怎么做：命令写的不一样时照命令走、提醒�
 test('开局的参数写错都说清楚，不留局和副本', async (t) => {
   const f = await setup(t);
   for (const [args, message] of [
-    [['run', '循环', f.project, '-'], /没有「循环」这个阵型/],
+    [['run', '轮流', f.project, '-'], /没有「轮流」这个阵型/],
     [['run', '单挑', f.project], /用法/],
     [['run', '单挑', f.project, '-', '--who', '没有的人'], /没有「没有的人」这个职位/],
     [['run', '单挑', f.project, '-', '--who', 'reviewer'], /不是写代码的职位/],

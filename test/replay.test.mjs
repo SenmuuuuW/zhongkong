@@ -307,11 +307,12 @@ test('判分：AI 动了测试的辅助文件和配置，只标出来要人看�
   write(dir, 'src/求和.mjs', GOOD);
   write(dir, 'test/帮手.mjs', '// AI 登记的\n');
   write(dir, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
+  write(dir, 'pytest.ini', '[pytest]\n');
   write(dir, '.zk-worktrees/cx-1/大文件.txt', '隔离文件夹里的\n');
   const peek = (rel) => [process.execPath, '-e', `process.stdout.write(String(require('fs').existsSync(${JSON.stringify(rel)}) && require('fs').readFileSync(${JSON.stringify(rel)}, 'utf8')))`];
   const res = await s.R.grade({ ...c, commands: [...c.commands, { name: '看帮手', argv: peek('test/帮手.mjs') }, { name: '看隔离文件夹', argv: peek('.zk-worktrees/cx-1/大文件.txt') }] }, dir);
   assert.equal(res.ok, true);
-  assert.deepEqual(res.touchedSupport, ['package.json', 'test/帮手.mjs']);
+  assert.deepEqual(res.touchedSupport, ['package.json', 'pytest.ini', 'test/帮手.mjs']);
   assert.deepEqual(res.touchedTests, []);
   assert.match(res.commands[1].tail, /AI 登记的/);
   assert.equal(res.commands[2].tail, 'false');

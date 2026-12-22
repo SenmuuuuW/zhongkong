@@ -584,7 +584,7 @@
           minutesRow('failover.cooldownMin', '额度用完暂停时长', '报错里没写多久恢复时，默认暂停派给这一家多久（5～600 分钟）。', { min: 5, max: 600 }),
           // 后台还没有这一项时不出现
           typeof getPath(orig, 'formations.enabled') === 'boolean'
-            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后可以给任务选单挑或写审改：${pmName()}派一次，写、审、改、验收自己走完，最后给你一页验收单。`)
+            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后可以给任务选单挑、写审改或循环：${pmName()}派一次，写、审、改、验收自己走完，最后给你一页验收单。`)
             : null,
         ),
         h(
