@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFile, pathKey, realPath, writeChildStdin } from '../lib/platform.mjs';
 import { api, until } from './fixture.mjs';
 import { HOLD, WRITE, release, setup } from './formation-fixture.mjs';
@@ -420,6 +421,35 @@ test('停：在跑的停掉，任务回到待开始；走完的、停下的再�
   const none = await f.post(`/${stuck.id}/discard`);
   assert.equal(none.code, 409);
   assert.match(none.error, /没有留下改动/);
+});
+
+test('一局的记录正在被写、一时读不出来：页面上停、命令行等结果和看验收单都等一下再读，不说没有这一局；真坏了不会一直等', async (t) => {
+  const f = await page(t);
+  const run = f.planned({ status: 'done', settled: true, receipt: { look: [], text: '验收单全文' } });
+  const file = f.R.runFile(run.id);
+  // 前两次读都被占着，和 Windows 上撞见别的进程正在改名覆盖一样
+  const busy = path.join(f.root, 'busy.mjs');
+  fs.writeFileSync(busy, `import fs from 'node:fs';
+const read = fs.readFileSync;
+let left = 2;
+fs.readFileSync = (file, ...rest) => {
+  if (left && String(file) === ${JSON.stringify(file)}) { left--; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }
+  return read(file, ...rest);
+};
+process.on('exit', () => { if (left) process.exitCode = 9; });
+`);
+  const env = { NODE_OPTIONS: '--import=' + pathToFileURL(busy) };
+  assert.match(f.zk(['wait', run.id], '', env), /验收单全文/);
+  assert.match(f.zk(['run', 'show', run.id], '', env), /验收单全文/);
+
+  const whole = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, whole.slice(0, 20)); // 只写了一半
+  const stopping = f.post(`/${run.id}/stop`);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  fs.writeFileSync(file, whole);
+  assert.deepEqual(await stopping, { code: 200, ok: true, message: '已经走完了' });
+  fs.writeFileSync(file, '坏了');
+  assert.equal((await f.post(`/${run.id}/stop`)).code, 404);
 });
 
 test('收下：没看过的先让看；看过的合进项目、记一笔人工核对、任务标成完成；再点说已经收下了', async (t) => {
