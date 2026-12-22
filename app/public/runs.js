@@ -4,6 +4,7 @@
 // 和「分工」同一套做法（monitor.js 的 partsBox）：自己读、自己刷新，只重画自己这一块，面板别处正在改的字不动；
 // 展开着的全文和键盘焦点由 keepFold 放回去。flow.js 用 window.runsView 的 box（放进面板）和 refresh（页面每次刷新时调）。
 // formation、reason、note、text 这些都是别处写来的字，一律当纯文字放。
+// 状态的说法、记号、花费写法「阵型」页（formations.js）也用，从 window.runsView 拿，不另写一份
 
 (() => {
   // 认不出的状态不写字，免得把英文露出来
@@ -100,6 +101,24 @@
   // 状态旁边都有字，记号只给眼睛看
   const markEl = (mark) => (mark ? h('i', { class: `pl-mk is-${mark}`, 'aria-hidden': 'true' }) : h('span', { class: 'spin', 'aria-hidden': 'true' }));
   const stepNo = (s, i) => s.step ?? i + 1;
+  const stepsOf = (run) => (Array.isArray(run.steps) ? run.steps : []).filter(Boolean);
+  // 停在半路、被停掉的写原因
+  function whyEl(run) {
+    const why = run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '';
+    return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
+  }
+  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来
+  function noteEls(run) {
+    const going = num(run.cost?.running);
+    const bare = num(run.cost?.unmetered);
+    return [
+      ...stepsOf(run).map((s, i) => (words(s.note)
+        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 步${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
+        : null)),
+      going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,
+      bare ? h('div', { class: 'cost-note', text: `有 ${bare} 项外派没有用量记录，没算进来` }) : null,
+    ];
+  }
   // 这一步是哪个职位：后台给的是职位名（给编号也认）；职位表里还有的带上头像
   function seatOf(run, seat) {
     const role = words(run.seats?.[seat]?.role);
@@ -171,23 +190,14 @@
     if (!runs.length) return fill(box);
     const run = runs[at];
     const fold = `${key}:${run.id}`;
-    const steps = (Array.isArray(run.steps) ? run.steps : []).filter(Boolean);
-    const why = run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '';
-    // 跳过、没做成的原因写在格子下面：格子窄，写在里面会挤成一条
-    const notes = steps
-      .map((s, i) => (words(s.note) ? `第 ${stepNo(s, i)} 步${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` : ''))
-      .filter(Boolean);
-    const going = num(run.cost?.running);
-    const bare = num(run.cost?.unmetered);
+    const steps = stepsOf(run);
     fill(
       box,
       pickEl(box, key, runs, at),
       headEl(run),
-      why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null,
+      whyEl(run),
       steps.length ? h('ol', { class: 'run-steps', 'aria-label': '每一步' }, steps.map((s, i) => stepEl(run, s, i, fold))) : null,
-      notes.map((text) => h('div', { class: 'run-note', text })),
-      going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,
-      bare ? h('div', { class: 'cost-note', text: `有 ${bare} 项外派没有用量记录，没算进来` }) : null,
+      noteEls(run),
       receiptEl(run, fold),
     );
   }
@@ -222,5 +232,6 @@
       if (root.hidden) return;
       for (const box of root.querySelectorAll('[data-runs]')) sync(box, force);
     },
+    RUN_ST, STEP_ST, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
   };
 })();
