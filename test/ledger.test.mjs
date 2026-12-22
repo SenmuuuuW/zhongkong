@@ -702,6 +702,111 @@ test('原始账文件末尾是半行时，下次补记先补换行，新条目�
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, 35);
 });
 
+test('命令里认局号：zk run --task 归到任务，局号换成那一局所在的任务，引号和路径里的也认，对不上的和 run-tests 不算', async (t) => {
+  const f = await setup(t);
+  const run = 'run-0602-090000-ab12';
+  saveTasks(f, '甲', [{ id: 't3', title: '摆一局' }]);
+  saveJob(f, { id: 'cx-run-1', kind: 'codex', project: '甲', taskId: 't3', run, seat: 'writer', step: 1,
+    started: iso(at(2, 1)), ended: iso(at(2, 1, 5)), usage: { input: 20, cached: 5, output: 10 } });
+  // 没挂任务的单说不出这一局在哪个任务；后来的单挂到了别的任务，以最早那单为准
+  saveJob(f, { id: 'cx-run-0', kind: 'codex', project: '甲', run, started: iso(at(2, 0)), ended: iso(at(2, 0, 5)) });
+  saveJob(f, { id: 'cx-run-2', kind: 'codex', project: '甲', taskId: 't9', run, started: iso(at(2, 2)), ended: iso(at(2, 2, 5)) });
+  const target = { project: '甲', task: 't3' };
+  const knownRuns = f.L.runTargets(f.C.readJobs());
+  assert.deepEqual([...knownRuns], [[run, target]]);
+
+  const ctx = { sessionProject: '甲', hasTask: (p, id) => p === '甲' && id === 't3', knownRuns };
+  for (const command of [
+    'zk run 单挑 . - --task t3',
+    'zk run 单挑 . - --task=t3',
+    `zk run wait ${run}`,
+    `zk run wait "${run}"`,
+    `zk run wait '${run}'`,
+    `zk run wait --id=${run}`,
+    `cat state/runs/${run}.json`,
+    `cat "state/runs/${run}/log"`,
+    `Get-Content state\\runs\\${run}.json`,
+  ]) assert.deepEqual(f.L.extractCommandRefs(command, ctx), [target], command);
+  for (const command of [
+    'zk run wait run-0602-090000-ffff',
+    'npm run run-tests',
+    'node run-tests.mjs',
+    `cat ${run}9`,
+    `cat ${run}-old`,
+    `cat pre${run}`,
+    `echo ${run}`,
+    `zk status ${run}`,
+  ]) assert.deepEqual(f.L.extractCommandRefs(command, ctx), [], command);
+  assert.deepEqual(f.L.extractCommandRefs(`zk run wait ${run}`, { sessionProject: '甲' }), []);
+
+  // 走一遍同步：账本里存的还是原来的格式（项目加任务），花费归到这一局的任务
+  writeTranscript(f, 'sess-run', '甲', [
+    user(at(2, 3), '看看这一局'),
+    assistant(at(2, 3, 1), 'run-m1', [toolBash('u1', `zk run wait ${run}`)], { input_tokens: 10, output_tokens: 2 }),
+  ]);
+  assert.deepEqual((await f.L.syncLedger({ now: at(3, 8) })).errors, []);
+  assert.deepEqual(f.L.readAllRawEntries().entries.get('run-m1').refs, [target]);
+  assert.equal(f.L.readTaskLedger('甲').tasks.t3.parts.main, 12);
+});
+
+test('runCost 按局现算：失败、被停、续接、接替、没计量和在跑的都算，Codex 同会话累计不重复，和账本对得上', async (t) => {
+  const f = await setup(t);
+  saveTasks(f, '甲', [{ id: 't1', title: '摆一局' }]);
+  const run = 'run-0602-090000-ab12';
+  const writer = { mode: 'write', project: '甲', taskId: 't1', run, seat: 'writer', step: 1, start: 'a'.repeat(40) };
+  const reviewer = { mode: 'review', project: '甲', taskId: 't1', run, seat: 'reviewer', step: 2 };
+  const S = { kind: 'codex', sessionId: 'sess-run-1' };
+  const when = (hour) => ({ started: iso(at(2, hour)), ended: iso(at(2, hour, 10)) });
+  // Codex 每次报的都是整个会话的累计值
+  const total = (hour, input, cached, output) => ({ type: 'turn.completed', timestamp: at(2, hour, 10),
+    usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } });
+
+  // 局外的单：同一个会话的前一段，和同一件任务里不属于这一局的
+  saveJob(f, { id: 'cx-w0', ...S, project: '甲', ...when(1) }, total(1, 50, 10, 5));
+  saveJob(f, { id: 'cc-other', kind: 'claude', project: '甲', run: 'run-0602-090000-ffff', ...when(1), usage: { input: 999, cached: 999, output: 999 } });
+  // 第 1 步：接着局外那个会话做，续接失败，再续接被停，最后换人做完
+  saveJob(f, { id: 'cx-w1', ...S, ...writer, parent: 'cx-w0', resumeSession: S.sessionId, ...when(2) }, total(2, 150, 50, 15));
+  saveJob(f, { id: 'cx-w2', ...S, ...writer, parent: 'cx-w1', resumeSession: S.sessionId, status: 'failed', ...when(3) }, total(3, 210, 70, 30));
+  saveJob(f, { id: 'cx-w3', ...S, ...writer, parent: 'cx-w2', resumeSession: S.sessionId, status: 'stopped', ...when(4) }, total(4, 250, 90, 35));
+  saveJob(f, { id: 'cc-w4', kind: 'claude', ...writer, substituteFor: 'cx-w3', ...when(5), usage: { input: 8, cached: 4, output: 4 } });
+  // 第 2 步：一张没有计量，一张还在跑、日志里已经有一条用量
+  saveJob(f, { id: 'gm-r1', kind: 'gemini', ...reviewer, ...when(6) });
+  saveJob(f, { id: 'cc-r2', kind: 'claude', ...reviewer, status: 'running', started: iso(at(2, 7)) },
+    assistant(at(2, 7, 1), 'r2-m1', [], { input_tokens: 5, cache_read_input_tokens: 7, output_tokens: 3 }));
+  // 第 3 步：还在排队
+  saveJob(f, { id: 'cx-q', kind: 'codex', ...writer, step: 3, status: 'queued', started: iso(at(2, 8)) });
+
+  const jobs = f.C.readJobs();
+  const cost = f.L.runCost(run, jobs);
+  assert.deepEqual(cost, {
+    fresh: 170, // 70 + 55 + 25 + 12，加在跑的 8
+    cached: 91, // 40 + 20 + 20 + 4，加在跑的 7
+    jobs: 7, running: 2, unmetered: 1,
+    byStep: [
+      { step: 1, seat: 'writer', fresh: 162, cached: 84, jobs: 4 },
+      { step: 2, seat: 'reviewer', fresh: 8, cached: 7, jobs: 2 },
+      { step: 3, seat: 'writer', fresh: 0, cached: 0, jobs: 1 },
+    ],
+  });
+  // 工单换个顺序传进来、不传（自己读）都一样
+  assert.deepEqual(f.L.runCost(run, [...jobs].reverse()), cost);
+  assert.deepEqual(f.L.runCost(run), cost);
+  const none = { fresh: 0, cached: 0, jobs: 0, running: 0, unmetered: 0, byStep: [] };
+  assert.deepEqual(f.L.runCost('run-0602-090000-0000', jobs), none);
+  assert.deepEqual(f.L.runCost(undefined, jobs), none);
+
+  // 已经结束的那几单，和账本里这件任务的数字一致
+  await f.L.syncLedger({ now: at(3, 8) });
+  const task = f.L.readTaskLedger('甲').tasks.t1;
+  assert.deepEqual([task.total, task.cached, task.jobs, task.running, task.unmetered], [162, 84, 5, 2, 1]);
+  // 去掉新字段（等于旧工单），按任务算出来的花费不变
+  const { entries } = f.L.readAllRawEntries();
+  const old = jobs.map(({ start, run, seat, step, ...job }) => job);
+  const byTask = f.L.aggregateTasks(entries, jobs);
+  assert.equal(byTask.get('甲').t1.total, 162);
+  assert.deepEqual(f.L.aggregateTasks(entries, old), byTask);
+});
+
 test('zk ledger --help / -h / help 在项目外也能打印帮助并以 0 退出', async (t) => {
   const f = await setup(t);
   const cli = path.join(f.home, 'lib', 'zk.mjs');
