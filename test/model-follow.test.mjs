@@ -118,11 +118,12 @@ test('findDesktopClaude：Mac（带/不带哈希）和 Windows 路径、数字�
   const f = await fixture(t);
   const { M } = await load(f);
 
-  // Mac：2.1.354（带哈希）应比 2.1.99（不带哈希）新
+  // Mac：2.1.354（带哈希）应比 2.1.99（不带哈希）新。
+  // Mac 路径固定用 / 拼（和 findDesktopClaude 一样），在 Windows 上跑这条测试时才对得上
   const macHome = path.join(f.root, 'mac-home');
-  const macBase = path.join(macHome, 'Library', 'Application Support', 'Claude', 'claude-code');
-  const oldMac = path.join(macBase, '2.1.99', 'claude.app', 'Contents', 'MacOS', 'claude');
-  const newMac = path.join(macBase, '2.1.354', 'abc123def', 'claude.app', 'Contents', 'MacOS', 'claude');
+  const macBase = path.posix.join(macHome, 'Library', 'Application Support', 'Claude', 'claude-code');
+  const oldMac = path.posix.join(macBase, '2.1.99', 'claude.app', 'Contents', 'MacOS', 'claude');
+  const newMac = path.posix.join(macBase, '2.1.354', 'abc123def', 'claude.app', 'Contents', 'MacOS', 'claude');
   fs.mkdirSync(path.dirname(oldMac), { recursive: true });
   fs.mkdirSync(path.dirname(newMac), { recursive: true });
   fs.writeFileSync(oldMac, '');
