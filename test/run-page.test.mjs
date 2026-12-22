@@ -549,6 +549,20 @@ test('看过以后副本里又变了：不让收，不记人工核对，项目�
   assert.deepEqual([f.text('b.txt'), f.text('c.txt')], ['写好了', '看过以后加的']);
 });
 
+test('「没验过不许合并」关着也一样：点了收下、还在排队时副本又变了，合进去的只能是看过的那份', async (t) => {
+  const f = await page(t);
+  const { id, job } = await f.start();
+  const { worktree } = await f.settled(id);
+  f.C.writeJSON(f.C.SETTINGS_FILE, { ...f.C.readJSON(f.C.SETTINGS_FILE, {}), adopt: { requireCheck: false } });
+  const { tree } = await f.look(id);
+  fs.writeFileSync(path.join(worktree, 'c.txt'), '看过以后加的');
+  assert.match(f.fails(['adopt', job, '做个小功能', '--seen-tree', tree]), /^看过以后副本内容又变了/m);
+  assert.deepEqual([fs.existsSync(path.join(f.project, 'b.txt')), !!f.C.getJob(job).outcome], [false, false]);
+  fs.rmSync(path.join(worktree, 'c.txt'));
+  f.zk(['adopt', job, '做个小功能', '--seen-tree', tree]);
+  assert.deepEqual([f.text('b.txt'), f.C.getJob(job).outcome], ['写好了', 'adopted']);
+});
+
 test('撞上的改动在副本里解决了：看到的只有这一局自己的，别人合进项目的不算；收下的就是看到的', async (t) => {
   const f = await page(t);
   const { id } = await f.start();
