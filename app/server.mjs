@@ -21,6 +21,7 @@ import { followModels } from '../lib/model-follow.mjs';
 import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
+import { pageRuns, resumeRuns } from '../lib/formation-run.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
 import { avatarEntryMeta } from '../lib/avatar-meta.mjs';
 import { buildSidebar } from '../lib/sidebar.mjs';
@@ -643,6 +644,11 @@ async function handleApi(req, res, url) {
 
   if (method === 'GET' && parts[1] === 'overview' && parts.length === 2) {
     return send(res, 200, snapshotOverview());
+  }
+
+  // 任务面板里看一局怎么跑：这件任务最近 10 局
+  if (method === 'GET' && parts[1] === 'runs' && parts.length === 2) {
+    return send(res, 200, pageRuns(url.searchParams.get('project'), url.searchParams.get('task')));
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {
@@ -1348,6 +1354,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     healthTick();
     ledgerTick();
     quietTick();
+    resumeRuns();
     try {
       history.runMainWatchdog();
       runFreezeReminders();
