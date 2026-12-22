@@ -385,6 +385,25 @@ test('旧账补到日志正被占用的单（Windows 上会这样）：这次跳
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, NEW_TOTAL);
 });
 
+test('旧账补到上一单的日志、分身的记录正被占用的单：算出来不准，这次都不写，下次再补', async (t) => {
+  const f = await setup(t);
+  oldLedger(f);
+  const { readFileSync } = fs, busy = [f.C.jobLog('cc-b'), brain(f, 'agy-agent-b', 'logs', 'transcript.jsonl')];
+  const stub = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    if (busy.includes(file)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return readFileSync(file, ...args);
+  });
+  const versions = () => Object.fromEntries([...f.L.readAllRawEntries().entries].map(([id, e]) => [id.slice(4), e.v]));
+  const first = await f.L.syncLedger({ now: at(3, 8) });
+  assert.deepEqual([first.appended, first.backfillLeft], [2, 3]);
+  assert.deepEqual(versions(), { 'gm-one': 1, 'cx-old': 1, 'cc-c': 1, 'cc-b': 1, 'cc-a': 2, 'cc-gone': 2 });
+  stub.mock.restore();
+  // 读不到的那次没被记住，马上就能补
+  const next = await f.L.syncLedger({ now: at(3, 8, 5) });
+  assert.deepEqual([next.appended, next.backfillLeft], [3, 0]);
+  assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, NEW_TOTAL);
+});
+
 test('旧账补到日志没了、工单里也没存用量的 Antigravity 单：只查得到分身的，留着旧数，不拿它顶掉主将的', async (t) => {
   const f = await setup(t);
   oldLedger(f);
