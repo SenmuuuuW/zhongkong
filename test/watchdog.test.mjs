@@ -25,12 +25,16 @@ async function stallFixture(t) {
 test('zk wait 遇到看门狗自动重来，接着等重来的那一单，打印最后一单的结果并说明重来过', async (t) => {
   const { C, zk, dispatch } = await stallFixture(t);
   const id = dispatch('会卡住的活');
+  // 重来的那一单要带着原单的起点、局号、位置和第几步。只读的单本来没有起点，这里手动写上
+  const play = { start: 'a'.repeat(40), run: 'run-1222-150000-ab12', seat: 'checker', step: 3 };
+  C.updateJob(id, play);
   const out = zk(['wait', id]);
   const orig = C.getJob(id);
   assert.equal(orig.status, 'stopped');
   assert.equal(orig.retrying, undefined);
   const retry = C.getJob(orig.retriedBy);
   assert.deepEqual([retry.parent, retry.autoRetry, retry.status], [id, true, 'done']);
+  assert.deepEqual({ start: retry.start, run: retry.run, seat: retry.seat, step: retry.step }, play);
   assert.match(out, new RegExp(`^注意：${id} 中途卡住，自动重来过一次（${id} → ${retry.id}），下面是最后一单的结果。`));
   assert.match(out, new RegExp(`工单 ${retry.id}｜`));
   assert.match(out, /----- 回复 -----\n重来后交回的结果/);
@@ -93,6 +97,7 @@ test('同一个会话或工作树同一时间只许一单在跑：命令行和�
   const ok = await request('/api/jobs/cx-old/resume', 'POST', { text: '再补一句' });
   assert.deepEqual([ok.code, ok.body.ok], [200, true]);
   const child = C.readJobs().find((j) => j.parent === 'cx-old');
+  for (const k of ['start', 'run', 'seat', 'step']) assert.equal(k in child, false, `旧单没有 ${k}，续接的单也不该有`);
   assert.equal(await until(() => C.getJob(child.id).status === 'done'), true);
 });
 

@@ -150,6 +150,23 @@ test('server 关闭时在同一会话、隔离副本里续做，等待原编号�
   assert.deepEqual(C.listInbox(), []);
 });
 
+test('断网重试的那一单带着原单的起点、局号、位置和第几步', async (t) => {
+  const { C, zk, id } = await dispatch(t, `
+    const end = Date.now() + 8000;
+    while (!fs.existsSync('放行') && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+    if (!args.includes('--conversation')) { sid(); fail(); }
+    else done();
+  `, [0, 0, 0]);
+  const { start, worktree } = C.getJob(id);
+  assert.match(start, /^[0-9a-f]{40}$/);
+  C.updateJob(id, { run: 'run-1222-150000-ab12', seat: 'writer', step: 2 });
+  fs.writeFileSync(path.join(worktree, '放行'), '');
+  zk(['wait', id]);
+  const next = C.getJob(C.getJob(id).retriedBy);
+  assert.deepEqual([next.parent, next.netRetryCount, next.status], [id, 1, 'done']);
+  assert.deepEqual([next.start, next.run, next.seat, next.step], [start, 'run-1222-150000-ab12', 'writer', 2]);
+});
+
 test('旧会话不存在，在同一副本重派完整派活单，不额外计一次断网', async (t) => {
   const { C, zk, id, brief } = await dispatch(t, `
     if (!fs.existsSync('上半段')) { sid(); fs.writeFileSync('上半段', ''); fail(); }
@@ -321,6 +338,8 @@ test('紧急会议暂停等待中的网络重试，散会后接回原任务', as
   fs.writeFileSync(path.join(old.cwd, '散会'), '');
   const { job } = await resumeMeetingJob(id, 'meeting-test');
   assert.equal(job.task, brief);
+  assert.ok(old.start);
+  assert.equal(job.start, old.start, '散会接着做的单也带着起点');
   assert.match(zk(['wait', job.id]), /----- 回复 -----\n续做完成/);
   assert.deepEqual(C.readJobs().map(j => j.id).sort(), [id, job.id].sort());
 });

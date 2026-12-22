@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { platformName } from '../lib/platform.mjs';
-import { codexReviewAndResearch, fixture, until, writeCommand } from './fixture.mjs';
+import { codexReviewAndResearch, fakeGit, fixture, until, writeCommand } from './fixture.mjs';
 
 // 假的 Codex：写代码时先在副本里留一个半成品，然后报额度用完退出
 const FAKE_CODEX = [
@@ -205,6 +205,64 @@ test('任务这期间被对话 B 用 --take 接走：对话 A 派的那一单额
   const task = C.loadTasks('甲').tasks[0];
   assert.deepEqual([task.session, task.jobs], [B, [id, sub.id]]);
   assert.ok(!C.listInbox().some((i) => i.key === `failover:${id}`), '接替失败进了待处理');
+});
+
+test('写代码的单记下起点版本；接替和手动续接都带着原单的起点、局号、位置和第几步，普通的单没有局号这几项', async (t) => {
+  const { C, home, zk, project, git, settled, config } = await setup(t);
+  const go = path.join(home, 'go');
+  const codex = path.join(home, 'fake-codex-wait.mjs');
+  writeCommand(codex, FAKE_CODEX.replace("const args = process.argv.slice(2);",
+    `const args = process.argv.slice(2);\nconst end = Date.now() + 8000;\nwhile (!fs.existsSync(${JSON.stringify(go)}) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);`));
+  config({ failover: { enabled: true, writeOrder: ['claude'] }, codex: { command: codex }, claude: C.loadConfig().claude });
+  const start = git('rev-parse', 'HEAD').trim();
+  const id = zk(['codex', 'write', project, '做个功能']).match(/工单号：(\S+)/)[1];
+  const plain = C.getJob(id);
+  assert.equal(plain.start, start);
+  for (const k of ['run', 'seat', 'step']) assert.equal(k in plain, false, k);
+  // 主目录后来又有了新提交，起点不跟着变
+  git('commit', '--allow-empty', '-qm', '后来的提交');
+  assert.notEqual(git('rev-parse', 'HEAD').trim(), start);
+  const play = { start, run: 'run-1222-150000-ab12', seat: 'writer', step: 1 };
+  const { run, seat, step } = play;
+  C.updateJob(id, { run, seat, step });
+  fs.writeFileSync(go, '');
+  assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
+  const sub = await settled(C.getJob(id).substitutedBy);
+  const manual = await settled(zk(['claude', 'resume', sub.id, '再补一句']).match(/工单号：(\S+)/)[1]);
+  assert.deepEqual([sub.substituteFor, manual.parent], [id, sub.id]);
+  for (const j of [C.getJob(id), sub, manual]) {
+    assert.deepEqual({ start: j.start, run: j.run, seat: j.seat, step: j.step }, play, j.id);
+  }
+});
+
+test('起点从副本里取：建副本前主目录刚合进别的提交，记的是副本真正的起点；读不到就不记、提醒一句，照常派出', async (t) => {
+  const { C, home, zk, project, git, settled } = await setup(t);
+  const head = (dir = project) => git('-C', dir, 'rev-parse', 'HEAD').trim();
+  const gitEnv = (name, before) => {
+    const bin = path.join(home, name);
+    fs.mkdirSync(bin);
+    return fakeGit(bin, before);
+  };
+  const first = head();
+  // 派活先读过一次主目录的 HEAD；真正建副本的那一刻，主目录已经多了一个提交
+  const late = gitEnv('late-git', [
+    "if (command[0] === 'worktree' && command[1] === 'add') {",
+    `  process.env.PATH = ${JSON.stringify(process.env.PATH)};`,
+    "  require('node:child_process').spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', '刚合进来的'], { stdio: 'ignore', windowsHide: true });",
+    '}',
+  ].join('\n'));
+  const id = zk(['codex', 'write', project, '写点东西'], undefined, late).match(/工单号：(\S+)/)[1];
+  const job = C.getJob(id);
+  assert.notEqual(head(), first);
+  assert.deepEqual([job.start, head(job.worktree)], [head(), head()]);
+  assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
+  await settled(C.getJob(id).substitutedBy);
+
+  const blind = gitEnv('blind-git', `if (command[0] === 'rev-parse' && command.includes('HEAD') && process.cwd().includes(${JSON.stringify(C.WORKTREE_DIR)})) process.exit(1);`);
+  const out = zk(['codex', 'write', project, '再写点'], undefined, blind);
+  assert.match(out, /注意：没读到隔离副本的起点版本/);
+  const next = await settled(out.match(/工单号：(\S+)/)[1]);
+  assert.deepEqual([next.status, 'start' in next], ['done', false]);
 });
 
 test('只读的位子：审查由 Claude Code 接着审，结果照常解析；谁都接不了就放进待处理，任务标卡住', async (t) => {
