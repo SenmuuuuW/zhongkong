@@ -303,7 +303,7 @@
       h(
         'div',
         { class: 'fr-head' },
-        h('p', { class: 'fr-lead', text: '拿你做过的活，让几种做法各重做一遍，用当年的测试判对错。' }),
+        h('p', { class: 'fr-lead', text: `拿你做过的活，让几种做法各重做${b.repeats > 1 ? ` ${b.repeats} ` : '一'}遍，用当年的测试判对错。` }),
         h('p', { class: 'fr-meta' }, b.project ? h('b', { title: b.project, text: b.project }) : null, day ? h('span', { text: day }) : null),
       ),
       bar.some(Boolean) ? h('div', { class: 'fr-bar' }, bar) : null,

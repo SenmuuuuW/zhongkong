@@ -514,6 +514,24 @@ test('「更多」：验收命令默认都勾上，最多花多少按万填；�
   assert.deepEqual([boxes().map((b) => [b.checked, b.disabled]), note()], [[[false, true]], '这个项目没打开自动验收，走完不会自己跑，要你自己看。']);
 });
 
+test('验收命令全取消了：循环不让开，说清为什么；别的阵型照开，一条都不跑', async () => {
+  for (const [name, sent] of [['循环', null], ['单挑', []]]) {
+    const h = pageHarness();
+    h.reply('/api/runs', badJson(409, '没开成'));
+    await h.open();
+    await h.openDlg(name);
+    await h.task('加个按钮');
+    const boxes = h.all('input', h.dlg).filter((el) => el.getAttribute('type') === 'checkbox');
+    assert.equal(boxes.length, 2, name);
+    for (const el of boxes) el.checked = false;
+    h.foot()[2].fire('click');
+    await settle();
+    assert.deepEqual(h.posts().map(([, body]) => body.checks), sent ? [sent] : [], name);
+    if (sent) continue;
+    assert.deepEqual([h.said(), h.dlg.querySelector('details').open, h.doc.activeElement === boxes[0]], ['「循环」靠验收命令判对错，至少留一条。', true, true]);
+  }
+});
+
 test('晚到的请求：读任务、读派活单时换了项目或任务，只认后选的；关掉再打开也不混进旧的', async () => {
   const h = pageHarness();
   h.reply(draftAt('甲', 't5'), okJson({ ...DRAFT, brief: '甲的 t5' }));

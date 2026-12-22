@@ -300,6 +300,47 @@ test('循环：没登记验收命令、没打开自动验收就开不了，草�
   assert.deepEqual([run.status, run.checks, run.steps.map((s) => s.state)], ['done', ['测试'], ['done', 'skipped', 'skipped', 'skipped']]);
 });
 
+test('蜂群：草稿和开局都由 Claude Code 来写，说一声；它额度用完、停用着就开不了，说清怎么办，不换别家', async (t) => {
+  const f = await page(t);
+  const { C, R } = f;
+  const relay = await f.mod('relay');
+  const say = '蜂群现在由 Claude Code 带分身。';
+  const draft = (formation) => f.draft('甲', 't1', formation);
+  const seen = async (formation) => {
+    const d = await draft(formation);
+    return [d.ok, d.why, d.formation, d.writer.id, d.writer.engine];
+  };
+  C.updateTask('甲', 't1', { desc: '登录页和注册页' }, 'user');
+  assert.deepEqual(await seen('蜂群'), [true, say, '单挑', 'backend', 'claude'], '任务上没选，在页面上换成蜂群');
+  C.updateTask('甲', 't1', { formation: '蜂群' }, 'user');
+  assert.deepEqual(await seen('蜂群'), [true, say, '蜂群', 'backend', 'claude']);
+  assert.deepEqual(await seen('单挑'), [true, '', '蜂群', 'backend', 'codex'], '换成别的做法，还是原来那家');
+  assert.deepEqual(await seen('乱来'), [true, '', '蜂群', 'backend', 'codex'], '认不出的不看这一条');
+
+  const refused = async (why) => {
+    const d = await draft('蜂群');
+    assert.deepEqual([d.ok, d.running], [false, null]);
+    assert.match(d.why, why);
+    const r = await f.start({ formation: '蜂群' });
+    assert.equal(r.code, 409);
+    assert.match(r.error, why);
+    assert.equal((await draft('单挑')).ok, true, '别的做法照常能开');
+  };
+  relay.setCooldown('claude', { until: Date.now() + 3600000, reason: '额度用完' });
+  await refused(/^「蜂群」要由 Claude Code 带分身，它额度用完，约 \d+ 分钟后恢复。恢复了再开。$/);
+  relay.clearCooldown('claude');
+  C.writeJSON(C.ENGINES_OFF_FILE, { claude: { at: Date.now() } });
+  await refused(/^「蜂群」要由 Claude Code 带分身，它现在停用着。去「团队」页启用以后再开。$/);
+  fs.rmSync(C.ENGINES_OFF_FILE);
+  assert.deepEqual([R.readRuns(), C.readJobs(), f.calls()], [[], [], []]);
+
+  const { id, job, notes, error } = await f.start({ formation: '蜂群' });
+  assert.ok(id, error);
+  assert.deepEqual(notes, [say]);
+  const run = await f.settled(id);
+  assert.deepEqual([run.status, run.seats.writer, C.getJob(job).kind, f.calls()], ['done', { role: 'backend', engine: 'claude' }, 'claude', ['claude-write']]);
+});
+
 test('审查的职位换过了照样用得上；一个都没有时，只有要审的开不了', async (t) => {
   const f = await page(t);
   const { C } = f;
@@ -331,6 +372,7 @@ test('参数不对都回 400、说清哪里不对，不留局和外派任务；�
     [{ brief: undefined }, /派活单是空的/], [{ brief: ' \n\0 ' }, /派活单是空的/], [{ brief: { a: 1 } }, /派活单是空的/], [{ brief: '长'.repeat(20001) }, /派活单太长/],
     ...[0, -5, 1.5, '100', 1e21, true].map((maxTokens) => [{ maxTokens }, /正整数/]),
     ...['测试', ['没登记'], ['测试', '--take'], [['测试']], [`${process.execPath} -e 0`]].map((checks) => [{ checks }, /登记过/]),
+    [{ formation: '循环', checks: [] }, /「循环」靠验收命令判对错，至少选一条/],
   ]) {
     const r = await f.start(more);
     assert.equal(r.code, 400, JSON.stringify(more).slice(0, 80));
