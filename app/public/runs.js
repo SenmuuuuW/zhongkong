@@ -121,7 +121,7 @@
   // 过没过只认验收命令全过、而且这一轮算数；测试全过、别的命令没过的不算
   const roundPassed = (s) => num(s.checks?.total) > 0 && s.checks.passed === s.checks.total && !s.barred;
   // 这一轮过了多少，没验过是 null。text 给人看；part 是占满格的多少（0 到 1）；of 是数的什么，passed、total 数不出来时是 null。
-  // 数得出测试的看测试，满格是各轮里跑得最多的那一轮：代码写坏、只跑起来 1 条的那轮不会显得很高。
+  // 过了的那一轮一律是满格。没过的看测试，满格是各轮里跑得最多的那一轮：代码写坏、只跑起来 1 条的那轮不会显得很高。
   // 整局都数不出测试的，看过了几条验收命令；命令只有一条、或者只有这一轮数不出来的，就只说过没过
   function roundScore(run, s) {
     const cmds = num(s.checks?.total);
@@ -131,7 +131,7 @@
     const total = num(s.tests?.total);
     if (total) {
       const passed = num(s.tests.passed);
-      return { of: '测试', passed, total, part: passed / most, text: `${passed} / ${total}` };
+      return { of: '测试', passed, total, part: roundPassed(s) ? 1 : passed / most, text: `${passed} / ${total}` };
     }
     if (!most && cmds > 1) return { of: '命令', passed: ok, total: cmds, part: ok / cmds, text: `命令 ${ok} / ${cmds}` };
     return { of: '', passed: null, total: null, part: ok === cmds ? 1 : 0, text: ok === cmds ? '过了' : '没过' };
@@ -151,13 +151,16 @@
     return `带了 ${list.length + more} 个分身${more ? '' : `，做完 ${list.filter((c) => c.state === 'done').length} 个`}`;
   }
 
+  // 副本里留的是哪一轮：就是最好的那一轮。后台没能换回去的（原因一开头写着「先别采纳」）不知道留的是什么，是 null
+  const keptRound = (run) => (/^先别采纳/.test(words(run.reason)) ? null : stepsOf(run).find((s) => s.best) || null);
+
   // 停在半路、被停掉的写原因
   const whyText = (run) => (run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '');
   function whyEl(run) {
     const why = whyText(run);
     return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
   }
-  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
+  // 格子下面的几行小字：跳过、没做成、不算数的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
   // 和上面写的「原因」一模一样的不再写一遍；循环过了以后，后面几轮为什么不用做看得出来，也不写
   function noteEls(run) {
     const going = num(run.cost?.running);
@@ -165,6 +168,9 @@
     return [
       ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !(s.state === 'skipped' && unitOf(run) === '轮')
         ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
+        : null)),
+      ...stepsOf(run).map((s, i) => (words(s.barred) && !whyText(run).includes(words(s.barred))
+        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 轮不算数：${words(s.barred)}` })
         : null)),
       going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,
       bare ? h('div', { class: 'cost-note', text: `有 ${bare} 项外派没有用量记录，没算进来` }) : null,
@@ -301,6 +307,6 @@
       for (const box of root.querySelectorAll('[data-runs]')) sync(box, force);
     },
     RUN_ST, STEP_ST, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
-    unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, clonesOf, clonesText,
+    unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText,
   };
 })();

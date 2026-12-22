@@ -108,9 +108,10 @@
 :is(.fs-wire, .fs-clone).is-failed { --wire: var(--st-blocked); }
 .fs-wire.is-running { stroke-width: 2.5px; }
 
-/* 一行几张由 formation-stage.js 按张数算好三种（--wide、--mid、--slim），这里按舞台多宽挑一种。最后一行不满时居中 */
-.fs-clones { --cols: var(--wide); --gap: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 18px var(--gap); width: 100%; margin: 42px 0 0; padding: 0; list-style: none; }
-.fs-clone { position: relative; display: grid; flex: 0 1 calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px); min-width: 0; max-width: 172px; }
+/* 一行几张由 formation-stage.js 按张数算好三种（--wide、--mid、--slim），这里按舞台多宽挑一种。最后一行不满时居中。
+   整排最宽就是这几张的宽度，舞台再宽也不会多挤进一张 */
+.fs-clones { --cols: var(--wide); --gap: 10px; --card-w: 172px; display: flex; flex-wrap: wrap; justify-content: center; gap: 18px var(--gap); width: 100%; max-width: calc(var(--cols) * var(--card-w) + (var(--cols) - 1) * var(--gap)); margin: 42px 0 0; padding: 0; list-style: none; }
+.fs-clone { position: relative; display: grid; flex: 0 1 calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px); min-width: 0; max-width: var(--card-w); }
 .fs-clone.is-new { animation: member-in 180ms ease-out; }
 .fs-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 11px 8px 9px; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); text-align: center; }
 /* 线接到卡上的那个点 */
@@ -131,8 +132,7 @@
 .fs-more { flex: 1 0 100%; text-align: center; font-weight: 600; color: var(--ink2); }
 
 /* 超过 6 个：换成矮一点的横卡，左边小像，右边名字和一行在做什么 */
-.fs-clones.is-many { gap: 16px var(--gap); }
-.is-many .fs-clone { max-width: 236px; }
+.fs-clones.is-many { --card-w: 236px; gap: 16px var(--gap); }
 .is-many .fs-card { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 6px 9px 6px 6px; text-align: left; }
 .is-many .fs-mini { grid-row: 1 / 3; width: 32px; margin: 0; }
 .is-many .fs-doing { grid-column: 2 / -1; display: block; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; }

@@ -722,7 +722,7 @@ test('最近几局：一行一局，点一行舞台换成那一局，刷新也�
 
   // 换一局，阵型跟着换；点阵型卡，看这种阵型在跑的，没有就是现在会上场的人
   rows()[1].fire('click');
-  assert.deepEqual([h.on(), h.text('.fm-where'), h.cast()], ['单挑', '共 1 步 项目：乙 任务： 修登录页', ['写 后端大师 Codex 做完了']]);
+  assert.deepEqual([h.on(), h.text('.fm-where'), h.cast()], ['单挑', '项目：乙 任务： 修登录页', ['写 后端大师 Codex 做完了']]);
   h.card('写审改').fire('click');
   assert.match(h.text('.run-head'), /^写审改 正在跑 /);
   h.card('单挑').fire('click');
@@ -732,7 +732,7 @@ test('最近几局：一行一局，点一行舞台换成那一局，刷新也�
   // 项目归档了：点不过去，只写名字
   h.run("S.projects = S.projects.filter((p) => p.name !== '乙')");
   rows()[1].fire('click');
-  assert.equal(h.text('.fm-where'), '共 1 步 项目：乙 任务： 修登录页');
+  assert.equal(h.text('.fm-where'), '项目：乙 任务： 修登录页');
   assert.equal(h.button('修登录页'), undefined);
 });
 
