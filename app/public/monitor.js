@@ -1310,6 +1310,9 @@ function foldBox(key, cls, label, ...kids) {
   return box;
 }
 
+// 分工块现在在不在看得见的地方：任务图开着的面板，或者时间轴选中的那件任务。哪个视图都不在就不读、不画
+const partsActive = (project, id) => !!(views.flow?.active?.(project, id) || views.time?.active?.(project, id));
+
 // 任务面板里的「分工」：一句话合计，下面一人一块。手上有清单就马上画好，明细读回来再补上「用了什么」。
 // 做完的任务默认展开，没做完的默认收成一行（写谁在做什么）。这一块自己刷新（syncParts），面板其余的不跟着重画
 function partsBox(t, project = T.project) {
@@ -1330,14 +1333,14 @@ function partsBox(t, project = T.project) {
 }
 // 页面每次刷新时调：root 里的分工块各自看一眼要不要重读、重画
 function refreshParts(root, force = false) {
-  if (root.hidden || !views.flow.active(T.project)) return;
+  if (root.hidden || !partsActive(T.project)) return;
   for (const box of root.querySelectorAll('details[data-parts]')) syncParts(box, force);
 }
 // 数据读回来、清单有变化时只重画这一块：面板别处正在改的字不动，点开的「用了什么」和键盘焦点都留住。没变就不重画
 function syncParts(box, force = false) {
   const id = box.dataset.parts;
   const project = box.dataset.project || null;
-  if (!views.flow.active(project, id)) return;
+  if (!partsActive(project, id)) return;
   const key = partsFoldKey(project, id);
   const t = T.tasks.find((x) => x.id === id);
   if (!t) return;
