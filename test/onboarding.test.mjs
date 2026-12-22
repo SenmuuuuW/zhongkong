@@ -1426,13 +1426,13 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   assert.deepEqual(saved[1], { 'formations.enabled': true });
   // 蜂群同时带几个分身：一个数字框，只存改过的这一项
   const clones = runPrefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === 'formations.clones');
-  assert.deepEqual([clones.value, clones.getAttribute('min'), clones.getAttribute('max')], ['3', '2', '5']);
+  assert.deepEqual(['value', 'min', 'max'].map((k) => clones.getAttribute(k)), ['3', '2', '5']);
   assert.match(runs.textOf(runPrefs), /蜂群同时带几个分身 选了蜂群，主将最多同时开几个分身一起写（2～5 个）。带得越多，额度用得越快。 个/);
   clones.value = '5';
   clones.fire('input');
   runPrefs.querySelector('.st-form').fire('submit');
   await flush();
-  assert.equal(saved[2]['formations.clones'], 5);
+  assert.deepEqual(saved[2], { 'formations.clones': 5 });
 
   const old = await open(sampleCfg);
   assert.doesNotMatch(old.textOf(old.$('settingsPrefs')), /没验过不许合并|高危命令|派一次活|分身/);

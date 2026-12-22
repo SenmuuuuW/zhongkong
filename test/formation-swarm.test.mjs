@@ -322,7 +322,7 @@ test('页面上的分身：在做、做完、没做完分得清，被拒绝没�
 });
 
 test('有个分身中途停了、主将自己收了尾：这一局照样走完，验收单说清是谁收的尾，不写成没做完', async (t) => {
-  const f = await swarm(t, { claude: `${print(started('a1', '写登录页'), ended('a1'), started('a2', '写注册页'), ended('a2', 'failed'))}\n${WRITE}` });
+  const f = await swarm(t, { claude: print(started('a1', '写登录页'), ended('a1'), started('a2', '写注册页'), ended('a2', 'failed')) });
   const text = f.zk(['wait', f.go()]);
   assert.match(text, /\n分身：带了 2 个，写登录页、写注册页（中途停了，主将收的尾，看一眼这块）\n/);
 });
