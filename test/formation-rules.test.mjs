@@ -121,7 +121,7 @@ test('任务上选了怎么做：命令写的不一样时照命令走、提醒�
 test('开局的参数写错都说清楚，不留局和副本', async (t) => {
   const f = await setup(t);
   for (const [args, message] of [
-    [['run', '循环', f.project, '-'], /没有「循环」这个阵型/],
+    [['run', '轮流', f.project, '-'], /没有「轮流」这个阵型/],
     [['run', '单挑', f.project], /用法/],
     [['run', '单挑', f.project, '-', '--who', '没有的人'], /没有「没有的人」这个职位/],
     [['run', '单挑', f.project, '-', '--who', 'reviewer'], /不是写代码的职位/],

@@ -749,10 +749,10 @@ async function howHarness(task = {}, formations = ['单挑', '写审改']) {
   });
 }
 
-test('怎么做：在「负责人」下面，三种各带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
-  const h = await howHarness();
+test('怎么做：在「负责人」下面，每一种都带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
+  const h = await howHarness({}, ['单挑', '写审改', '循环']);
   assert.equal(h.shown(), true);
-  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个人写完，自动验收', '写审改 写完有人审，有必须改的改一次']);
+  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个人写完，自动验收', '写审改 写完有人审，有必须改的改一次', '循环 验收没过就换个新对话接着改，最多 4 轮']);
   assert.equal(h.on(), '项目经理定');
   assert.ok(h.btns().every((b) => b.tagName === 'BUTTON' && b.getAttribute('type') === 'button'), '是按钮，键盘能选');
   const at = (sel) => h.panel.children.indexOf(h.panel.querySelector(sel).parentNode);
