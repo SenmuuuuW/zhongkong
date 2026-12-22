@@ -162,8 +162,43 @@ test('命令行 zk new --folder 用已有的文件夹建项目，名字可以另
   assert.equal(fs.readFileSync(path.join(ext, '.gitignore'), 'utf8'), 'node_modules/\n');
 });
 
-test('模型列表：Codex、Antigravity 问它们自己，Claude Code 用固定的；查不到时用设置里的默认模型兜底', async (t) => {
+function isolateHome(f, t) {
+  const prev = {};
+  for (const [k, v] of [['HOME', f.root], ['USERPROFILE', f.root], ['APPDATA', path.join(f.root, 'appdata')]]) {
+    prev[k] = process.env[k];
+    process.env[k] = v;
+    f.env[k] = v;
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+}
+
+function fakeClaudeCommand(file, modelsJsonExpr, versionExpr) {
+  return writeCommand(file, [
+    "const readline = require('node:readline');",
+    'const args = process.argv.slice(2);',
+    "if (args.length === 1 && args[0] === '--version') { process.stdout.write(" + versionExpr + '); process.exit(0); }',
+    "if (args.includes('stream-json')) {",
+    '  const rl = readline.createInterface({ input: process.stdin });',
+    "  rl.on('line', (line) => {",
+    '    try {',
+    '      const msg = JSON.parse(line);',
+    "      if (msg.type === 'control_request' && msg.request && msg.request.subtype === 'initialize') {",
+    "        process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { claude_code_version: " + versionExpr + '.trim(), models: ' + modelsJsonExpr + " } } }) + '\\n');",
+    '      }',
+    '    } catch {}',
+    '  });',
+    '} else { process.exit(1); }',
+  ].join('\n'));
+}
+
+test('模型列表：三家都问它们自己；某一家查不到时保留上次名单，从没查到过才用默认模型兜底', async (t) => {
   const f = await fixture(t);
+  isolateHome(f, t);
   const M = await import(pathToFileURL(path.join(f.home, 'lib/models.mjs')));
   const codexJson = { models: [
     { slug: 'codex-auto-review', display_name: 'Auto', visibility: 'hide', priority: 0 },
@@ -177,35 +212,52 @@ test('模型列表：Codex、Antigravity 问它们自己，Claude Code 用固定
   ]);
   const agyText = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n';
   assert.deepEqual(M.parseAgyModels(agyText), [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon（High）' }]);
+  const claudeRaw = [
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
+  ];
 
-  // 假的 codex、agy：照真的格式打印
+  // 三家的假命令：照真的格式打印
   const bin = path.join(f.root, '_bin');
   fs.mkdirSync(bin);
   const script = (name, body) => writeCommand(path.join(bin, name + '.mjs'), body);
-  const codex = script('codex', "if (process.argv.slice(2).join(' ') === 'debug models') console.log(" + JSON.stringify(JSON.stringify(codexJson)) + ");");
-  const agy = script('agy', "if (process.argv[2] === 'models') console.log(" + JSON.stringify(agyText) + ");");
-  f.config({ codex: { command: codex }, gemini: { command: agy } });
+  const claude = fakeClaudeCommand(path.join(bin, 'claude.mjs'), JSON.stringify(claudeRaw), "'2.1.354\\n'");
+  const codex = script('codex', "if (process.argv.slice(2).join(' ') === '--version') console.log('codex-cli 0.177.4'); else if (process.argv.slice(2).join(' ') === 'debug models') console.log(" + JSON.stringify(JSON.stringify(codexJson)) + ');');
+  const agy = script('agy', "if (process.argv[2] === '--version') console.log('1.5.21'); else if (process.argv[2] === 'models') console.log(" + JSON.stringify(agyText) + ');');
+  f.config({ claude: { command: claude }, codex: { command: codex }, gemini: { command: agy } });
   const request = await api(f);
   const cat = (await request('/api/models')).body;
   assert.deepEqual(cat.engines.codex.models.map((m) => m.id), ['gpt-5.6-sol', 'gpt-5.6-terra']);
   assert.equal(cat.engines.codex.detected, true);
+  assert.equal(cat.engines.codex.models[0].family, 'gpt-sol');
+  assert.equal(cat.engines.codex.models[0].latest, true);
   assert.deepEqual(cat.engines.gemini.models.map((m) => m.id), ['gemini-4-neon-high']);
-  assert.equal(cat.engines.claude.fixed, true);
-  assert.ok(cat.engines.claude.models.some((m) => m.id === 'claude-opus-5-5'));
+  assert.equal(cat.engines.claude.detected, true);
+  assert.equal(cat.engines.claude.fixed, undefined);
+  assert.equal(cat.engines.claude.cli, 'claude.mjs');
+  assert.equal(cat.engines.claude.version, '2.1.354');
+  assert.ok(cat.engines.claude.models.some((m) => m.id === 'claude-opus-5-5' && m.family === 'claude-opus' && m.latest === true));
   // 页面上显示模型的名字（只读缓存）
   assert.equal((await request('/api/state')).body.modelLabels['gpt-5.6-terra'], 'GPT-5.6-Terra');
 
-  // 查不到（命令报错）：用设置里的默认模型，带上原因；没加 refresh 时用 12 小时内的缓存
-  const broken = script('codex-broken', 'console.error("Not logged in"); process.exit(1);');
-  f.config({ codex: { command: broken, write: { model: 'w-model' }, review: { model: 'r-model' } }, gemini: { command: agy } });
+  // 查不到（命令报错，但 --version 正常）：没加 refresh 时用 3 小时内的缓存；加了 refresh 按家保留上次查到的名单并带上错误
+  const broken = script('codex-broken', "if (process.argv.slice(2).join(' ') === '--version') console.log('codex-cli 0.177.4'); else { console.error('Not logged in'); process.exit(1); }");
+  f.config({ claude: { command: claude }, codex: { command: broken, write: { model: 'w-model' }, review: { model: 'r-model' } }, gemini: { command: agy } });
   assert.equal((await request('/api/models')).body.engines.codex.detected, true);
   const again = (await request('/api/models?refresh=1')).body.engines.codex;
-  assert.deepEqual([again.detected, again.error, again.models.map((m) => m.id)], [false, 'Not logged in', ['w-model', 'r-model']]);
+  assert.deepEqual([again.detected, again.error, again.models.map((m) => m.id)], [false, 'Not logged in', ['gpt-5.6-sol', 'gpt-5.6-terra']]);
+
+  // 从没查到过：用设置里的默认模型兜底
+  fs.rmSync(path.join(f.C.STATE, 'models.json'), { force: true });
+  const freshFail = (await request('/api/models?refresh=1')).body.engines.codex;
+  assert.deepEqual([freshFail.detected, freshFail.error, freshFail.models.map((m) => m.id)], [false, 'Not logged in', ['w-model', 'r-model']]);
 });
 
 // 假命令从文件读版本和目录，逐次记录调用，方便区分查版本和查模型。
 async function modelFixture(t) {
   const f = await fixture(t);
+  isolateHome(f, t);
   const M = await import(pathToFileURL(path.join(f.home, 'lib/models.mjs')));
   const file = path.join(f.C.STATE, 'models.json');
   const command = (name, version, args, models) => {
@@ -220,22 +272,49 @@ async function modelFixture(t) {
     fs.writeFileSync(cmd + '.models', models);
     return cmd;
   };
+  const claude = writeCommand(path.join(f.root, 'claude.mjs'), [
+    "const fs = require('node:fs'), readline = require('node:readline');",
+    "const file = process.argv[1], args = process.argv.slice(2), cmd = args.join(' ');",
+    "const ver = fs.readFileSync(file + '.version', 'utf8');",
+    "if (cmd === '--version') { fs.appendFileSync(file + '.calls', '--version\\n'); process.stdout.write(ver); process.exit(0); }",
+    "if (args.includes('stream-json')) {",
+    "  fs.appendFileSync(file + '.calls', 'initialize\\n');",
+    '  const rl = readline.createInterface({ input: process.stdin });',
+    "  rl.on('line', (line) => {",
+    '    try {',
+    '      const msg = JSON.parse(line);',
+    "      if (msg.type === 'control_request' && msg.request && msg.request.subtype === 'initialize') {",
+    "        const raw = fs.readFileSync(file + '.models', 'utf8').trim();",
+    '        if (!raw) { rl.close(); process.exit(1); }',
+    "        process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { claude_code_version: ver.trim(), models: JSON.parse(raw) } } }) + '\\n');",
+    '      }',
+    '    } catch {}',
+    '  });',
+    '} else { process.exit(1); }',
+  ].join('\n'));
+  fs.writeFileSync(claude + '.version', '2.1.354');
+  fs.writeFileSync(claude + '.models', JSON.stringify([
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  ]));
   const codex = command('codex', 'codex-cli 0.177.4', 'debug models', JSON.stringify({
     models: [{ slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra' }, { slug: 'gpt-6.2-sol' }],
   }));
   const agy = command('agy', '1.5.21', 'models', 'gemini-4-neon-high\tGemini 4 Neon (High)\n');
-  f.config({ codex: { command: codex }, gemini: { command: agy } });
+  f.config({ claude: { command: claude }, codex: { command: codex }, gemini: { command: agy } });
   const calls = (cmd) => fs.readFileSync(cmd + '.calls', 'utf8').trim().split('\n');
-  return { f, M, file, codex, agy, calls };
+  return { f, M, file, claude, codex, agy, calls };
 }
 
-test('模型列表：Codex 从 0.173.0 升到 0.177.4，刷新未满 12 小时的旧目录，页面和自查共用版本检查', async (t) => {
-  const { f, M, file, codex, agy, calls } = await modelFixture(t);
+test('模型列表：Codex 从 0.173.0 升到 0.177.4，刷新未满 3 小时的旧目录，页面和自查共用版本检查', async (t) => {
+  const { f, M, file, claude, codex, agy, calls } = await modelFixture(t);
   assert.equal(M.parseVersion('codex-cli 0.173.0\n'), '0.173.0');
   assert.equal(M.parseVersion('1.5.21\n'), '1.5.21');
   assert.equal(M.parseVersion(''), null);
   f.C.writeJSON(file, {
-    at: Date.now(), versions: { codex: '0.173.0', gemini: '1.5.21' },
+    at: Date.now(),
+    versions: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.173.0', gemini: '1.5.21' },
+    checked: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.173.0', gemini: '1.5.21' },
+    claude: [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }],
     codex: [{ id: 'gpt-6.2-sol' }], gemini: [{ id: 'gemini-4-neon-high' }],
   });
   const cat = await M.ensureFreshModels();
@@ -245,16 +324,27 @@ test('模型列表：Codex 从 0.173.0 升到 0.177.4，刷新未满 12 小时�
   assert.equal(M.modelLabels()['gpt-6.3-astra'], 'GPT-6.3 Astra');
   const request = await api(f);
   const { engines } = (await request('/api/models')).body;
-  assert.deepEqual([engines.codex.cli, engines.codex.version, engines.gemini.cli, engines.gemini.version], ['codex.mjs', '0.177.4', 'agy.mjs', '1.5.21']);
+  assert.deepEqual(
+    [engines.claude.cli, engines.claude.version, engines.codex.cli, engines.codex.version, engines.gemini.cli, engines.gemini.version],
+    ['claude.mjs', '2.1.354', 'codex.mjs', '0.177.4', 'agy.mjs', '1.5.21'],
+  );
+  assert.deepEqual(calls(claude), ['--version', 'initialize', 'initialize']);
   assert.deepEqual(calls(codex), ['--version', 'debug models']);
   assert.deepEqual(calls(agy), ['--version', 'models']);
 });
 
-test('模型列表：新目录和版本都没变时不重查目录，5 分钟内并发和重复调用只查一次版本，agy 升级或强制刷新会重查', async (t) => {
+test('模型列表：新目录和版本都没变时不重查目录，5 分钟内并发和重复调用只查一次版本，agy 升级或强制刷新或满 3 小时会重查', async (t) => {
   const { f, M, file, codex, agy, calls } = await modelFixture(t);
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
-  const cat = { at: now, versions: { codex: '0.177.4', gemini: '1.5.21' }, codex: [{ id: 'gpt-6.2-sol' }], gemini: [{ id: 'gemini-old' }] };
+  const cat = {
+    at: now,
+    versions: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.177.4', gemini: '1.5.21' },
+    checked: { claude: '2.1.354', claudeCli: '2.1.354', codex: '0.177.4', gemini: '1.5.21' },
+    claude: [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }],
+    codex: [{ id: 'gpt-6.2-sol' }],
+    gemini: [{ id: 'gemini-old' }],
+  };
   f.C.writeJSON(file, cat);
   const request = await api(f);
   await Promise.all([M.ensureFreshModels(), M.ensureFreshModels()]);
@@ -275,17 +365,18 @@ test('模型列表：新目录和版本都没变时不重查目录，5 分钟内
   assert.equal(forced.engines.codex.version, '0.177.5');
   assert.deepEqual(calls(codex).sort(), ['--version', '--version', '--version', 'debug models', 'debug models']);
 
-  now += 12 * 3600000;
-  assert.equal((await M.ensureFreshModels()).at, now, '满 12 小时后即使版本没变也重查');
+  now += 3 * 3600000;
+  assert.equal((await M.ensureFreshModels()).at, now, '满 3 小时后即使版本没变也重查');
 });
 
-test('模型列表：两家都查不到时不以空目录覆盖可用的旧缓存，也不更新旧版本和时间', async (t) => {
-  const { f, M, file, codex, agy } = await modelFixture(t);
+test('模型列表：三家都查不到时不以空目录覆盖可用的旧缓存，也不更新旧版本和时间', async (t) => {
+  const { f, M, file, claude, codex, agy } = await modelFixture(t);
   const before = await M.ensureFreshModels();
-  assert.ok(before.codex.length && before.gemini.length);
+  assert.ok(before.claude.length && before.codex.length && before.gemini.length);
   fs.writeFileSync(codex + '.version', 'codex-cli 0.177.5');
-  for (const cmd of [codex, agy]) fs.writeFileSync(cmd + '.models', '');
+  for (const cmd of [claude, codex, agy]) fs.writeFileSync(cmd + '.models', '');
   const failed = await M.modelCatalog({ refresh: true });
+  assert.equal(failed.engines.claude.detected, false);
   assert.equal(failed.engines.codex.detected, false);
   assert.equal(failed.engines.gemini.detected, false);
   assert.deepEqual(f.C.readJSON(file), before);
