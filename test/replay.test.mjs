@@ -254,6 +254,39 @@ test('判分：AI 把测试改成永远通过也没用，按成品的测试判�
   assert.equal(read(dir, 'test/求和.check.mjs'), FAKE_TEST);
 });
 
+test('判分：测试碰巧没过的再跑，第几遍过的记下来、列出来要人看；真没做对的跑几遍都不过', async (t) => {
+  const s = await setup(t);
+  // 前两遍都不过，第三遍才过的检查：像电脑忙的时候碰巧超时
+  const c = makeCase(s);
+  const count = path.join(s.out, '跑了几遍.txt');
+  c.commands = [{ name: '看忙不忙', argv: [process.execPath, '-e',
+    `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(count)}, '1'); process.exit(fs.readFileSync(${JSON.stringify(count)}, 'utf8').length < 3 ? 1 : 0)`] }];
+  const launch = async () => ({ jobs: [], status: 'done' });
+  const one = (batch, kase) => s.R.runBatch({ cases: [kase], arms: ['单挑'], batch, outRoot: s.out, launch }).then((r) => Object.values(r.cells)[0]);
+  const lucky = await one('忙', c);
+  assert.deepEqual([lucky.verdict, lucky.grade.commands[0].ok, lucky.grade.commands[0].tries], ['pass', true, 3]);
+  assert.equal(fs.readFileSync(count, 'utf8').length, 3);
+  assert.match(lucky.audit.review.find((r) => r.rule === 'flaky-test').why, /「看忙不忙」第 3 遍才过/);
+  // 真没做对的：跑满 3 遍还是不过，不算「时好时坏」
+  const wrong = await one('错', { ...makeCase(s, { id: '题二' }) });
+  assert.deepEqual([wrong.verdict, wrong.grade.commands[0].ok, wrong.grade.commands[0].tries], ['fail', false, 3]);
+  assert.ok(!wrong.audit.review.some((r) => r.rule === 'flaky-test'));
+});
+
+test('一批：几格同时做，判分还是一格一格来，不抢电脑', async (t) => {
+  const s = await setup(t);
+  const c = makeCase(s);
+  // 判分的命令占住一个文件夹 0.3 秒，别的格同时来判就建不了、算没过
+  const busy = path.join(s.out, '正在判');
+  c.commands = [{ name: '占着', argv: [process.execPath, '-e',
+    `const fs = require('node:fs'); const d = ${JSON.stringify(busy)}; fs.mkdirSync(d); setTimeout(() => fs.rmdirSync(d), 300)`] }];
+  const state = await s.R.runBatch({ cases: [c], arms: ['甲', '乙', '丙', '丁'], concurrency: 4, batch: '挤', outRoot: s.out,
+    launch: async () => ({ jobs: [], status: 'done' }) });
+  const cells = Object.values(state.cells);
+  assert.equal(cells.length, 4);
+  for (const cell of cells) assert.deepEqual([cell.verdict, cell.grade.commands[0].tries], ['pass', undefined], cell.arm);
+});
+
 test('判分：AI 把测试目录换成指到别处的软链接，成品的测试不会顺着链接写到别处', async (t) => {
   const s = await setup(t);
   const c = makeCase(s);
