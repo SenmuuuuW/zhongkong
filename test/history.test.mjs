@@ -228,15 +228,15 @@ test('看门狗停掉沉默的进程，只自动派一次；续接和重派保�
   const fake = path.join(home,'fake-engine.mjs');
   writeCommand(fake, [
     "if (!process.argv.join(' ').includes('无会话')) console.error(JSON.stringify({ type: 'thread.started', thread_id: 'fake-session' }));",
-    'setTimeout(() => {}, 6000);',
+    'setTimeout(() => {}, 30000);',
   ].join('\n'), { promptInArgs: true });
-  config({watchdog:{jobSilentMin:.03}, codex:{command:fake}});
+  config({watchdog:{jobSilentMin:.1}, codex:{command:fake}});
   for (const task of ['有会话','无会话']) {
     const taskId = C.addTask('甲',{title:task}).id;
     const output = zk(['role','checker',project,task,'--task',taskId,'--skill','a']);
     const id = output.match(/工单号：(\S+)/)[1];
     let child, entry;
-    for (let i=0; i<600 && !entry; i++) {
+    for (let i=0; i<1200 && !entry; i++) {
       await new Promise((r) => setTimeout(r,30));
       child = C.readJobs().find((j) => j.parent === id);
       entry = child && C.listInbox().find((i) => i.key === 'watchdog:'+child.id);

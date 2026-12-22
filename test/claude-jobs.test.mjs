@@ -188,7 +188,8 @@ test('后台钩子无输出、无事件和对话状态，self 职位只打印提
 });
 
 test('Claude Code 外派任务开会暂停、散会原会话恢复，进度监控自动续接也生成 cc 单号', async (t) => {
-  const { C, H, home, zk, dispatch, finished, respond } = await setup(t, { watchdog: { jobSilentMin: 0.03 } });
+  // 「没动静」给 6 秒：整套一起跑时假命令几秒才吐第一句，太短会被当成卡住停掉
+  const { C, H, home, zk, dispatch, finished, respond } = await setup(t, { watchdog: { jobSilentMin: 0.1 } });
   const { stopJob, resumeMeetingJob } = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')));
   respond([init, { type: 'assistant', message: { usage: { input_tokens: 17 }, content: [] } }], true);
   const id = dispatch('会中暂停');
