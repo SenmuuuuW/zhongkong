@@ -12,13 +12,13 @@
     单挑: ['一个 AI 从头做到尾。', '适合：不难的活，先用它。'],
     写审改: ['一个写，一个审，再改一次。', '适合：错不起的活。'],
     循环: ['做完就查，不行再改。', '适合：能自动判对错的活。'],
-    蜂群: ['拆开一起做。'],
+    蜂群: ['拆开一起做。', '适合：能拆成几块、互不相干的大活。'],
     赛马: ['几家各做一份，留最好的。'],
     攻防: ['一个写，一个专门挑错。'],
     图纸: ['先画清楚，你点头再动手。'],
   };
-  const PART = { ...PART_SHORT, fix: '改', again: '再改' };
-  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer' };
+  const PART = { ...PART_SHORT, fix: '改', again: '再改', lead: '主将' };
+  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer', lead: 'writer' };
 
   // ---------- 读数据 ----------
   // 节奏和任务面板里看一局一样（runs.js 的 load）：跟着页面的刷新走，不另起定时器。有局在跑时隔 5 秒读一次；
@@ -229,16 +229,19 @@
     const cast = castOf(name, run);
     // 项目归档、移走了就点不过去，只写任务名
     const known = !!run && S.projects.some((p) => p.name === run.project);
+    // 循环、蜂群有自己的画法（formation-stage.js），别的一步一个人排成一行
+    const scene = () => window.formationStage?.draw(name, run, cast) || lineEl(cast);
     put(box.stage, [name, run, cast, known], () => (run
-      ? [headEl(run), whereEl(run, cast, known), whyEl(run), lineEl(cast), ...noteEls(run)]
-      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), readyEl(cast), lineEl(cast)]));
+      ? [headEl(run), whereEl(run, cast, known), whyEl(run), scene(), ...noteEls(run)]
+      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), readyEl(cast), scene()]));
   }
   function stepText(run, cast) {
     if (!cast.length || !RUN_ST[run.status]) return '';
+    if (window.runsView.unitOf(run) === '轮') return window.runsView.roundText(run);
     if (run.status === 'done') return `共 ${cast.length} 步`;
     const at = cast.find((p) => p.state !== 'done' && p.state !== 'skipped');
     if (run.status === 'running') return at ? `第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，正在收尾';
-    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」
+    // 停在最后走过的那一步，还没开始的不算
     const last = cast.filter((p) => !['', 'planned', 'skipped'].includes(p.state)).at(-1) || at;
     return at ? `停在第 ${last.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
   }

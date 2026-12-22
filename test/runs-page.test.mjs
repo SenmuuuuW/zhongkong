@@ -534,6 +534,46 @@ test('五种步骤状态：从左到右一步一格，记号形状各不同；�
   assert.equal(h.run('opened.join()'), 'cc-1b,gm-2,cc-5', '换过人的看最后那一项');
 });
 
+test('循环：一步叫一轮，格子里写过了几条，标出最好的、撤掉的、不算数的；没验过的不写', async () => {
+  const round = (step, state, more) => ({ step, seat: 'writer', jobId: state === 'skipped' ? null : `cx-${step}`, state, ...more });
+  const score = (passed, total) => ({ checks: { passed: Number(passed === total), total: 1 }, tests: { passed, total } });
+  const show = async (run, steps) => {
+    const h = runsHarness([{ ...run, formation: '循环', steps }]);
+    await h.open();
+    const all = (sel) => h.box().querySelectorAll(sel);
+    return { ...h, all, texts: (sel) => all(sel).map(h.textOf) };
+  };
+  const why = '动了原有的测试：改了 test/a.test.mjs';
+  const going = await show(RUN, [
+    round(1, 'done', { ...score(5, 8), best: true }), round(2, 'done', { ...score(3, 8), undone: true }),
+    round(3, 'done', { ...score(8, 8), barred: why }), round(4, 'running'),
+  ]);
+  assert.equal(going.all('.run-steps')[0].getAttribute('aria-label'), '每一轮');
+  assert.deepEqual(going.texts('.run-step'), [
+    '第 1 轮 后端大师 做完了 5 / 8 最好 用量 70 万', '第 2 轮 后端大师 做完了 3 / 8 撤掉了', '第 3 轮 后端大师 做完了 8 / 8 不算数', '第 4 轮 后端大师 正在做',
+  ]);
+  assert.deepEqual(going.all('.run-score .st-chip').map((el) => [el.className, el.getAttribute('title')]),
+    [['st-chip st-doing', null], ['st-chip st-todo', null], ['st-chip st-blocked', why]], '不算数的原因鼠标放上去看');
+
+  const over = { note: '第 2 轮就过了' };
+  const done = await show(DONE, [round(1, 'done', score(3, 8)), round(2, 'done', { ...score(8, 8), best: true }), round(3, 'skipped', over), round(4, 'skipped', over)]);
+  assert.deepEqual(done.texts('.run-step').slice(1), ['第 2 轮 后端大师 做完了 8 / 8 最好', '第 3 轮 后端大师 跳过', '第 4 轮 后端大师 跳过']);
+  assert.equal(done.all('.run-score .st-chip')[0].className, 'st-chip st-done', '全过了的变绿');
+  assert.deepEqual(done.texts('.run-note'), ['第 3 轮跳过：第 2 轮就过了', '第 4 轮跳过：第 2 轮就过了']);
+});
+
+test('蜂群：格子里写带了几个分身、做完几个；没列全的只写带了几个，还没开出来的不写', async () => {
+  const cell = async (more) => {
+    const h = runsHarness([{ ...RUN, formation: '蜂群', steps: [{ step: 1, seat: 'writer', jobId: 'cx-1', state: 'running', ...more }] }]);
+    await h.open();
+    return h.box().querySelectorAll('.run-step').map(h.textOf);
+  };
+  const clones = ['done', 'done', 'running'].map((state, i) => ({ name: `第 ${i + 1} 块`, state }));
+  assert.deepEqual(await cell({ clones }), ['第 1 步 后端大师 正在做 带了 3 个分身，做完 2 个 用量 70 万']);
+  assert.deepEqual(await cell({ clones, clonesMore: 5 }), ['第 1 步 后端大师 正在做 带了 8 个分身 用量 70 万']);
+  assert.deepEqual(await cell({}), ['第 1 步 后端大师 正在做 用量 70 万']);
+});
+
 test('花了多少：不到 1%、还没有数、没有用量记录', async () => {
   const head = async (cost, maxTokens = 3000000) => {
     const h = runsHarness([{ ...DONE, cost, maxTokens }]);
