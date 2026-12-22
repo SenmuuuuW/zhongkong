@@ -909,7 +909,7 @@ test('右栏「还有 N 位空闲」的样式：一行不折行、键盘焦点�
 });
 
 function flowHarness(options = {}) {
-  const h = createHarness({ files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js'], ...options });
+  const h = createHarness({ files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'parts-table.js', 'flow.js'], ...options });
   h.run(`
     S.roles = [
       { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true },
@@ -3224,7 +3224,7 @@ test('已完成的明细读失败不报成没有记录，也不轮询，再点�
 test('分工：离开项目页后定时刷新不再读清单和明细，回到任务图立即补读', async () => {
   const entry = { parts: exampleParts(), people: examplePeople };
   const { run, ctx, asked, press } = partsHarness({
-    options: { files: ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js'] },
+    options: { files: ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'now.js', 'parts-table.js', 'flow.js'] },
     list: () => ({ tasks: { t1: entry } }), detail: () => entry,
   });
   const fetch = ctx.fetch;
@@ -3539,7 +3539,7 @@ test('旧后台没有 fromProject：别的项目的外派照旧不出现在这�
 });
 
 test('时间轴：记在别的项目的外派也画出来，点了看外派详情；选中甲的 t1 时不混进乙的 t1', async () => {
-  const { run, $, textOf } = awayHarness([awayJob()], { files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js', 'time.js'] });
+  const { run, $, textOf } = awayHarness([awayJob()], { files: ['app.js', 'monitor.js', 'member.js', 'now.js', 'parts-table.js', 'flow.js', 'time.js'] });
   run(`globalThis.opened = []; openJob = async (id) => opened.push(id);
     MON.events = [{ t: Date.now(), event: 'return', status: 'done', project: '乙', fromProject: '甲', job: 'cx-7', taskId: 't1', summary: '乙的结果' }];
     MON.sel = 't1'; views.time.show();`);

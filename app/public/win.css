@@ -76,3 +76,5 @@ html[data-platform="win"].is-app .plan-dlg .dlg { max-height: min(86vh, var(--dl
 html[data-platform="win"].is-app .meet-dlg .dlg { max-height: min(88vh, var(--dlg-max)); }
 html[data-platform="win"].is-app .member-pop,
 html[data-platform="win"].is-app .ts-pop { max-height: calc(100vh - 16px - var(--wco-h)); }
+
+html[data-platform="win"] .pt-scroll { scrollbar-gutter: stable; }

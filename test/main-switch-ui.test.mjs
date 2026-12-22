@@ -26,7 +26,7 @@ function memoryStorage(init = {}) {
 }
 
 function createHarness({
-  files = ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'flow.js', 'team-switch.js', 'skills.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
+  files = ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'pause.js', 'now.js', 'parts-table.js', 'flow.js', 'team-switch.js', 'skills.js', 'roles.js', 'onboarding.js', 'main-switch.js', 'settings.js'],
   fetchImpl,
   local = {},
   session = {},
