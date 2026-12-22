@@ -11,7 +11,7 @@ import {
 } from '../lib/history.mjs';
 import { projectSessionList } from '../lib/feed.mjs';
 import * as C from '../lib/core.mjs';
-import { fixture, lines, writeCommand } from './fixture.mjs';
+import { fixture, lines, until, writeCommand } from './fixture.mjs';
 const library = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: '技能' + id, file: '/team/skills/' + id + '/SKILL.md' }));
 const scope = { library, root: '/team/skills', assigned: ['a'], asked: ['b','d'], t: 100 };
 const item = (id, command, exit_code, aggregated_output = '') => ({ type: 'item.completed',
@@ -334,12 +334,8 @@ test('手动续接采用新分配快照，完工保存用量并对 90% 的 Codex
   ].join('\n'));
   config({codex:{command:fake}});
   const id = zk(['codex','resume','cx-parent','接着做']).match(/工单号：(\S+)/)[1];
-  let job;
-  for (let i=0;i<100;i++) {
-    job = C.getJob(id);
-    if (job?.status === 'done') break;
-    await new Promise((r) => setTimeout(r,30));
-  }
+  await until(() => C.getJob(id)?.status === 'done');
+  const job = C.getJob(id);
   assert.equal(job.status,'done');
   assert.deepEqual(job.assignedSkills,['a']);
   assert.deepEqual(job.askedSkills,['a']);

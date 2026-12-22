@@ -147,7 +147,8 @@ export function codexReviewAndResearch(C) {
 }
 
 // 等到 check() 返回真值（最多 timeout 毫秒）
-export async function until(check, timeout = 5000) {
+// 等到了马上往下走，不会等满。给足 15 秒：整套一起跑时起一个进程就可能要好几秒，等得太短会误报
+export async function until(check, timeout = 15000) {
   const end = Date.now() + timeout;
   for (;;) {
     const v = check();
