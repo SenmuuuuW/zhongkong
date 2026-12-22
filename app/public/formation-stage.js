@@ -8,7 +8,7 @@
 // 名字、正在做什么、不算数的原因都是别处写来的字，一律当纯文字放。在 runs.js 之后引入
 
 (() => {
-  const { STEP_ST, num, words, markEl, stepNo, stepsOf, roundAt, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText } = window.runsView;
+  const { STEP_ST, stepState, num, words, markEl, stepNo, stepsOf, roundAt, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText } = window.runsView;
 
   // ---------- 共用 ----------
   const SVG = 'http://www.w3.org/2000/svg';
@@ -125,7 +125,7 @@
   }
 
   // 没有数可写时，柱子下面写这一轮怎么了。没走到的不写，虚线空柱已经看得出
-  const ROUND_WORD = { running: '正在做', done: '没验', failed: '没做成', skipped: '不用了' };
+  const ROUND_WORD = { running: '正在做', done: '没验', failed: '没做成', stopped: '停下了', skipped: '不用了' };
   // 过了多少，说成一句话
   function scoreSay(s, score) {
     if (!score.total) return score.text;
@@ -139,7 +139,7 @@
     const from = score ? since(old, p.n, score.part) : null;
     const queued = s.state === 'running' && p.waits;
     const live = checking || (s.state === 'running' && !queued);
-    const word = checking ? '正在验收' : queued ? '排队中' : ROUND_WORD[s.state] || '';
+    const word = checking ? '正在验收' : queued ? '排队中' : ROUND_WORD[stepState(run, s)] || '';
     const text = score?.text || word;
     const why = words(s.barred);
     // 哪一轮最好，先看过了几条验收命令，再看测试：登记了好几条的，柱子矮的那轮也可能最好
@@ -150,7 +150,7 @@
       live && 'is-live',
       (!s.state || s.state === 'planned' || s.state === 'skipped') && 'is-empty',
       s.state === 'skipped' && 'is-skipped',
-      s.state === 'failed' && 'is-failed',
+      stepState(run, s) === 'failed' && 'is-failed',
       s.best && 'is-best',
       score && roundPassed(s) && 'is-ok',
       s.undone && 'is-undone',
@@ -275,8 +275,9 @@
     const clones = all.slice(0, MAX_CLONES).map((c, i) => {
       const name = words(c.name) || `分身 ${i + 1}`;
       shown.names.add(name);
-      const st = STEP_ST[c.state] || null;
-      return { name, doing: doingText(words(c.doing)), st, state: st ? c.state : '', isNew: !!old && !old.names.has(name) };
+      const state = stepState(run, c);
+      const st = STEP_ST[state] || null;
+      return { name, doing: doingText(words(c.doing)), st, state: st ? state : '', isNew: !!old && !old.names.has(name) };
     });
     const more = all.length - clones.length + num(s.clonesMore);
     const many = clones.length > ONE_ROW;

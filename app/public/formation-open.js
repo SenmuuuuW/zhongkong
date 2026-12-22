@@ -224,6 +224,7 @@ window.formationOpen = (host) => {
     const me = (now = { leave });
     const none = !S.projects.length;
     const review = parts.includes('review');
+    const loop = parts.includes('again');
     let project = currentProject()?.name || '';
     let tasks = null; // null 是还没读到
     let failed = '';
@@ -462,12 +463,19 @@ window.formationOpen = (host) => {
         most.focus();
         return tell('最多花多少要填大于 0 的数，单位是万。');
       }
+      // 循环靠验收命令判对错，一条都不留就没法走；别的阵型可以不自动验
+      const picked = boxes.filter(([, el]) => el.checked).map(([n]) => n);
+      if (loop && boxes.length && !picked.length) {
+        more.open = true;
+        boxes[0][1].focus();
+        return tell(`「${name}」靠验收命令判对错，至少留一条。`);
+      }
       const mine = turn;
       const title = firstLine(task.title, 24);
       const body = {
         project, task: task.id, formation: name, brief: brief.value,
         ...(max ? { maxTokens: max } : {}),
-        ...(boxes.length ? { checks: boxes.filter(([, el]) => el.checked).map(([n]) => n) } : {}),
+        ...(boxes.length ? { checks: picked } : {}),
       };
       busy = 'open';
       sent = mine;

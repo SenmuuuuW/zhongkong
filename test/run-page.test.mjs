@@ -372,6 +372,7 @@ test('参数不对都回 400、说清哪里不对，不留局和外派任务；�
     [{ brief: undefined }, /派活单是空的/], [{ brief: ' \n\0 ' }, /派活单是空的/], [{ brief: { a: 1 } }, /派活单是空的/], [{ brief: '长'.repeat(20001) }, /派活单太长/],
     ...[0, -5, 1.5, '100', 1e21, true].map((maxTokens) => [{ maxTokens }, /正整数/]),
     ...['测试', ['没登记'], ['测试', '--take'], [['测试']], [`${process.execPath} -e 0`]].map((checks) => [{ checks }, /登记过/]),
+    [{ formation: '循环', checks: [] }, /「循环」靠验收命令判对错，至少选一条/],
   ]) {
     const r = await f.start(more);
     assert.equal(r.code, 400, JSON.stringify(more).slice(0, 80));
