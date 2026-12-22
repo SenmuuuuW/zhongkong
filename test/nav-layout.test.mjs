@@ -278,7 +278,7 @@ function createHarness({ files = ['app.js', 'monitor.js', 'member.js'], fetchImp
     recTabs.append(b);
   }
   const canvas = ensureId('flowCanvas');
-  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。已完成的可以展开到图上，按完成日期一天一块排在正在做的左边，最近做完的挨着正在做；已完成的不能拖去换人，按回车看详情。');
+  canvas.setAttribute('aria-label', '任务图。拖空白处移动，按住 Command 滚动缩放，把任务拖到另一行就换人。已完成的可以展开到图上，按完成日期一天一块排在正在做的左边，最近做完的挨着正在做；已完成的不能拖去换人。在卡片上按回车或空格看详情，有分工时从第一人开始，按 Tab 依次查看。');
   const world = ensureId('flowWorld');
   world.append(ensureId('flowEdges'), ensureId('flowNodes'));
   canvas.append(ensureId('flowLanes'), world);
@@ -963,7 +963,7 @@ test('119 件已完成只占一张窄卡，三个窗口的首屏都从正在做�
     await run(`T.tasks = Array.from({length:119}, (_,i) => task(i+1, 'done', i ? [i] : []));
       T.tasks.push(task(120,'doing',[119],'pm'), task(121), task(122,'todo',[120]),
         task(123,'todo',[122]), task(124,'todo',[123]), task(125,'todo',[121]));
-      views.flow.show(); views.flow.update()`);
+      showView('flow'); views.flow.update()`);
     assert.equal($('flowNodes').children.length, 6);
     assert.equal($('flowLanes').children.length, 0);
     assert.equal($('flowEdges').querySelectorAll('.hit').length, 4);
@@ -993,7 +993,7 @@ test('119 件已完成只占一张窄卡，三个窗口的首屏都从正在做�
 test('按人只画有活的泳道，切换分组能记住，冻结入口在列菜单里', async () => {
   const { run, $, textOf, localStore } = flowHarness();
   const open = `T.tasks = [task(1,'doing',[],'pm'), task(2), task(3), task(4,'done',[],'frontend')];
-    views.flow.show(); views.flow.update()`;
+    showView('flow'); views.flow.update()`;
   await run(open);
   const groupBtn = (value) => $('flowBar').querySelector(`[data-group="${value}"]`);
   assert.equal(groupBtn('progress').getAttribute('aria-pressed'), 'true');
@@ -1019,7 +1019,7 @@ test('按人只画有活的泳道，切换分组能记住，冻结入口在列�
 test('省掉可间接到达的线，悬停或聚焦突出整条链，选中端点恢复可断开的直连', async () => {
   const { run, $ } = flowHarness();
   await run(`T.tasks = [task(1,'doing'), task(2,'todo',[1]), task(3,'todo',[1,2]), task(4,'todo',[3]), task(5)];
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const edges = $('flowEdges');
   const hits = () => edges.querySelectorAll('.hit').map((p) => p.dataset.from + '>' + p.dataset.to);
   const node = (n) => $('flowNodes').querySelector(`[data-id="t${n}"]`);
@@ -1044,7 +1044,7 @@ test('省掉可间接到达的线，悬停或聚焦突出整条链，选中端�
 test('任务图和当前进展顺序一致，等待显示标题或件数，提示包含全部标题', async () => {
   const { run, $, textOf } = flowHarness();
   await run(`T.tasks = [task(1,'done'), task(2,'todo',[1,4,99]), task(3,'todo',[2,4]), task(4,'doing',[1],'pm','体验 2：第一批'), task(5)];
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const nodes = $('flowNodes');
   assert.deepEqual(nodes.children.map((n) => n.dataset.id), ['t4','t5','t2','t3']);
   assert.doesNotMatch(textOf(nodes.children[0]), /进行中/);
@@ -1065,7 +1065,7 @@ test('全部做完仍可智能加任务，历史按完成日分组，点一行�
   await run(`T.tasks = Array.from({length:20}, (_,i) => task(i+1, 'done'));
     T.tasks[0].statusSince = '2026-12-17T12:00:00Z';
     T.tasks[0].updated = '2026-12-21T12:00:00Z';
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   assert.equal($('flowNodes').children.length, 0);
   assert.ok(parseFloat($('flowEmpty').style.left) > 0);
   assert.match(textOf($('flowEmpty')), /都做完了 智能加任务/);
@@ -1124,7 +1124,7 @@ test('按人拖动改派、拉线、断线撤销、按列冻结和编辑沿用�
   ctx.fetch = respond;
   ctx.requestAnimationFrame = () => 1;
   ctx.fixtureTasks = tasks;
-  await run('T.tasks = fixtureTasks; views.flow.show(); views.flow.update()');
+  await run('T.tasks = fixtureTasks; showView("flow"); views.flow.update()');
   const second = $('flowLanes').children[1];
   const drop = { ...pointer, clientY: 12 + parseFloat(second.style.top) + 30 };
   node('t1').fire('pointerdown', pointer);
@@ -1243,7 +1243,7 @@ const DONE_FIXTURE = `
     ...[12, 13, 14, 15, 16].map((n) => fin(n, 19, n === 12 ? [4] : [])),
     task(17, 'doing', [12], 'pm'), task(18, 'todo', [17]),
   ];
-  views.flow.show(); views.flow.update()`;
+  showView('flow'); views.flow.update()`;
 // 画布上的横坐标落在屏幕上的哪里
 const screenX = (world, el) => {
   const [, tx, k] = world.style.transform.match(/translate\((-?[\d.]+)px, -?[\d.]+px\) scale\((.+)\)/);
@@ -1458,7 +1458,7 @@ test('点摞卡整天铺开、点块头收回到默认的样子；自动刷新�
   stack(10).fire('click');
   // 换一个项目再回来：点开的那几天不带过去，回到默认
   assert.ok(head(10));
-  await run("T = { project: '乙', type: 'code', tasks: T.tasks }; views.flow.update()");
+  await run("S.projects.push({ name: '乙', state: 'idle' }); current = '乙'; T = { project: '乙', type: 'code', tasks: T.tasks }; views.flow.update()");
   assert.ok(!head(10) && stack(10) && stack(18));
 });
 
@@ -1511,7 +1511,7 @@ test('已完成的卡只读：拖不动（按住拖的是画布）、没有拉�
   };
   await run(`T.tasks = [{ ...task(1, 'done', [], 'backend'), statusSince: new Date(2026, 11, 19, 12).toISOString() },
     task(2, 'doing', [1], 'pm'), task(3, 'todo', [], 'frontend'), task(4, 'todo', [3], 'frontend')];
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const world = $('flowWorld');
   const node = (id) => $('flowNodes').querySelector(`[data-id="${id}"]`);
   // 按人：已完成的卡落在负责人那一行；手上有活的人排上面，只有做完的活的人排下面
@@ -1573,7 +1573,7 @@ test('按人看已完成的：一行里同一天的卡最多摞 3 张高，多�
   await run(`const fin = (n, day, who) => ({ ...task(n, 'done', [], who), statusSince: new Date(2026, 11, day, 12, n).toISOString() });
     T.tasks = [...[1, 2, 3, 4].map((n) => fin(n, 18, 'backend')), ...[5, 6, 7, 8, 9, 10, 11].map((n) => fin(n, 19, 'backend')), ...[12, 13].map((n) => fin(n, 19, 'frontend')),
       task(20, 'doing', [], 'pm'), task(21, 'todo', [], 'frontend')];
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const world = $('flowWorld');
   const nodes = $('flowNodes');
   const node = (n) => nodes.querySelector(`[data-id="t${n}"]`);
@@ -1631,7 +1631,7 @@ test('按人看已完成的：一行里同一天的卡最多摞 3 张高，多�
 test('都做完了也能展开：做完的铺在图上，原来正在做的位置留着「智能加任务」，照样能拖着看', async () => {
   const { run, $, textOf } = flowHarness();
   await run(`T.tasks = Array.from({ length: 5 }, (_, i) => ({ ...task(i + 1, 'done', i ? [i] : []), statusSince: new Date(2026, 11, 19, 12, i).toISOString() }));
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const world = $('flowWorld');
   assert.match(textOf($('flowEmpty')), /都做完了 智能加任务/);
   world.querySelector('.done-open').fire('click');
@@ -1657,7 +1657,7 @@ test('都做完了也能展开：做完的铺在图上，原来正在做的位�
 // 12-19 一天做完 45 件（t1 到 t45），t46 正在做、t47 等它。默认：「更早的 33 件」那张摞卡、两小列各 6 张（t34 到 t39、t40 到 t45）
 const BUSY_DAY = `T.tasks = Array.from({ length: 45 }, (_, i) => ({ ...task(i + 1, 'done'), statusSince: new Date(2026, 11, 19, 8 + Math.floor(i / 60), i % 60).toISOString() }));
   T.tasks.push(task(46, 'doing', [45], 'pm'), task(47, 'todo', [46]));
-  views.flow.show(); views.flow.update()`;
+  showView('flow'); views.flow.update()`;
 // 开一个窗口宽 width 的任务图，带几样看视野用的小工具。卡片横着占 [screenX, screenX + 卡宽 × 缩放]，摞卡比任务卡窄
 async function flowView(data, { width = 800, local = { 'zk.flowDone': 'open' } } = {}) {
   const h = flowHarness({ local });
@@ -1695,7 +1695,7 @@ test('「看全部」不缩到看不清：已完成的铺开得多、装不下�
 
   // 装得下的时候照旧：铺开的已完成和没完成的一起放进窗口，不硬停在 45%
   const b = await flowView(`T.tasks = [{ ...task(1, 'done'), statusSince: new Date(2026, 11, 18, 12).toISOString() }, { ...task(2, 'done'), statusSince: new Date(2026, 11, 19, 12).toISOString() }, task(3, 'doing', [2], 'pm')];
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   b.canvas.fire('wheel', { deltaX: 300, deltaY: 0 });
   assert.ok(b.off(b.node(1)));
   b.fitAll();
@@ -1707,7 +1707,7 @@ test('「看全部」把更早几天的摞卡也放进来：放得下（不低�
   // 12 月 1 日到 17 日每天做完一件（t1 到 t17），t18 正在做。最近 12 天各是一块（一张卡），最早 5 天各是一张摞卡
   const days = `T.tasks = Array.from({ length: 17 }, (_, i) => ({ ...task(i + 1, 'done'), statusSince: new Date(2026, 11, i + 1, 12).toISOString() }));
     T.tasks.push(task(18, 'doing', [], 'pm'));
-    views.flow.show(); views.flow.update()`;
+    showView('flow'); views.flow.update()`;
   // 窗口够宽：5 张摞卡一起放进来，比 45% 大
   const wide = await flowView(days, { width: 2600 });
   assert.equal(wide.stacks().length, 5);
@@ -1840,7 +1840,7 @@ test('整天铺开 150 张已完成的卡：每小列 6 张、一共 25 小列�
   const { run, $ } = flowHarness({ local: { 'zk.flowDone': 'open' } });
   await run(`T.tasks = Array.from({ length: 150 }, (_, i) => ({ ...task(i + 1, 'done', i ? [i] : []), statusSince: new Date(2026, 11, 19, 8 + Math.floor(i / 60), i % 60).toISOString() }));
     T.tasks.push(task(151, 'doing', [150], 'pm'));
-    views.flow.show(); views.flow.update()`);
+    showView('flow'); views.flow.update()`);
   const nodes = $('flowNodes');
   const world = $('flowWorld');
   const canvas = $('flowCanvas');
@@ -1899,7 +1899,7 @@ test('任务变更只过渡移动和新增的卡片，缩放取消过渡，减�
     return motion;
   };
   ctx.matchMedia = () => ({ matches: false });
-  await run("T.tasks = [task(1, 'doing'),task(2),task(3,'todo',[2])]; views.flow.show(); views.flow.update()");
+  await run("T.tasks = [task(1, 'doing'),task(2),task(3,'todo',[2])]; showView('flow'); views.flow.update()");
   await run("T.tasks[1].after = ['t1']; T.tasks.push(task(4)); views.flow.update()");
   assert.deepEqual(motions.map((m) => m.id), ['t4','t2','t3']);
   assert.equal(motions[0].frames[0].opacity, 0);
@@ -2059,7 +2059,7 @@ test('没有新字段时：当前进展、进程、任务图、外派详情都�
   assert.match(textOf(now.querySelector('.hand')), /后端大师的任务由小时工接替/);
   run("openProcess('t1')");
   await run("openJob('cx-1')");
-  run('views.flow.show()');
+  run('showView("flow")');
   await run('views.flow.update()');
   for (const id of ['nowBody', 'monPanel', 'jobDetail', 'flowNodes']) {
     assert.equal($(id).querySelectorAll('.checks, .handoff, .ck-brief').length, 0, id);
@@ -2165,7 +2165,7 @@ test('任务图：待验收的卡片写一句验没验过，点开的面板里�
   const { run, $, textOf } = flowHarness({ fetchImpl: jobApi(doneJob()) });
   const brief = async (checks) => {
     run(`T.tasks = [task(1, 'review')]; S.jobs = [${JSON.stringify(doneJob({ checks }))}];`);
-    run('views.flow.show()');
+    run('showView("flow")');
     await run('views.flow.update()');
     return textOf($('flowNodes').querySelector('.ck-brief'));
   };
@@ -2197,7 +2197,7 @@ test('验收单：命令过了、但检查时自己改动了副本的写「不�
   assert.equal(run("checkState({ kind: 'run', code: 0, changed: [] })[1]"), '通过');
 
   const brief = async (checks) => {
-    run(`S.jobs = [${JSON.stringify(doneJob({ checks }))}]; views.flow.show();`);
+    run(`S.jobs = [${JSON.stringify(doneJob({ checks }))}]; showView('flow');`);
     await run('views.flow.update()');
     const el = $('flowNodes').querySelector('.ck-brief');
     return [textOf(el), el.className];
@@ -2360,7 +2360,7 @@ function costHarness(reply) {
     // 在任务图里点开一件
     pick: async (id) => {
       if (!h.$('flowNodes').children.length) {
-        h.run('views.flow.show()');
+        h.run('showView("flow")');
         await h.run('views.flow.update()');
       }
       h.$('flowNodes').querySelector(`[data-id="${id}"]`).fire('keydown', { key: 'Enter' });
@@ -2607,7 +2607,7 @@ function partsHarness({ list, detail = () => null, options = {} }) {
       const one = /\/parts\/([^/]+)$/.exec(u);
       if (!one && !u.endsWith('/parts')) return okJson({ items: [], events: [], context: [], tasks: [] });
       asked.push(u);
-      const body = one ? detail(one[1]) : list();
+      const body = await (one ? detail(one[1]) : list());
       return body ? okJson(body) : { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
     },
   });
@@ -2719,7 +2719,7 @@ test('已完成的卡上那一排：参与的人按出场先后最多 4 个头�
   // 只有项目经理的动作、接替、自己动手
   assert.equal(faces([partSeg('main:check:a', 'main', 'check', { jobId: 'a' }), partSeg('main:merge:a', 'main', 'merge', { jobId: 'a' })]).text, '1 人 · 验收、合并');
   const cover = faces([partSeg('c1', 'temp', 'cover', { coveringFor: 'backend', coveringName: '后端大师' })]);
-  assert.deepEqual([cover.text, cover.tip], ['1 人 · 写', '小时工接替后端大师：写代码'], '接替的统称小时工，写明接替谁');
+  assert.deepEqual([cover.text, cover.tip], ['1 人 · 写', '小时工 接替后端大师：写代码'], '接替的统称小时工，写明接替谁');
   assert.equal(faces([partSeg('main:direct:1', 'main', 'direct', { jobId: null, approx: true })]).text, '1 人 · 自己做');
   assert.deepEqual(faces([]), { who: [], more: 0, text: '', tip: '' });
 
@@ -2769,17 +2769,234 @@ test('用了什么怎么算：工具按次数排、同一个来源的并成一�
   assert.equal(j(`partsTotal(${JSON.stringify({ people: examplePeople })})`), '2 人 · 5 项外派 · 共 7 分 5 秒 · 用量 2.1 万');
   assert.equal(j(`partsTotal(${JSON.stringify({ people: [donePeople[3]] })})`), '1 人');
   assert.equal(j(`partsTotal(${JSON.stringify({ people: [{ ...donePeople[0], tokens: null, approxMs: 600000 }] })})`), '1 人 · 约 10 分 0 秒');
+  assert.equal(j('partsTotal({ people: [{ ms: 60000 }, { approxMs: 120000 }] })'), '2 人 · 共 1 分 0 秒 · 约 2 分 0 秒');
   // 收着时的一行：谁在做什么
   const queued = partSeg('c1', 'temp', 'cover', { status: 'queued', started: null, ended: null, coveringFor: 'backend', coveringName: '后端大师' });
-  assert.equal(j(`partsNow(${JSON.stringify([...exampleParts(), queued])})`), '后端大师在第 2 次返工，小时工接替后端大师排队中');
+  assert.equal(j(`partsNow(${JSON.stringify([...exampleParts(), queued])})`), '后端大师在第 2 次返工，小时工 接替后端大师排队中');
   assert.equal(j(`partsNow(${JSON.stringify(doneParts())})`), '');
+});
+
+test('技能按人合并：写代码、返工的先后不影响使用状态和证据，项目经理也一样', () => {
+  const { run } = flowHarness();
+  const skill = (status) => ({ id: 's', name: '技能甲', source: 'library', status, evidence: '证据 ' + status });
+  for (const [strong, weak] of [['used-assigned', 'asked-unused'], ['used-asked', 'read-failed'], ['unauthorized', 'asked-unused'],
+    ['builtin', 'read-failed'], ['old-record', 'asked-unused'], ['read-failed', 'asked-unused']]) {
+    for (const pair of [[strong, weak], [weak, strong]]) {
+      const skills = pair.map(skill);
+      const detail = { a: { skills: [skills[0]] }, b: { skills: [skills[1]] } };
+      const jobs = run(`partUsed([{key:"a"}, {key:"b"}], ${JSON.stringify(detail)}).skills`);
+      const main = run(`partUsed([], {}, { skills: ${JSON.stringify(skills)} }).skills`);
+      for (const result of [jobs, main]) assert.deepEqual(JSON.parse(JSON.stringify(result)), [skill(strong)]);
+    }
+  }
+});
+
+test('分工只有项目经理的明细时照样有用量和「用了什么」，没有虚构的分段，已完成的只读一次', async () => {
+  const main = { tools: [{ tool: 'Read', n: 2 }], skills: [{ source: 'library', name: '技能甲' }], tokens: 12000 };
+  const { run, asked, panel, node, doc, block, used, textOf, press } = partsHarness({
+    options: { local: { 'zk.flowDone': 'open' } },
+    list: () => ({ tasks: {} }),
+    detail: (id) => ({ taskId: id, parts: [], people: [], detail: {}, main: id === 't1' ? main : { tokens: 800 } }),
+  });
+  await run("S.projects[0].state = 'working'; T.tasks = [task(1,'done'), task(2,'doing')]; showView('flow'); views.flow.update()");
+  node('t1').focus();
+  node('t1').fire('keydown', { key: 'Enter' });
+  assert.equal(textOf(panel.querySelector('details.parts')), '');
+  await settle();
+  assert.equal(textOf(panel.querySelector('.parts-sum')), '1 人 · 用量 1.2 万');
+  assert.equal(block('main').querySelector('.pp-segs'), null);
+  assert.equal(textOf(block('main')), '项目经理 用量 1.2 万 用了什么 工具 2 次 · 技能 1 个');
+  assert.equal(doc.activeElement, block('main'));
+  used('main').querySelector('button').fire('click');
+  assert.deepEqual(used('main').querySelectorAll('.pu').map(textOf), ['工具 Read 2', '技能 技能甲 中控技能库']);
+  await run('clock += 65000; views.flow.update()');
+  await settle();
+  press('t1');
+  assert.equal(asked.filter((url) => url.endsWith('/parts/t1')).length, 1);
+  press('t2');
+  await settle();
+  assert.equal(textOf(block('main').querySelector('.pp-sum')), '用量 800');
+  assert.equal(panel.querySelector('details.parts').open, false, '鼠标普通点开未完成的任务，仍然收着');
+});
+
+test('等项目经理的明细时卡片重画，仍能聚焦分工，已经移到输入框时不抢焦点', async () => {
+  for (const edit of [false, true]) {
+    const late = Promise.withResolvers();
+    const { run, doc, panel, node, block, used, textOf } = partsHarness({ list: () => ({ tasks: {} }), detail: () => late.promise });
+    await run("T.tasks = [task(1,'doing')]; showView('flow'); views.flow.update()");
+    const card = node('t1');
+    card.focus();
+    card.fire('keydown', { key: ' ' });
+    const input = panel.querySelector('textarea');
+    if (edit) input.focus();
+    await run("T.tasks[0].title = '更新'; views.flow.update()");
+    assert.notEqual(node('t1'), card);
+    assert.ok(doc.activeElement === (edit ? input : node('t1')));
+    late.resolve({ parts: [], people: [], detail: {}, main: { skills: [{ name: '技能甲', source: 'library' }] } });
+    await settle();
+    assert.equal(textOf(used('main')), '用了什么 技能 1 个');
+    assert.equal(panel.querySelector('.parts').open, !edit);
+    assert.ok(doc.activeElement === (edit ? input : block('main')));
+  }
+});
+
+test('清单只有外派，明细补项目经理并排第一，保留外派本人的记录和使用证据', async () => {
+  const entry = { parts: exampleParts(), people: examplePeople };
+  const usedSkill = { id: 'sk', name: '技能甲', source: 'library', status: 'used-assigned', evidence: '读取 SKILL.md' };
+  const unused = { ...usedSkill, status: 'asked-unused', evidence: '指定未用' };
+  const { run, panel, node, block, used, press, textOf, doc } = partsHarness({
+    list: () => ({ tasks: { t1: entry } }),
+    detail: () => ({ ...entry, main: { tools: [{ tool: 'Bash', n: 3 }] }, detail: { w1: { skills: [usedSkill] }, w2: { skills: [unused] } } }),
+  });
+  await run("T.tasks = [task(1,'doing')]; showView('flow'); views.flow.update()");
+  press('t1', node('t1').querySelector('.pl-row'));
+  await settle();
+  assert.deepEqual(panel.querySelectorAll('.pp').map((el) => el.dataset.pp), ['main', 'backend', 'reviewer']);
+  assert.equal(textOf(panel.querySelector('.parts-total')), '3 人 · 5 项外派 · 共 7 分 5 秒 · 用量 2.1 万');
+  assert.equal(block('main').querySelector('.pp-seg'), null);
+  assert.equal(textOf(used('main')), '用了什么 工具 3 次');
+  assert.equal(doc.activeElement, block('backend'));
+  used('backend').querySelector('button').fire('click');
+  assert.deepEqual(used('backend').querySelectorAll('.pu-skill').map((el) => [textOf(el), el.getAttribute('title')]),
+    [['技能甲 中控技能库 · 已使用（已分配）', '读取 SKILL.md']]);
+});
+
+test('分工的键盘顺序：回车、空格都先到第一人，Tab 依次经过每个人，局部和整块重画都留在同一个人', async () => {
+  const entry = { parts: exampleParts(), people: examplePeople };
+  const late = Promise.withResolvers();
+  const { run, doc, panel, node, block, press } = partsHarness({
+    list: () => ({ tasks: { t1: entry } }),
+    detail: (id) => id === 't1' ? late.promise : { parts: [], people: [] },
+  });
+  await run("T.tasks = [task(1,'doing'), task(2)]; showView('flow'); views.flow.update()");
+  const card = node('t1');
+  assert.equal(card.querySelectorAll('[tabindex], button').length, 0);
+  for (const key of ['Enter', ' ']) {
+    card.focus();
+    card.fire('keydown', { key });
+    const box = panel.querySelector('details.parts');
+    assert.equal(box.open, true);
+    assert.equal(doc.activeElement, block('backend'));
+    assert.ok(block('backend').matches(':focus-visible'));
+    assert.deepEqual(box.querySelectorAll('.pp').map((el) => [el.getAttribute('role'), el.getAttribute('tabindex'), el.getAttribute('aria-label')]),
+      [['group', '0', '后端大师的分工'], ['group', '0', '审查官的分工']]);
+    // 假页面没有浏览器的默认 Tab 行为，按 DOM 顺序走过可聚焦元素，块里的按钮也要能到。
+    const stops = box.all().filter((el) => {
+      for (let p = el; p; p = p.parentNode) if (p.hidden || (p.tagName === 'DETAILS' && !p.open)) return false;
+      return !el.disabled && (el.tagName === 'BUTTON' || el.getAttribute('tabindex') === '0');
+    });
+    const seen = [];
+    for (const el of stops) {
+      el.focus();
+      if (doc.activeElement.dataset.pp) seen.push(doc.activeElement.dataset.pp);
+      if (el === block('reviewer')) break;
+    }
+    assert.deepEqual(seen, ['backend', 'reviewer']);
+    assert.ok(stops.some((el) => el.tagName === 'BUTTON' && block('backend').contains(el)));
+    if (key === 'Enter') box.querySelector('summary').fire('click');
+  }
+  const before = block('reviewer');
+  late.resolve({ ...entry, detail: {} });
+  await settle();
+  assert.notEqual(block('reviewer'), before);
+  assert.equal(doc.activeElement, block('reviewer'));
+  const heading = panel.querySelector('h3');
+  await run("T.tasks[0].title = '改了'; views.flow.update()");
+  assert.notEqual(panel.querySelector('h3'), heading);
+  assert.equal(doc.activeElement, block('reviewer'));
+  press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
+  assert.equal(doc.activeElement, block('reviewer'));
+  node('t2').focus();
+  node('t2').fire('keydown', { key: 'Enter' });
+  await settle();
+  assert.equal(doc.activeElement, node('t2'), '没有分工时仍然留在卡上');
+});
+
+test('任务面板按 Esc 或点关闭：焦点回到原卡、窄卡对应行（画布不动）或画布；输入法组字和输入框里按 Esc 不关；接替的人念出接替谁', async () => {
+  const entry = { parts: exampleParts(), people: examplePeople };
+  const h = partsHarness({ list: () => ({ tasks: { t1: entry } }) });
+  const { run, $, doc, panel, node, block, press, textOf } = h;
+  await run("T.tasks = [task(1,'doing')]; showView('flow'); views.flow.update()");
+  const closeBtn = () => panel.querySelector('button');
+
+  // 键盘打开有分工的任务 → 焦点在第一个人 → Esc 关面板并回到那张卡
+  node('t1').focus();
+  node('t1').fire('keydown', { key: 'Enter' });
+  assert.equal(panel.hidden, false);
+  assert.equal(doc.activeElement, block('backend'));
+  // 输入法组字中（isComposing / keyCode 229）和标题输入框里按 Esc 不关
+  panel.fire('keydown', { key: 'Escape', isComposing: true, target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, block('backend')]);
+  panel.fire('keydown', { key: 'Escape', keyCode: 229, target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, block('backend')]);
+  const titleInput = panel.querySelector('input');
+  titleInput.focus();
+  panel.fire('keydown', { key: 'Escape', target: titleInput });
+  assert.deepEqual([panel.hidden, doc.activeElement], [false, titleInput]);
+  block('backend').focus();
+  panel.fire('keydown', { key: 'Escape', target: block('backend') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+
+  // 点清单一行打开 → Esc 关面板并回到那张卡；点「关闭」按钮同样把焦点放回去
+  press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
+  assert.equal(doc.activeElement, block('reviewer'));
+  panel.fire('keydown', { key: 'Escape', target: block('reviewer') });
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+  press('t1', node('t1').querySelector('[data-pl-who="reviewer"]'));
+  assert.equal(textOf(closeBtn()), '关闭');
+  closeBtn().focus();
+  closeBtn().fire('click');
+  assert.deepEqual([panel.hidden, doc.activeElement], [true, node('t1')]);
+
+  // 从左边窄卡那一行打开 → 移走画布 → Esc / 关闭后焦点回到那一行且画布不动；历史「清单」面板按 Esc 回到「清单」按钮
+  const cover = [partSeg('c1', 'temp', 'cover', { coveringFor: 'backend', coveringName: '后端大师' })];
+  const narrow = partsHarness({ list: () => ({ tasks: { t1: { parts: cover, people: [{ who: 'temp', name: '小时工', engine: 'claude', parts: ['cover'], ms: 60000, jobs: 1 }] } } }) });
+  await narrow.run("T.tasks = [{ ...task(1, 'done'), statusSince: new Date(2026, 11, 19, 12, 1).toISOString() }, task(2, 'doing')]; showView('flow'); views.flow.update()");
+  const row = narrow.$('flowWorld').querySelector('.flow-done .done-preview');
+  const world = narrow.$('flowWorld');
+  const canvas = narrow.$('flowCanvas');
+  const home = world.style.transform;
+  row.focus();
+  row.fire('click', { detail: 0 });
+  assert.equal(narrow.panel.hidden, false);
+  assert.equal(narrow.doc.activeElement, narrow.block('temp'));
+  assert.equal(narrow.block('temp').getAttribute('aria-label'), '小时工 接替后端大师的分工', '读屏念得出接替谁');
+  canvas.fire('wheel', { deltaX: 400, deltaY: 300 });
+  const moved = world.style.transform;
+  assert.notEqual(moved, home);
+  narrow.panel.fire('keydown', { key: 'Escape', target: narrow.block('temp') });
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement, world.style.transform], [true, row, moved]);
+  row.fire('click', { detail: 0 });
+  narrow.panel.querySelector('button').focus();
+  narrow.panel.querySelector('button').fire('click');
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement, world.style.transform], [true, row, moved]);
+  const listBtn = narrow.$('flowWorld').querySelector('.done-listbtn');
+  listBtn.focus();
+  listBtn.fire('click');
+  assert.equal(narrow.panel.hidden, false);
+  narrow.panel.fire('keydown', { key: 'Escape', target: narrow.panel.querySelector('button') });
+  assert.deepEqual([narrow.panel.hidden, narrow.doc.activeElement], [true, listBtn]);
+
+  // 卡片不在图上了（收在摞卡里）→ 焦点在面板里按 Esc → 焦点放回画布本身
+  const piled = partsHarness({
+    options: { local: { 'zk.flowDone': 'open' } },
+    list: () => ({ tasks: { t1: { parts: doneParts(), people: donePeople } } }),
+  });
+  await piled.run(`const fin = (n) => ({ ...task(n, 'done'), statusSince: new Date(2026, 11, 19, 12, n).toISOString() });
+    T.tasks = Array.from({ length: 13 }, (_, i) => fin(i + 1)); showView('flow'); views.flow.update()`);
+  assert.equal(piled.$('flowNodes').querySelector('.node[data-id="t1"]'), null);
+  piled.run("views.flow.focus('t1')");
+  assert.equal(piled.panel.hidden, false);
+  piled.block('backend').focus();
+  piled.panel.fire('keydown', { key: 'Escape', target: piled.block('backend') });
+  assert.deepEqual([piled.panel.hidden, piled.doc.activeElement], [true, piled.$('flowCanvas')]);
 });
 
 test('任务卡上的分工清单：一人一行写谁干了哪一部分，正在做的单独一行、带转圈和用时；还没人动过的只有负责人；人多了收成「还有 N 人」', async () => {
   const parts = exampleParts();
   const crowd = ['backend', 'reviewer', 'frontend', 'p4', 'p5', 'p6'].map((who, i) => partSeg('c' + i, who, 'write', { started: PT0 + i * 1000 }));
   const { run, textOf, node, asked } = partsHarness({ list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t1: { parts, people: examplePeople }, t3: { parts: crowd, people: [] } } }) });
-  await run("T.tasks = [task(1, 'doing'), task(2, 'todo', [1]), task(3, 'review')]; views.flow.show(); views.flow.update()");
+  await run("T.tasks = [task(1, 'doing'), task(2, 'todo', [1]), task(3, 'review')]; showView('flow'); views.flow.update()");
   const rows = node('t1').querySelectorAll('.pl-row');
   assert.deepEqual(rows.map((el) => [el.className, el.dataset.plWho]), [['pl-row is-ok', 'backend'], ['pl-row is-ok', 'reviewer'], ['pl-row is-live', 'backend']], '头一回画就有（等分工读回来再画，卡片不会先矮后高）');
   assert.deepEqual(rows.slice(0, 2).map((el) => textOf(el)), ['后端大师 写代码、返工', '审查官 审查 2 轮 3 条建议']);
@@ -2817,7 +3034,7 @@ test('点清单里某个人的那一行：面板打开、「分工」展开并�
     },
   });
   const { run, doc, textOf, node, panel, block, used, press, asked } = partsHarness({ list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t1: { parts, people } } }), detail });
-  await run("T.tasks = [task(1, 'doing')]; views.flow.show(); views.flow.update()");
+  await run("T.tasks = [task(1, 'doing')]; showView('flow'); views.flow.update()");
   press('t1', node('t1').querySelectorAll('.pl-row')[1]);
   assert.deepEqual([panel.hidden, panel.dataset.id], [false, 't1']);
   const box = panel.querySelector('details.parts');
@@ -2886,7 +3103,7 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   const parts = doneParts();
   const none = { tools: null, steps: 0, files: [], checks: [], skills: [] };
   const longCmd = 'node --test test/*.test.mjs --test-name-pattern 名字很长很长很长很长很长很长很长的一条命令';
-  const detail = (id) => (id !== 't2' ? null : {
+  const detail = (id) => (id !== 't2' ? { taskId: id, parts: [], people: [], detail: {}, main: null } : {
     taskId: 't2', parts, people: donePeople, cost: null,
     main: { tokens: 12000, inferred: 0, turns: 3, tools: [{ tool: 'Bash', n: 4 }, { tool: 'Read', n: 2 }], skills: [{ name: '技能甲', source: 'library' }, { name: 'helper', source: 'builtin' }], toolsSince: PT0 + 150000 },
     detail: {
@@ -2896,13 +3113,13 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
       'main:merge:d1': none,
     },
   });
-  const { run, textOf, node, panel, block, used, press } = partsHarness({
+  const { run, textOf, node, panel, block, used, press, doc } = partsHarness({
     options: { local: { 'zk.flowDone': 'open' } },
     list: () => ({ updated: '2026-12-21T09:00:00Z', tasks: { t2: { parts, people: donePeople } } }),
     detail,
   });
   await run(`const fin = (n) => ({ ...task(n, 'done'), statusSince: new Date(2026, 11, 19, 12, n).toISOString() });
-    T.tasks = [task(1, 'doing', [2]), fin(2), fin(3)]; views.flow.show(); views.flow.update()`);
+    T.tasks = [task(1, 'doing', [2]), fin(2), fin(3)]; showView('flow'); views.flow.update()`);
   // 已完成的卡：不画清单，一排参与的人的小头像加一句话；停上去看每个人干了什么
   const faces = node('t2').querySelector('.pl-faces');
   assert.equal(textOf(faces.querySelector('.pl-say')), '4 人 · 写、审');
@@ -2957,6 +3174,7 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   // 点已完成卡上某个人的头像：标出他那一块
   press('t2', faces.querySelectorAll('.av')[1]);
   assert.equal(panel.querySelector('.pp.on').dataset.pp, 'reviewer');
+  assert.equal(doc.activeElement, block('reviewer'));
   // 自己把分工合上：面板重画后还合着
   const opened = panel.querySelector('details.parts');
   opened.querySelector('summary').fire('click');
@@ -2969,6 +3187,8 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   // 老任务（做完了、没有分工记录）：写「没有记录」，点了不展开
   node('t3').fire('keydown', { key: 'Enter' });
   const old = panel.querySelector('details.parts');
+  assert.equal(old.hidden, true, '明细还没读到，不能断定没有记录');
+  await settle();
   assert.deepEqual([old.hidden, old.open, textOf(old)], [false, false, '分工 没有记录']);
   old.querySelector('summary').fire('click');
   assert.equal(old.open, false);
@@ -2978,9 +3198,243 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   assert.deepEqual([panel.querySelector('details.parts').hidden, textOf(panel.querySelector('details.parts'))], [true, '']);
 });
 
+test('并行外派等网络重试：每行只带自己的提示，收进「还有 N 人」也保留名字，底下一行能看全', async () => {
+  const ids = ['backend', 'reviewer', 'p3', 'p4', 'temp'];
+  const parts = ids.map((who, i) => partSeg('j' + i, who, who === 'temp' ? 'cover' : 'write', {
+    status: i === 0 || i === 4 ? 'failed' : 'done', coveringName: who === 'temp' ? '前端大师' : null,
+  }));
+  const jobs = parts.map((p, i) => doneJob({ id: p.key, role: { id: p.who }, status: p.status, started: minsAgo(30 - i),
+    ...(p.status === 'failed' ? { networkError: true, retrying: true, netRetryAt: PT0, statusNote: `网络断了，第 ${i + 1} 次自动重试` } : {}),
+  }));
+  const { run, node, textOf } = partsHarness({ list: () => ({ tasks: { t1: { parts, people: [] } } }) });
+  await run(`T.tasks = [task(1, 'doing')]; S.jobs = ${JSON.stringify(jobs)}; showView('flow'); views.flow.update()`);
+  const rows = node('t1').querySelectorAll('.pl-row');
+  assert.match(rows[0].getAttribute('title'), /网络断了，第 1 次自动重试/);
+  assert.doesNotMatch(rows[0].getAttribute('title'), /第 5 次/);
+  assert.doesNotMatch(rows[1].getAttribute('title'), /网络断了/);
+  assert.match(node('t1').querySelector('.pl-more').getAttribute('title'), /小时工.*接替前端大师.*网络断了，第 5 次自动重试/);
+  const note = () => node('t1').querySelector('.pl-note');
+  assert.equal(textOf(note()), '2 项在等网络重试');
+  assert.equal(note().getAttribute('title'), '后端大师 网络断了，第 1 次自动重试\n小时工 接替前端大师 网络断了，第 5 次自动重试');
+  await run("S.jobs[4].retrying = false; views.flow.update()");
+  assert.equal(textOf(note()), '后端大师 网络断了，第 1 次自动重试', '不再等重试的那项不算在项数里');
+  await run("S.jobs[4].retriedBy = 'new'; views.flow.update()");
+  assert.equal(textOf(note()), '后端大师 网络断了，第 1 次自动重试');
+  assert.doesNotMatch(node('t1').querySelector('.pl-more').getAttribute('title'), /第 5 次/);
+});
+
+test('分工缓存按最近使用淘汰，保留当前项目和打开的任务，连同折叠状态一起清理', async () => {
+  const { run, press, panel } = partsHarness({
+    list: () => ({ tasks: {} }),
+    detail: () => ({ parts: [], people: [], main: { tokens: 800 } }),
+  });
+  await run("T.tasks = [task(1,'doing'), task(2)]; showView('flow'); views.flow.update()");
+  press('t1');
+  await settle();
+  const box = panel.querySelector('.parts');
+  box.querySelector('summary').fire('click');
+  box.querySelector('.pp-used button').fire('click');
+  await run(`(async () => {
+    for (let n = 2; n <= 30; n++) await loadTaskParts('甲', 't' + n).reading;
+    foldShut.add('parts:甲:t3');
+    foldOpen.add('parts:甲:t3:used:backend:src:demo');
+    loadTaskParts('甲', 't2');
+    await loadTaskParts('甲', 't31').reading;
+  })()`);
+  assert.equal(run('partsDetail.size'), 30);
+  assert.equal(run("partsDetail.has('甲\\nt1') && partsDetail.has('甲\\nt2') && !partsDetail.has('甲\\nt3')"), true);
+  assert.equal(run("foldOpen.has('parts:甲:t1') && foldOpen.has('parts:甲:t1:used:main')"), true);
+  assert.equal(run("foldShut.has('parts:甲:t3') || foldOpen.has('parts:甲:t3:used:backend:src:demo')"), false);
+  await run(`(async () => {
+    await loadParts('乙').reading;
+    await loadParts('丙').reading;
+    await loadTaskParts('丙', 't1').reading;
+    foldShut.add('parts:丙:t1');
+    loadParts('乙');
+    await loadParts('丁').reading;
+  })()`);
+  assert.equal(run("[...partsOf.keys()].join()"), '甲,乙,丁');
+  assert.equal(run("partsDetail.has('丙\\nt1') || foldShut.has('parts:丙:t1')"), false);
+  assert.equal(run("partsDetail.has('甲\\nt1') && foldOpen.has('parts:甲:t1:used:main')"), true);
+});
+
+test('分工读失败后即使切走、缓存淘汰再切回来，一分钟内也不重读', async () => {
+  const { run, asked } = partsHarness({ list: () => null });
+  await run(`(async () => {
+    for (const project of ['甲', '乙', '丙', '丁']) {
+      current = project;
+      await loadParts(project).reading;
+    }
+  })()`);
+  assert.equal(run("partsOf.has('甲')"), false);
+  await run("current = '甲'; clock += 59000; loadParts('甲', true).reading");
+  assert.equal(asked.length, 4);
+  await run("clock += 1000; loadParts('甲').reading");
+  assert.equal(asked.length, 5);
+});
+
+test('已完成的明细读失败不报成没有记录，也不轮询，再点开时仍遵守一分钟间隔', async () => {
+  let ok = false;
+  const { run, press, panel, asked, block, textOf } = partsHarness({
+    options: { local: { 'zk.flowDone': 'open' } }, list: () => ({ tasks: {} }),
+    detail: () => ok ? { parts: [], people: [], main: { tokens: 600 } } : null,
+  });
+  await run("T.tasks = [task(1, 'done')]; showView('flow'); views.flow.update()");
+  press('t1');
+  await settle();
+  assert.equal(textOf(panel.querySelector('.parts')), '');
+  await run('clock += 61000; views.flow.update()');
+  assert.equal(asked.length, 2, '做完的任务没有轮询明细');
+  press('t1');
+  await settle();
+  assert.equal(asked.length, 3);
+  ok = true;
+  run('clock += 59000');
+  press('t1');
+  assert.equal(asked.length, 3);
+  run('clock += 1000');
+  press('t1');
+  await settle();
+  assert.equal(asked.length, 4);
+  assert.equal(textOf(block('main').querySelector('.pp-sum')), '用量 600');
+});
+
+test('分工：离开项目页后定时刷新不再读清单和明细，回到任务图立即补读', async () => {
+  const entry = { parts: exampleParts(), people: examplePeople };
+  const { run, ctx, asked, press } = partsHarness({
+    options: { files: ['quota-age.js', 'app.js', 'monitor.js', 'member.js', 'now.js', 'flow.js'] },
+    list: () => ({ tasks: { t1: entry } }), detail: () => entry,
+  });
+  const fetch = ctx.fetch;
+  ctx.fetch = async (url) => url === '/api/state' ? okJson(run('S')) : url.endsWith('/tasks') ? okJson(run('T')) : fetch(url);
+  await run("S.projects[0].state = 'working'; T.tasks = [task(1, 'doing')]; showView('flow'); views.flow.update()");
+  press('t1');
+  await settle();
+  const paths = () => asked.map((u) => u.split('/').at(-1));
+  assert.deepEqual(paths(), ['parts', 't1']);
+  run("showPage('overview')");
+  for (let i = 0; i < 3; i++) await run('clock += 6000; refresh()');
+  await settle();
+  assert.deepEqual(paths(), ['parts', 't1']);
+  run("showPage('project')");
+  await settle();
+  assert.deepEqual(paths(), ['parts', 't1', 'parts', 't1']);
+  run("showView('now'); clock += 12000");
+  await run('views.flow.update()');
+  assert.equal(asked.length, 4);
+  run("showView('flow')");
+  await settle();
+  assert.deepEqual(paths(), ['parts', 't1', 'parts', 't1', 'parts', 't1']);
+  run("showPage('overview'); showPage('project')");
+  await settle();
+  assert.equal(asked.length, 8, '即使离开不到 5 秒也补读一次');
+});
+
+test('分工：切页、切视图、换项目或关闭面板后，在途的明细不再改旧面板或追读', async () => {
+  for (const leave of ["showPage('overview')", "showView('now')", "current = '乙'", "$('flowPanel').querySelector('button').fire('click')"]) {
+    const late = Promise.withResolvers();
+    const entry = { parts: exampleParts(), people: examplePeople };
+    const { run, press, block, asked } = partsHarness({ list: () => ({ tasks: { t1: entry } }), detail: () => late.promise });
+    await run("S.projects[0].state = 'working'; T.tasks = [task(1,'doing')]; showView('flow'); views.flow.update()");
+    press('t1');
+    const old = block('backend');
+    assert.ok(old);
+    run(leave + '; clock += 15000');
+    late.resolve({ ...entry, main: { tokens: 400 } });
+    await settle();
+    assert.equal(block('backend'), old, leave);
+    assert.equal(block('main'), null, leave);
+    assert.equal(asked.length, 2, leave);
+  }
+});
+
+// 只在慢响应测试里接管网页的 setTimeout，推进页面的钟，等本轮 Promise 回调处理完
+async function slowParts() {
+  const late = Promise.withResolvers();
+  const h = partsHarness({ list: () => late.promise });
+  const timers = [];
+  h.ctx.setTimeout = (fn, ms) => timers.push({ fn, at: h.ctx.clock + ms });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const tick = async (ms) => {
+    h.ctx.clock += ms;
+    for (const timer of timers.splice(0)) {
+      if (timer.at <= h.ctx.clock) timer.fn();
+      else timers.push(timer);
+    }
+    await flush();
+  };
+  let paints = 0;
+  const nodes = h.$('flowNodes');
+  const replace = nodes.replaceChildren.bind(nodes);
+  nodes.replaceChildren = (...args) => { paints++; replace(...args); };
+  h.run("T.tasks = [task(1,'doing'), task(2)]; showView('flow')");
+  await flush();
+  const answer = async () => {
+    late.resolve({ tasks: { t1: { parts: exampleParts(), people: examplePeople } } });
+    await flush();
+  };
+  return { ...h, tick, answer, paints: () => paints };
+}
+
+test('头一回读分工等 600 毫秒，先画卡再补画一次，焦点还在原任务', async () => {
+  const { tick, node, doc, answer, paints, asked, run } = await slowParts();
+  await tick(599);
+  assert.equal(paints(), 0);
+  await tick(1);
+  assert.equal(paints(), 1);
+  assert.equal(node('t1').querySelector('.pl'), null);
+  const card = node('t2');
+  card.focus();
+  await answer();
+  assert.equal(node('t1').querySelectorAll('.pl-row').length, 3);
+  assert.notEqual(node('t2'), card);
+  assert.equal(doc.activeElement, node('t2'));
+  await run('views.flow.update()');
+  assert.equal(paints(), 2);
+  assert.equal(asked.length, 1);
+});
+
+test('分工清单晚到时拖卡、连线、拖画布都不补画，松手后再补', async () => {
+  for (const mode of ['拖卡', '连线', '拖画布']) {
+    const { tick, node, doc, ctx, $, answer, paints, run } = await slowParts();
+    await tick(600);
+    const canvas = $('flowCanvas');
+    const card = node('t1');
+    const start = mode === '拖卡' ? card : mode === '连线' ? card.querySelector('.port.out') : canvas;
+    const pointer = { clientX: 200, clientY: 90, button: 0, pointerId: 1 };
+    doc.elementFromPoint = () => null;
+    ctx.requestAnimationFrame = () => 1;
+    start.fire('pointerdown', pointer);
+    canvas.fire('pointermove', { ...pointer, clientX: 270 });
+    await answer();
+    assert.equal(paints(), 1, mode);
+    assert.equal(node('t1'), card, mode);
+    assert.equal(card.querySelector('.pl'), null);
+    canvas.fire('pointercancel', { ...pointer, type: 'pointercancel' });
+    // 取消连线时会立即重画以还原卡片，另外两种等下一轮刷新
+    if (mode !== '连线') await run('views.flow.update()');
+    assert.equal(paints(), 2, mode);
+    assert.ok(node('t1').querySelector('.pl'));
+  }
+});
+
+test('清单晚到前离开项目页，既不补画卡片和面板也不追读明细', async () => {
+  const { tick, press, panel, run, asked, answer, paints } = await slowParts();
+  await tick(600);
+  press('t1');
+  const box = panel.querySelector('details.parts');
+  assert.ok(box.hidden);
+  run("showPage('overview')");
+  await answer();
+  assert.equal(paints(), 1);
+  assert.equal(panel.querySelector('details.parts'), box);
+  assert.ok(box.hidden);
+  assert.deepEqual(asked, ['/api/projects/甲/parts']);
+});
+
 test('分工：旧后台没有接口、读失败时卡片和面板都和没有分工一样，不报错，1 分钟内不再问', async () => {
   const { run, $, textOf, node, panel, asked } = partsHarness({ list: () => null });
-  await run("T.tasks = [task(1, 'doing')]; views.flow.show(); views.flow.update()");
+  await run("T.tasks = [task(1, 'doing')]; showView('flow'); views.flow.update()");
   assert.equal(node('t1').querySelector('.pl'), null);
   assert.ok(node('t1').querySelector('.nm').querySelector('.spin'), '没有清单时名字旁边照旧转圈');
   node('t1').fire('keydown', { key: 'Enter' });
@@ -3003,6 +3457,11 @@ test('分工的样式：共用的在 style.css，只用现有的颜色变量、�
   assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(|animation|transition|backdrop-filter/);
   assert.match(block, /\.pl-row \{[^}]*height: 20px/, '清单一行固定高，卡片多高只看有几行');
   assert.match(block, /\.pl-faces \{[^}]*height: 18px/, '已完成卡上那一排固定一行高');
+  assert.match(block, /\.pp:focus-visible \{[^}]*outline: 2px solid var\(--accent\)/);
+  for (const file of ['style.css', 'flow.css', 'monitor.css', 'pause.css']) {
+    const clean = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(clean, /\.pp(?:\.[\w-]+|\[[^\]]*\])*:focus(?![\w-])/, `${file} 里 .pp 不能有单独的 :focus 规则`);
+  }
   assert.match(block, /\.pl-row\.is-live::before \{[^}]*var\(--accent-soft\)/, '正在做的那一行有底色');
   assert.match(block, /\.pl-who \{[^}]*text-overflow: ellipsis/);
   assert.match(block, /\.pu-cmd, \.pu-seen \{[^}]*text-overflow: ellipsis/);

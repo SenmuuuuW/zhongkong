@@ -799,7 +799,14 @@ test('时间轴页面：分小道与连线、分工文案与右端记号、项�
   j1After.fire('keydown', { key: 'Enter' });
   assert.equal(tip.hidden, true, '回车选中任务后小卡保持关闭不重弹');
   const detail = root.querySelector('.tl-detail');
-  assert.ok(detail.querySelector('details.parts'));
+  assert.equal(run('views.flow'), undefined, '测试台未加载 flow.js，分工显示走 views.time.active');
+  const partsBoxEl = detail.querySelector('details[data-parts]');
+  assert.ok(partsBoxEl);
+  assert.equal(partsBoxEl.hidden, false, '时间轴选中任务后 details[data-parts] 应显示而非隐藏');
+  assert.deepEqual(partsBoxEl.querySelectorAll('.pp-id b').map(textOf), ['项目经理', '后端大师', '审查官']);
+  assert.equal(run("views.time.active('甲', 't154')"), true);
+  assert.equal(run("views.time.active('乙', 't154')"), false, '项目不对时 views.time.active 为假');
+  assert.equal(run("views.time.active('甲', 't141')"), false, '没选中这件任务时 views.time.active 为假');
   assert.equal(detail.querySelector('.split'), null);
   assert.equal(detail.querySelector('.legend2'), null);
   assert.match(textOf(detail), /后端大师/);
@@ -861,7 +868,7 @@ test('时间轴页面：「看这件任务全程」用分工补齐老任务并�
     },
   };
 
-  const h = createTimeHarness({ partsData, width: 960 });
+  const h = createTimeHarness({ partsData, taskDetail: partsData.tasks.t10, width: 960 });
   const { run, $, doc, asked, textOf } = h;
   run(`
     Date.now = () => ${now};
@@ -876,6 +883,12 @@ test('时间轴页面：「看这件任务全程」用分工补齐老任务并�
   await settle();
 
   const root = $('timeBody');
+  // 未加载 flow.js 时，选中任务并读回分工后 details[data-parts] 显示且包含人名块
+  assert.equal(run('views.flow'), undefined);
+  const partsEl = root.querySelector('.tl-detail details[data-parts]');
+  assert.ok(partsEl);
+  assert.equal(partsEl.hidden, false, '选中任务且分工读回来后 details[data-parts] 不应隐藏');
+  assert.deepEqual(partsEl.querySelectorAll('.pp-id b').map(textOf), ['后端大师', '审查官']);
   // 切到「3 小时」且最近 3 小时没有动态：空态应写「最近 3 小时暂无动态」，不误写「今天暂无动态」
   root.querySelector('[data-key="ctl:range:3h"]').fire('click');
   assert.match(textOf(root.querySelector('.tl-empty')), /最近 3 小时暂无动态，可切换到 「今天」 查看。/);
@@ -909,6 +922,41 @@ test('时间轴页面：「看这件任务全程」用分工补齐老任务并�
   run(`page = 'project'; MON.fetched = 0;`);
   await run('views.time.update()');
   assert.ok(asked.length > reqCount, '切回项目页后恢复拉取与刷新');
+
+  // views.time.active 与 refreshParts 门禁：项目不对、没选中这件、隐藏后均为假；hide() 或取消选中后再 refreshParts 不发 /parts/<id> 请求
+  const detailReqs = () => asked.filter((u) => u.includes('/parts/')).length;
+  assert.equal(run("views.time.active('甲', 't10')"), true);
+  assert.equal(run("views.time.active('乙', 't10')"), false, '项目不对时 active 为假');
+  assert.equal(run("views.time.active('甲', 't99')"), false, '没选中这件任务时 active 为假');
+
+  run('partsDetail.clear(); views.time.hide();');
+  assert.equal(run("views.time.active('甲', 't10')"), false, '时间轴隐藏后 active 为假');
+  const afterHide = detailReqs();
+  run("refreshParts($('timeBody'), true)");
+  await settle();
+  assert.equal(detailReqs(), afterHide, 'views.time.hide() 之后再 refreshParts 不发 /parts/<id> 请求');
+
+  run('views.time.show()');
+  await settle();
+  const afterShow = detailReqs();
+  assert.ok(afterShow > afterHide, '重新显示时间轴后会补读 /parts/<id>');
+
+  run('partsDetail.clear(); views.time.selected(null);');
+  assert.equal(run("views.time.active('甲', 't10')"), false, '取消选中后对原任务 active 为假');
+  run("refreshParts($('timeBody'), true)");
+  await settle();
+  assert.equal(detailReqs(), afterShow, '取消选中后再 refreshParts 不发 /parts/<id> 请求');
+
+  run("monSelect('t10'); views.time.update();");
+  await settle();
+  const cancelBtn = root.querySelector('.tl-detail .mp-head button');
+  assert.equal(textOf(cancelBtn), '取消选中');
+  cancelBtn.fire('click');
+  assert.equal(run("views.time.active('甲', 't10')"), false);
+  const afterCancel = detailReqs();
+  run("partsDetail.clear(); refreshParts($('timeBody'), true);");
+  await settle();
+  assert.equal(detailReqs(), afterCancel, '点「取消选中」后再 refreshParts 不发 /parts/<id> 请求');
 });
 
 test('时间轴页面：扣除 #timeBody 左右 padding 不出多余横向滚动条、程序化滚动不误关小卡、方向键跨空行与边界、原焦点条滑出窗口回退', async () => {

@@ -1778,6 +1778,7 @@ function tlSegNote(seg) {
   }
 
   views.time = {
+    active: (project, id) => isShown() && !!project && current === project && T.project === project && (!id || sel === id),
     show() {
       visible = true;
       sel = MON.sel || sel;

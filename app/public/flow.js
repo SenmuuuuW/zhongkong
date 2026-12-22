@@ -101,7 +101,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const group = localStorage.getItem('zk.flowGroup') === 'person' ? 'person' : 'progress';
   // doneOpen：已完成的展开到图上没有（记在这台电脑上）；dayOpen：用户点开、整天铺开的那几天（日期），收回就从里面去掉，换项目时清掉
   const doneOpen = localStorage.getItem('zk.flowDone') === 'open';
-  const f = { group, doneOpen, dayOpen: new Set(), tx: 12, ty: 12, k: 1, sel: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
+  const f = { group, doneOpen, dayOpen: new Set(), tx: 12, ty: 12, k: 1, sel: null, selFrom: null, history: false, historySig: '', fitted: false, visible: false, project: null, sig: '', L: null, drag: null, pan: null, link: null, edge: null, flash: null };
   const motions = new Set();
   let lastMove = 0;
   // 自动刷新重画后，正把键盘焦点放回原来的按钮上：这一下不许挪视图，不然正在别处看的每刷新一次就被拉回这个按钮
@@ -186,7 +186,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   // 开着两个及以上对话时被哪个对话认领了（sess）
   const extrasOf = (t, live) => ({ live: live.get(t.id) || '', sess: taskSession(t) });
   // 这件任务的分工：谁干了哪一部分（monitor.js 的 loadParts）。还没人动过、还没读到的是空的，卡片上就只有负责人
-  const partsFor = (t) => loadParts(T.project).tasks[t.id]?.parts || [];
+  const partsFor = (t) => partsOf.get(T.project)?.tasks[t.id]?.parts || [];
   // 按在卡片上时，按的是分工清单里谁的那一行（已完成的卡是谁的头像）；没按在上面给 ''
   const whoAt = (e) => e.target?.closest?.('[data-pl-who]')?.dataset?.plWho || '';
 
@@ -530,7 +530,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     // 最近做完的 3 件各是一个按钮，点了直接看那件任务
     const rows = done.slice(0, 3).map((t) => h('button', {
       class: 'done-preview', type: 'button', 'data-keep': `row:${t.id}`, title: `${t.title} · ${whoLabel(t.who)}`,
-      'aria-label': `${t.title}，${whoLabel(t.who)}，看详情`, onclick: () => select(t.id),
+      'aria-label': `${t.title}，${whoLabel(t.who)}，看详情`, onclick: (e) => select(t.id, '', e.detail === 0, `row:${t.id}`),
     },
     h('span', { class: 'done-title', text: t.title }), whoAvatar(t.who), h('small', { text: doneAge(doneTime(t)) })));
     // 键盘走到窄卡上的按钮时，窄卡要在看得见的地方（自动刷新重画后把焦点放回来的那一下不算，见 quiet）
@@ -646,7 +646,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       const day = at ? new Date(at).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }) : '时间未知';
       if (day !== lastDay) rows.push(h('h4', { text: day }));
       lastDay = day;
-      rows.push(h('button', { class: 'done-row', type: 'button', 'data-id': t.id, title: t.title, onclick: () => select(t.id) },
+      rows.push(h('button', { class: 'done-row', type: 'button', 'data-id': t.id, title: t.title, onclick: (e) => select(t.id, '', e.detail === 0) },
         h('span', { class: 'done-title', text: t.title }), whoAvatar(t.who), h('span', { text: whoLabel(t.who) }), h('time', { text: at ? hhmm(at) : '' })));
     }
     fill(panel, h('h3', {}, `已完成 ${f.L.done.length}`,
@@ -679,8 +679,22 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     const brief = t.status === 'review' ? jobs.map(checkBrief).filter(Boolean).pop() : null;
     // 分工清单：一人一行，谁干了哪一部分。点某一行，右边面板打开并滚到那个人
     const parts = partsFor(t);
-    // 外派断了网在等重试：单写一行
-    const net = jobs.filter((j) => !j.netRetryAt || !j.retriedBy).slice(-3).map(jobNetNote).filter(Boolean).pop();
+    // 每项外派的提示跟着它那一段走，卡片底下只占一行
+    const notes = new Map();
+    const net = [];
+    const waiting = [];
+    for (const j of jobs) {
+      const note = jobNetNote(j);
+      if (!note) continue;
+      notes.set(j.id, note);
+      const p = parts.find((x) => x.key === j.id);
+      const who = p ? partName(partPerson(p).name, p.coveringName) : [jobWorkerName(j), coverText(j)].filter(Boolean).join(' ');
+      const line = `${who} ${note}`;
+      net.push(line);
+      if (j.retrying && j.netRetryAt) waiting.push(line);
+    }
+    // 已经重试、重试用尽的也有网络提示，但不能算作仍在等待
+    const netText = waiting.length > 1 ? `${waiting.length} 项在等网络重试` : waiting[0] || net.at(-1);
     const id = h('span', { class: 'id', text: t.id });
     const node = h('div', {
       class: `node st-${t.status}${isFrozen(t) ? ' frozen' : ''}${thawWait(t) ? ' thaw' : ''}${f.sel === t.id ? ' sel' : ''}${flashing(t.id) ? ' flash' : ''}`,
@@ -691,8 +705,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       // 清单里正在做的那一行自己带着转圈和用时，名字旁边不再转一个
       !doing ? stChip(t.status) : parts.some((p) => p.status === 'running') ? null : h('span', { class: 'spin', role: 'img', 'aria-label': ST.doing, title: ST.doing }), foot ? null : id),
     ex.live ? h('div', { class: 'step', title: ex.live, text: ex.live }) : null,
-    partsList(parts),
-    net || brief ? h('div', { class: 'pl-foot' }, net ? h('span', { class: 'pl-note', text: net, title: net }) : null, brief ? h('span', { class: `ck-brief ${brief.cls}`, text: brief.text }) : null) : null,
+    partsList(parts, 4, notes),
+    netText || brief ? h('div', { class: 'pl-foot' }, netText ? h('span', { class: 'pl-note', text: netText, title: net.join('\n') }) : null, brief ? h('span', { class: `ck-brief ${brief.cls}`, text: brief.text }) : null) : null,
     !foot ? null : h('div', { class: 'node-foot' }, wait,
       ex.sess ? h('span', { class: 'sess-tag', text: sessionLabel(ex.sess, 10), title: `${sessionLabel(ex.sess)}在做` }) : null,
       id),
@@ -784,7 +798,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     node.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        select(t.id);
+        select(t.id, '', true);
       }
     });
     return node;
@@ -810,6 +824,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     if (!all.length) {
       panel.hidden = true;
       f.sel = null;
+      f.selFrom = null;
       f.edge = null;
     }
     // 已完成的展开到图上：一天一块，最近做完的那 12 张和用户点开的那几天画成卡片，其余的收在摞卡里。
@@ -1342,13 +1357,33 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   }
 
   // ---------- 编辑面板 ----------
-  // who：从卡片的分工清单点过来的，是点了谁的那一行。面板里「分工」展开、那个人的那一块标出来，滚到看得见的地方
-  function select(id, who = '') {
+  // 关面板时如果焦点原本在面板里，把焦点放回刚才那张卡（从窄卡那三行打开的放回那一行，不挪画布）；不在图上了就放回画布
+  function restoreFocus(id, keep) {
+    const fromRow = keep && !doneCard.hidden && doneCard.querySelector(`[data-keep="${CSS.escape(keep)}"]`);
+    if (fromRow) {
+      quiet = true;
+      try {
+        fromRow.focus({ preventScroll: true });
+      } finally {
+        quiet = false;
+      }
+      return;
+    }
+    const card = id && nodesEl.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    (card || canvas).focus({ preventScroll: true });
+  }
+  // who：从卡片的分工清单点过来的，是点了谁的那一行。面板里「分工」展开、那个人的那一块标出来，滚到看得见的地方；
+  // keep：从左边窄卡那三行点过来的，记下它的 data-keep，关面板时放回那一行
+  function select(id, who = '', keyboard = false, keep = '') {
     const wasHistory = f.history;
+    const prevSel = f.sel;
+    const prevKeep = f.selFrom;
+    const inPanel = !id && !panel.hidden && panel.contains(document.activeElement);
     f.history = false;
     f.historySig = '';
     listBtn?.setAttribute('aria-expanded', 'false');
     f.sel = id;
+    f.selFrom = id ? keep || null : null;
     f.edge = null;
     if (id) {
       MON.sel = id;
@@ -1358,16 +1393,26 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     pickPart(T.project, id, who);
     renderPanel(true);
     panel.scrollTop = 0;
+    if (wasHistory) (id ? panel.querySelector('button') : listBtn)?.focus({ preventScroll: true });
+    if (id && (who || keyboard)) focusPart(panel.querySelector('details.parts'), true);
     const hot = who ? panel.querySelector('.pp.on') : null;
     if (hot) panel.scrollTop = Math.max(0, Math.round(hot.getBoundingClientRect().top - panel.getBoundingClientRect().top) - 12);
     if (f.L) renderEdges();
+    if (!id && !wasHistory && inPanel) restoreFocus(prevSel, prevKeep);
     if (id) reveal(id);
-    if (wasHistory) (id ? panel.querySelector('button') : listBtn)?.focus({ preventScroll: true });
   }
   // 任务有变化时面板能不能整块重画：改了还没保存的（字、负责人、状态、等待的任务）不冲掉；
-  // 焦点停在折叠按钮上不算在改，照常刷新，keepFold 会把焦点放回去
+  // 焦点停在折叠按钮或某个人的分工上不算在改，照常刷新，keepFold 会按 data-fold 把焦点放回去
   panel.addEventListener('input', () => (f.dirty = true));
   panel.addEventListener('change', () => (f.dirty = true));
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    const t = e.target;
+    const type = String(t?.getAttribute?.('type') ?? t?.type ?? '').toLowerCase();
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type)) || t.isContentEditable)) return;
+    e.preventDefault();
+    select(null);
+  });
   function canRedraw() {
     if (!f.sel) return true;
     const a = document.activeElement;
@@ -1486,6 +1531,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
             try {
               await api(tasksUrl(T.project, `/${enc(t.id)}/delete`), { method: 'POST' });
               f.sel = null;
+              f.selFrom = null;
               await reload();
             } catch (e) {
               toast(e.message, true);
@@ -1521,6 +1567,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
         ? [foldBox(foldKey('proc'), 'proc-fold', '进程', procBox), foldBox(foldKey('edit'), 'edit-box', '编辑任务', fields)]
         : [procBox, h('div', { class: 'edit-fold', text: '编辑任务' }), ...fields],
     );
+    focusPart(panel.querySelector('details.parts'));
     return title;
   }
 
@@ -1788,29 +1835,35 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     f.project = T.project;
   }
 
+  const active = (project, id) => f.visible && page === 'project' && view === 'flow' && !!project && current === project && T.project === project
+    && (!id || (f.sel === id && !panel.hidden));
   async function update() {
-    if (!f.visible) return;
+    const project = T.project;
+    if (!active(project)) return;
     await loadFeed();
-    if (!f.visible) return;
+    if (!active(project)) return;
     // 卡片上的分工清单（谁干了哪一部分）：loadParts 自己掌握多久读一次。这个项目头一回读就等它读回来再画（最多等 0.6 秒），
     // 免得卡片先矮后高跳一下
-    const parts = loadParts(T.project);
+    const force = f.entering;
+    f.entering = false;
+    const parts = loadParts(project, force);
     if (parts.reading && !parts.loaded) await Promise.race([parts.reading, new Promise((r) => setTimeout(r, 600))]);
+    if (!active(project)) return;
     // 还在读（平时的刷新，或者头一回没等到）：读回来和现在不一样（stamp 变了）就马上再画一次，不等下一轮刷新
     if (parts.reading && f.partsWait !== parts.reading) {
       const stamp = parts.stamp;
       f.partsWait = parts.reading;
       parts.reading.then(() => {
-        if (parts.stamp !== stamp) update();
+        if (active(project) && parts.stamp !== stamp) update();
       });
     }
-    if (!f.visible || f.drag || f.link || f.pan) return;
+    if (f.drag || f.link || f.pan) return;
     syncProject();
     // 面板里的「分工」自己看要不要重画，和面板别处能不能重画无关（正在改字时也照常更新）
-    if (f.sel && !panel.hidden) refreshParts(panel);
+    if (f.sel && !panel.hidden) refreshParts(panel, force);
     const p = currentProject();
     // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去
-    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp]);
+    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.networkError, j.netRetryAt, j.retrying, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp]);
     if (sig === f.sig) {
       doneCard.querySelectorAll('small').forEach((el, i) => {
         if (!f.L?.done[i]) return;
@@ -1827,16 +1880,20 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   }
 
   views.flow = {
+    active,
     show() {
+      if (!f.visible || f.project !== current) f.entering = true;
       f.visible = true;
       f.sig = '';
       update();
     },
     hide() {
       f.visible = false;
+      partsFocus = null;
     },
     reset() {
       f.sel = null;
+      f.selFrom = null;
       f.edge = null;
       f.fitted = false;
       f.sig = '';
@@ -1850,7 +1907,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     update,
     // 从「现在」「时间轴」或动态里点过来：选中这个任务，挪到看得见的地方
     focus(id) {
-      if (!T.tasks.some((t) => t.id === id)) return;
+      if (!active(T.project) || !T.tasks.some((t) => t.id === id)) return;
       syncProject();
       if (!f.L || !f.sig) render();
       select(id);
@@ -1868,12 +1925,13 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     selected(id) {
       if (f.visible || f.sel === id) return;
       f.sel = id;
+      f.selFrom = null;
       f.history = false;
       f.sig = '';
     },
   };
   new ResizeObserver(() => {
-    if (!f.visible || !f.L || f.drag || f.link || f.pan) return;
+    if (!active(f.project) || !f.L || f.drag || f.link || f.pan) return;
     if (canvas.getBoundingClientRect().width !== f.L.viewport) {
       f.fitted = false;
       render();
