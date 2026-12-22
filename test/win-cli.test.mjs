@@ -103,7 +103,8 @@ test('Mac 参数逐字回归：三家在 buildCommand、seatCommand、meeting、
     '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
     '--permission-mode', 'acceptEdits',
     '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit',
-    '--allowedTools', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit',
+    // 改文件的工具不在放行名单里：写进去就能改副本以外的文件
+    '--allowedTools', 'Read', 'Glob', 'Grep',
     '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit',
   ]);
 
