@@ -12,9 +12,9 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-65-6f7dff?style=flat-square&labelColor=2b3054" alt="version 65"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-66-6f7dff?style=flat-square&labelColor=2b3054" alt="version 66"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
-[快速开始](#快速开始) · [使用说明](使用说明.md) · [五个想法](#五个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [更新记录](接手以来的新功能.md)
+[快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [更新记录](接手以来的新功能.md)
 
 </div>
 
@@ -33,6 +33,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 | | 自己开几个窗口 | 有了中控 |
 | --- | --- | --- |
 | **派活** | 来回复制粘贴 | 说一句，项目经理拆好再派 |
+| **该上几个 AI** | 凭感觉，多开几个试试 | 看活难在哪，挑一种打法，走完给你一页验收单 |
 | **看进度** | 一个个点开问 | 一页看清谁在做、做到哪 |
 | **额度用完** | 干等，或者换一家从头讲 | 只要还有别家能接，小时工就在同一份副本里接着写；连项目经理也能点一下换到别家 |
 | **改代码** | 几家改同一份文件，互相盖掉 | 各改各的副本，合格了才合并 |
@@ -58,9 +59,36 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 晚上你回来，这批改动验过、审过、合好了。哪一步是谁做的、记下的决定为什么这么定，都查得到。哪次合并不满意，还能撤回。
 
-## 五个想法
+## 六个想法
 
-### 1. 你雇的是职位，不是模型
+### 1. 一个 AI 能干完的活，不上两个
+
+多开几个 AI，不一定更好，得看活难在哪。中控把四种打法做成现成的「阵型」：挑件任务，选一种，点「开打」，它自己走完，给你一页验收单。看过改动，再点「收下」或「不要」。
+
+| 打法 | 怎么打 | 什么活用它 |
+| --- | --- | --- |
+| **单挑** | 一个 AI 从头做到尾 | 不难的活，先用它 |
+| **写审改** | 一个写，一个审，再改一次；写和审可以是两家 | 错不起的活 |
+| **循环** | 写完就跑项目自己的测试，没过换个新对话接着改，最多 4 轮，留最好的一轮 | 测试能判对错的活 |
+| **蜂群** | 一个主将把活拆开，交给自己的几个分身同时写 | 拆得开、互不相干的活 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-loop-dark.webp">
+  <img src="docs/formation-loop.webp" alt="循环：没过就接着改，一轮一根柱子，标着「最好」的会留下" width="100%">
+</picture>
+
+我们让蜂群给一个小网站补登录、注册、找回密码三页。主将看完说，样式和校验脚本都一样，分出去也是各抄一份，就自己写完了。换成英文、日文、韩文三版首页，互不相干，三个分身才一起动手。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-swarm-dark.webp">
+  <img src="docs/formation-swarm.webp" alt="蜂群：一个主将带着三个分身，各写一块" width="100%">
+</picture>
+
+每种打法走完几局、平均花了多少，「阵型」页都记着。别人测出来的平均值，不等于你这个项目的答案。
+
+阵型默认是关的，在「设置 → 额度」打开「派一次活，自己走完」。循环要先让项目经理登记测试命令、打开自动验收；蜂群目前只有 Claude Code 带得了。每局默认最多花 300 万 token，到了就停，写好的留着。
+
+### 2. 你雇的是职位，不是模型
 
 「后端大师」是一份工作，有职责说明，有交活的标准。今天坐这把椅子的是 Codex，明天可以换成 Antigravity 或 Claude Code。哪家状态不好，点一下停用，它名下的外派职位就换到别家；喜欢的一套分工可以存成方案，随时换回来。拿不准的活，还能让几家背靠背各做一份，再对着看。
 
@@ -71,7 +99,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
   <img src="docs/team.webp" alt="团队页：每个职位一张工牌" width="100%">
 </picture>
 
-### 2. 有人倒下，活不停
+### 3. 有人倒下，活不停
 
 额度见底不是意外，是每天都会发生的事。中控按四步兜底：
 
@@ -85,7 +113,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
   <img src="docs/time.webp" alt="时间轴：后端大师被限流，小时工接着做" width="100%">
 </picture>
 
-### 3. 小事不打扰，大事留退路
+### 4. 小事不打扰，大事留退路
 
 | 决定 | 比如 | 怎么办 |
 | --- | --- | --- |
@@ -102,7 +130,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
   <img src="docs/overview.webp" alt="总览：所有项目里等你处理的事排在一起" width="100%">
 </picture>
 
-### 4. 活在图上走，不在聊天记录里沉底
+### 5. 活在图上走，不在聊天记录里沉底
 
 每件事是任务图上的一张卡片，从左往右是正在做、可以开始、接着做、再往后，谁要等谁用线连着。切到「按人」看，把卡片拖到另一行就换了负责人；不想现在开工的，冻住。同一个项目可以开几个对话一起推进，已经有人认领的任务，别的对话不会重复做。
 
@@ -111,7 +139,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
   <img src="docs/flow.webp" alt="任务图：从左往右是正在做、接着做、再往后，做完的收在左边" width="100%">
 </picture>
 
-### 5. 动手的人，不给自己过关
+### 6. 动手的人，不给自己过关
 
 写代码的职位各用一份隔离副本，合格了才并进你的项目。AI 说「测好了」不算数，中控要亲眼看着检查跑过，记在验收单上；没验过的，合不进去。项目经理对着标准逐条验，有分量的改动再交给审查官。审查官只拦会出大事的，其余写成建议。默认最多返工两轮，再谈不拢，就把分歧摆到你面前。
 
@@ -128,7 +156,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 拿不准的大事，把几个职位拉进**会议室**当场讨论。散会出纪要，你勾选的事项直接进任务图。
 
-三家工具都能用时，新装中控默认这样分工。已有的职位表会保留。
+三家工具都能用时，新装中控默认这样分工。已有的职位表会保留。哪家出了同系列的新款，没固定的职位会自动换上，不合意还能撤回。
 
 | 工具 | 职位和默认模型 |
 | --- | --- |
