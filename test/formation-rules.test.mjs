@@ -129,6 +129,22 @@ test('任务上选了怎么做：命令写的不一样时照命令走、提醒�
   assert.doesNotMatch(run('写审改'), /任务图上选的是/);
 });
 
+test('没点名谁来写：任务的负责人写代码就派给负责人，不写代码才用后端大师；点了名的照点的', async (t) => {
+  const f = await setup(t);
+  // 返回这一局谁来写、走完以后任务的负责人是谁
+  const play = (who, ...args) => {
+    f.C.updateTask('甲', 't1', { who }, 'user');
+    const id = f.open('单挑', args);
+    f.zk(['wait', id]);
+    const { status, seats } = f.R.getRun(id);
+    assert.equal(status, 'done');
+    return [seats.writer.role, f.task().who];
+  };
+  assert.deepEqual(play('frontend'), ['frontend', 'frontend']);
+  assert.deepEqual(play('editor'), ['backend', 'backend']);
+  assert.deepEqual(play('frontend', '--who', 'backend'), ['backend', 'backend']);
+});
+
 test('开局的参数写错都说清楚，不留局和副本', async (t) => {
   const f = await setup(t);
   for (const [args, message] of [
@@ -184,7 +200,7 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
   for (const [more, why] of [
     [{ files: { 'src/a.txt': '改', 'src/a.test.mjs': '新' } }, '动了测试文件'],
     [{ files: { 'src/a.txt': '改', 'b.txt': '外' } }, '改了范围以外的文件'],
-    [{ scope: [] }, '派活时没写明能改哪些文件'],
+    [{ scope: [] }, '没限定能改哪些文件，看看有没有改多了'],
     [{ task: '做个小功能\n\n# 验收标准\n- 页面上看得到' }, '有标准没法用命令验'],
     [{ state: 'failed' }, '有验收命令没过或没跑'],
     [{ state: 'none' }, '有验收命令没过或没跑'],
@@ -196,6 +212,11 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
     assert.deepEqual(r.look, [why]);
     assert.doesNotMatch(why, /--|[a-z]/i, '原因给用户看，写大白话，不写命令行参数');
     assert.ok(r.text.includes(`结论：必须看改动（${why}）`), r.text);
+  }
+
+  // 点名的验收命令过了几条，页面靠它先告诉用户验没验过
+  for (const [more, checks] of [[{}, { passed: 1, total: 1 }], [{ state: 'failed' }, { passed: 0, total: 1 }], [{ checks: [] }, { passed: 0, total: 0 }]]) {
+    assert.deepEqual(receipt(more).checks, checks);
   }
 
   // 测试文件分新加、改、删；范围外的列出来

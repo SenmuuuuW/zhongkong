@@ -654,7 +654,7 @@ function createHarness({ files, fetchImpl }) {
   return { doc, $: ensureId, textOf, run: (code) => vm.runInContext(code, ctx) };
 }
 
-const FILES = ['app.js', 'monitor.js', 'runs.js', 'formation-record.js', 'formations.js'];
+const FILES = ['app.js', 'monitor.js', 'runs.js', 'formation-record.js', 'formation-open.js', 'formations.js'];
 const ROLES = [
   { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true },
   { id: 'backend', name: '后端大师', engine: 'codex', mode: 'write' },

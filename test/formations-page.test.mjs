@@ -99,7 +99,7 @@ test('接口：在跑和走完的局带上项目、任务名、每一步实际�
   f.job(live, 'cc-2', { mode: 'review', step: 2, seat: 'reviewer', role: { id: 'reviewer', name: '审查官' }, status: 'running', ended: null });
   const done = f.run({ taskId: second, started: '2026-01-02T00:00:00.000Z', steps: [{ step: 1, seat: 'writer', jobId: 'cx-9', state: 'done' }] });
   f.job(done, 'cx-9', { kind: 'codex', usage: { input: 100, cached: 40, output: 10 } });
-  f.R.updateRun(done.id, { status: 'done', ended: '2026-01-02T01:00:00.000Z', receipt: { look: ['动了测试文件'], text: `验收单全文 ${worktree}` } });
+  f.R.updateRun(done.id, { status: 'done', ended: '2026-01-02T01:00:00.000Z', receipt: { look: ['动了测试文件'], checks: { passed: 1, total: 1 }, text: `验收单全文 ${worktree}` } });
 
   const body = await f.get();
   assert.deepEqual(body.runs.map((r) => [r.id, r.project, r.formation, r.status, r.taskTitle]), [
@@ -110,7 +110,7 @@ test('接口：在跑和走完的局带上项目、任务名、每一步实际�
   assert.deepEqual(a.steps.map((s) => [s.step, s.state, s.last, s.engine, s.cover]),
     [[1, 'done', 'gm-1', 'gemini', true], [2, 'running', 'cc-2', 'claude', false], [3, 'planned', null, null, false]]);
   assert.deepEqual([a.cost.running, a.receipt], [1, null]);
-  assert.deepEqual([b.cost.fresh, b.cost.cached, b.receipt], [70, 40, { look: ['动了测试文件'] }]);
+  assert.deepEqual([b.cost.fresh, b.cost.cached, b.receipt], [70, 40, { look: ['动了测试文件'], checks: { passed: 1, total: 1 } }]);
   const text = JSON.stringify(body);
   for (const secret of ['派活单全文', '验收单全文', 'secret-session', '987654321', JSON.stringify(f.root).slice(1, -1)]) assert.equal(text.includes(secret), false, secret);
 });
@@ -149,6 +149,27 @@ test('接口：最多列 20 局，在跑的再早也在内；一次请求只把�
   assert.equal(list.mock.calls.filter((c) => c.arguments[0] === f.C.JOBS).length, 1);
   assert.deepEqual(runs.map((r) => r.id), [...rest.slice(-19).reverse(), live].map((r) => r.id));
   assert.equal(totals.单挑.done, 24, '没列出来的也算进战绩');
+});
+
+test('接口：每一局带 outcome：收下了、不要了，还没处理的是 null；只看写的人最后那张单，换过人、改过一次的也认得出', async (t) => {
+  const f = await server(t);
+  const play = (id, outcome) => {
+    const run = f.run({ status: 'done', steps: [{ step: 1, seat: 'writer', jobId: id, state: 'done' }] });
+    f.job(run, id, { outcome });
+    return run.id;
+  };
+  const want = { [play('cx-1', 'adopted')]: 'adopted', [play('cx-2', 'discarded')]: 'discarded', [play('cx-3')]: null };
+  // 写的人换过人，审完又改了一次：收没收下记在最后改的那张单上
+  const long = f.run({ formation: '写审改', status: 'done', steps: [
+    { step: 1, seat: 'writer', jobId: 'cx-4', state: 'done' }, { step: 2, seat: 'reviewer', jobId: 'cc-5', state: 'done' }, { step: 3, seat: 'writer', jobId: 'cx-6', state: 'done' },
+  ] });
+  f.job(long, 'cx-4', { outcome: 'discarded' });
+  f.job(long, 'cc-5', { mode: 'review', step: 2, seat: 'reviewer' });
+  f.job(long, 'cx-6', { step: 3, status: 'failed', substitutedBy: 'gm-6' });
+  f.job(long, 'gm-6', { step: 3, kind: 'gemini', substituteFor: 'cx-6', outcome: 'adopted' });
+  want[long.id] = 'adopted';
+  want[f.run({ status: 'blocked' }).id] = null; // 一张单都没派出去
+  assert.deepEqual(Object.fromEntries((await f.get()).runs.map((r) => [r.id, r.outcome])), want);
 });
 
 // ---------- 页面 ----------
@@ -465,20 +486,6 @@ const ROLES = [
 // 每个职位在别家的样子，后台算好的
 const ROLE_AVATARS = { backend: { claude: { avatarUrl: '/avatars/ai-claude-backend.webp' }, gemini: { avatarUrl: '/avatars/ai-gemini-backend.webp' } } };
 const PROJECTS = [{ name: '甲', state: 'idle', dir: '/tmp/a' }, { name: '乙', state: 'idle', dir: '/tmp/b' }];
-const TASKS = {
-  甲: [
-    { id: 't1', title: '早做完的', status: 'done', who: 'backend' },
-    { id: 't2', title: '正在写的', status: 'doing', who: 'backend', formation: '单挑' },
-    { id: 't3', title: '审一遍', status: 'todo', who: 'reviewer' },
-    { id: 't4', title: '要你定的', status: 'todo', who: 'user' },
-    { id: 't5', title: '加个按钮', status: 'todo', who: 'frontend' },
-  ],
-  乙: [{ id: 't1', title: '早做完的', status: 'done', who: 'backend' }],
-  丙: [
-    { id: 't1', title: '做到一半停了', status: 'blocked', who: 'backend', jobs: ['cx-1222-160000-ab12'] },
-    { id: 't2', title: '还没动过就卡住', status: 'blocked', who: 'backend' },
-  ],
-};
 const DATA = {
   enabled: true,
   formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }],
@@ -520,24 +527,18 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
 };
 
-// data：/api/formations 这次回什么，null 是没有这个接口（404），中途改 state.data 就换；state.fail 写了字，保存就报这个错。
-// saved 记下发了什么，went() 是页面叫别处去做的事（看任务、刷新、打开设置、新建项目）
-function pageHarness({ data = DATA, projects = PROJECTS, current = '甲' } = {}) {
+// data：/api/formations 这次回什么，null 是没有这个接口（404），中途改 state.data 就换。
+// went() 是页面叫别处去做的事（看任务、打开设置）。开打、停下、收下的在 test/formation-open.test.mjs
+function pageHarness({ data = DATA } = {}) {
   const asked = [];
-  const saved = [];
-  const state = { data, fail: '' };
+  const state = { data };
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const h = createHarness({
-    files: ['app.js', 'monitor.js', 'runs.js', 'formations.js'],
-    fetchImpl: async (url, opts = {}) => {
+    files: ['app.js', 'monitor.js', 'runs.js', 'formation-open.js', 'formations.js'],
+    fetchImpl: async (url) => {
       const u = decodeURIComponent(String(url));
-      if (opts.method === 'POST') {
-        saved.push([u, JSON.parse(opts.body)]);
-        return state.fail ? badJson(400, state.fail) : okJson({});
-      }
       asked.push(u);
-      if (u === '/api/formations') return state.data ? okJson(copy(state.data)) : badJson(404, '没有这个接口');
-      return okJson({ type: 'code', tasks: copy(TASKS[/^\/api\/projects\/(.+)\/tasks$/.exec(u)[1]]) });
+      return state.data ? okJson(copy(state.data)) : badJson(404, '没有这个接口');
     },
   });
   h.run(`
@@ -545,20 +546,17 @@ function pageHarness({ data = DATA, projects = PROJECTS, current = '甲' } = {})
     Date.now = () => clock;
     S.roles = ${JSON.stringify(ROLES)};
     S.roleAvatars = ${JSON.stringify(ROLE_AVATARS)};
-    S.projects = ${JSON.stringify(projects)};
-    current = ${JSON.stringify(current)};
+    S.projects = ${JSON.stringify(PROJECTS)};
+    current = '甲';
     globalThis.went = [];
     goTo = (to) => went.push(to);
-    refresh = () => went.push('刷新');
-    openNewProject = () => went.push('新建项目');
     window.openSettings = async () => went.push('打开设置');
   `);
   const page = h.$('fmBody');
   const all = (sel, root = page) => root.querySelectorAll(sel);
   const texts = (sel, root) => all(sel, root).map(h.textOf);
   return Object.assign(h, {
-    asked, saved, state, page, all, texts,
-    dlg: h.$('formationDlg'),
+    state, page, all, texts,
     went: () => JSON.parse(h.run('JSON.stringify(went)')),
     reads: () => asked.filter((u) => u === '/api/formations').length,
     text: (sel, root = page) => h.textOf(root.querySelector(sel)),
@@ -594,7 +592,7 @@ test('左边栏点「阵型」进得来；中控重启、页面重新载入后�
   assert.match(html, /id="formationsView" hidden>[\s\S]*?<h1>阵型<\/h1>[\s\S]*?id="fmBody"/);
   assert.match(html, /<dialog id="formationDlg"[^>]*aria-labelledby="fmDlgTitle"/);
   assert.match(html, /<link rel="stylesheet" href="\/formations\.css"/);
-  const order = ['app', 'monitor', 'runs', 'formation-stage', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
+  const order = ['app', 'monitor', 'runs', 'formation-stage', 'formation-record', 'formation-open', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), '要排在它用到的几个脚本后面');
 });
 
@@ -769,18 +767,18 @@ test('在排队的不说「正在做」；现在派活要排队、位置上没�
   assert.equal(gone.run('page'), 'roles');
 });
 
-test('总开关关着：照样能进能看，最上面写明还没打开、带去设置的按钮；「用在任务上」点不了，写明原因', async () => {
+test('总开关关着：照样能进能看，最上面写明还没打开、带去设置的按钮；「开打」点不了，写明原因', async () => {
   const h = pageHarness({ data: { ...withRuns(SOLO), enabled: false } });
   await h.open();
   const tip = h.page.querySelector('.fm-tip');
-  assert.deepEqual([tip.hidden, h.textOf(tip)], [false, '自动走完还没打开 阵型可以先看，打开以后才能用在任务上。 去设置打开']);
+  assert.deepEqual([tip.hidden, h.textOf(tip)], [false, '自动走完还没打开 阵型可以先看，打开以后才能开打。 去设置打开']);
   assert.equal(h.page.children.find((el) => !el.hidden), tip, '在最上面');
   assert.equal(h.texts('.fm-row').length, 1);
   h.card('写审改').fire('click');
   assert.equal(h.cast().length, 3);
-  const use = h.button('用在任务上');
-  assert.deepEqual([use.disabled, use.getAttribute('aria-describedby'), h.textOf(h.$('fmUseWhy'))],
-    [true, 'fmUseWhy', '要先在设置里打开「派一次活，自己走完」，才能用在任务上。']);
+  const go = h.button('开打');
+  assert.deepEqual([go.disabled, go.getAttribute('aria-describedby'), h.textOf(h.$('fmActSay'))],
+    [true, 'fmActSay', '要先在设置里打开「派一次活，自己走完」，才能开打。']);
 
   const sw = h.doc.createElement('input');
   sw.setAttribute('data-field', 'formations.enabled');
@@ -793,102 +791,16 @@ test('总开关关着：照样能进能看，最上面写明还没打开、带�
   h.state.data = DATA;
   h.run("S.formations = ['单挑', '写审改']");
   await h.tick(6000);
-  assert.deepEqual([tip.hidden, h.on(), h.button('用在任务上').disabled], [true, '写审改', false], '打开了就能用，选中的还是那个');
-});
-
-test('用在任务上：只列能选「怎么做」的，还没开工的在前；选一件保存，只写这件任务的做法，不开局', async () => {
-  const h = pageHarness();
-  await h.open();
-  h.card('写审改').fire('click');
-  assert.equal(h.textOf(h.$('fmUseWhy')), '挑一件任务，以后派这件活就按「写审改」来。这里不开局，不花额度。');
-  h.button('用在任务上').fire('click');
-  await settle();
-  assert.equal(h.dlg.open, true);
-  assert.equal(h.text('h3', h.dlg), '把「写审改」用在哪件任务上');
-  assert.deepEqual(h.asked, ['/api/formations', '/api/projects/甲/tasks'], '默认是当前项目');
-  const tasks = () => h.all('.fm-tasks button', h.dlg);
-  assert.deepEqual(tasks().map(h.textOf), ['加个按钮 待开始 · 前端大师', '正在写的 进行中 · 后端大师 · 现在是单挑']);
-  const save = h.button('保存', h.dlg);
-  assert.equal(save.disabled, true, '还没挑就不能保存');
-
-  tasks()[1].fire('click');
-  assert.deepEqual(tasks().map((b) => b.getAttribute('aria-pressed')), ['false', 'true']);
-  assert.equal(h.text('.fm-note', h.dlg), '这件已经开工了，这次不变，下次再派才照着走。');
-  const [first] = tasks();
-  first.fire('click');
-  assert.strictEqual(tasks()[0], first, '挑选时不重画，列表不会跳');
-  assert.deepEqual([h.text('.fm-note', h.dlg), save.disabled], ['', false]);
-
-  save.fire('click');
-  save.fire('click');
-  await settle();
-  assert.deepEqual(h.saved, [['/api/projects/甲/tasks/t5', { formation: '写审改' }]], '连点两下也只存一次，别的什么都不发');
-  assert.deepEqual(h.$('toasts').children.map(h.textOf), ['「加个按钮」定好了：写审改']);
-  assert.equal(h.dlg.open, false);
-  assert.deepEqual(h.went(), ['刷新']);
-});
-
-test('用在任务上：做到一半停了的，提醒跟项目经理说一声；没动过的不用', async () => {
-  const h = pageHarness({ projects: [{ name: '丙', state: 'idle', dir: '/tmp/c' }], current: '丙' });
-  await h.open();
-  h.button('用在任务上').fire('click');
-  await settle();
-  const [half, idle] = h.all('.fm-tasks button', h.dlg);
-  half.fire('click');
-  assert.equal(h.text('.fm-note', h.dlg), '这件之前做到一半停了。定好以后跟项目经理说一声，让它重新开。');
-  idle.fire('click');
-  assert.equal(h.text('.fm-note', h.dlg), '');
-});
-
-test('用在任务上：没选项目先选，没有能用的任务、没有项目都说得清下一步；没存上写明原因，还能再存', async () => {
-  const h = pageHarness({ current: null });
-  await h.open();
-  h.button('用在任务上').fire('click');
-  await settle();
-  const select = h.dlg.querySelector('select');
-  const choose = async (name) => {
-    select.value = name;
-    select.fire('change');
-    await settle();
-  };
-  assert.deepEqual(h.texts('option', h.dlg), ['先选一个项目', '甲', '乙']);
-  assert.equal(h.text('.fm-empty', h.dlg), '先在上面选一个项目。');
-  assert.equal(h.asked.length, 1, '没选项目就不去读任务');
-  await choose('乙');
-  assert.equal(h.text('.fm-empty', h.dlg), '「乙」里没有能用的任务：要还没做完、负责人是写代码的职位。先在任务图里加一件，或者换个项目。');
-  await choose('甲');
-  h.all('.fm-tasks button', h.dlg)[0].fire('click');
-
-  h.state.fail = '任务图正忙，稍后再试';
-  h.button('保存', h.dlg).fire('click');
-  await settle();
-  assert.deepEqual([h.text('.form-error', h.dlg), h.dlg.open], ['任务图正忙，稍后再试', true]);
-  h.state.fail = '';
-  h.button('保存', h.dlg).fire('click');
-  await settle();
-  assert.deepEqual([h.saved.at(-1), h.dlg.open], [['/api/projects/甲/tasks/t5', { formation: '单挑' }], false]);
-
-  // 「取消」只关掉，什么都不存
-  h.button('用在任务上').fire('click');
-  await settle();
-  h.button('取消', h.dlg).fire('click');
-  assert.deepEqual([h.dlg.open, h.saved.length], [false, 2]);
-
-  const none = pageHarness({ projects: [], current: null });
-  await none.open();
-  none.button('用在任务上').fire('click');
-  assert.equal(none.text('.dlg-text', none.dlg), '还没有项目。先建一个，加上要做的任务，再回来选怎么打。');
-  none.button('新建项目', none.dlg).fire('click');
-  assert.deepEqual([none.dlg.open, none.went()], [false, ['新建项目']]);
+  assert.deepEqual([tip.hidden, h.on(), h.button('开打').disabled], [true, '写审改', false], '打开了就能开打，选中的还是那个');
 });
 
 test('没有局、没读到：页面不空、不报错，说得清下一步；没读到的 1 分钟内不再问，点「重试」马上再读', async () => {
   const h = pageHarness();
   await h.open();
-  assert.equal(h.text('.fm-list'), '还没有开过局。点下面的「用在任务上」挑一件活，再跟项目经理说开工，就会照着走。');
+  assert.equal(h.text('.fm-list'), '还没有开过局。点上面的「开打」挑一件任务，走完你来收。');
   const off = pageHarness({ data: { ...DATA, enabled: false } });
   await off.open();
-  assert.equal(off.text('.fm-list'), '还没有开过局。先打开「派一次活，自己走完」，再把阵型用在任务上。');
+  assert.equal(off.text('.fm-list'), '还没有开过局。先打开「派一次活，自己走完」，再来开打。');
 
   // 页面更新了、后台还没重开过：没有这个接口
   const old = pageHarness({ data: null });

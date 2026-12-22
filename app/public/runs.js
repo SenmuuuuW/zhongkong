@@ -1,10 +1,11 @@
 'use strict';
 // 看一局怎么跑：一件任务是用阵型跑的（单挑、写审改、循环、蜂群），点开任务就在面板最上面看到走到第几步、哪个职位在做、花了多少，
-// 走完了看验收单。只看，不能在这里开局。数据来自后台的 /api/runs；没有这个接口、这件任务没有局时，这一块藏着、不占地方。
+// 走完了看验收单。这里只看；开打、停下、收下、不要在「阵型」页，点最下面的「去阵型页看」过去。
+// 数据来自后台的 /api/runs；没有这个接口、这件任务没有局时，这一块藏着、不占地方。
 // 和「分工」同一套做法（monitor.js 的 partsBox）：自己读、自己刷新，只重画自己这一块，面板别处正在改的字不动；
 // 展开着的全文和键盘焦点由 keepFold 放回去。flow.js 用 window.runsView 的 box（放进面板）和 refresh（页面每次刷新时调）。
 // formation、reason、note、text 这些都是别处写来的字，一律当纯文字放。
-// 状态的说法、记号、花费写法，循环一轮过了几条、蜂群带了几个分身，「阵型」页（formations.js、formation-stage.js）也用，
+// 状态的说法、记号、花费写法，循环一轮过了几条、蜂群带了几个分身，「阵型」页（formations.js、formation-stage.js、formation-open.js）也用，
 // 从 window.runsView 拿，不另写一份
 
 (() => {
@@ -151,16 +152,18 @@
   }
 
   // 停在半路、被停掉的写原因
+  const whyText = (run) => (run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '');
   function whyEl(run) {
-    const why = run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '';
+    const why = whyText(run);
     return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
   }
-  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来
+  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
+  // 和上面写的「原因」一模一样的不再写一遍；循环过了以后，后面几轮为什么不用做看得出来，也不写
   function noteEls(run) {
     const going = num(run.cost?.running);
     const bare = num(run.cost?.unmetered);
     return [
-      ...stepsOf(run).map((s, i) => (words(s.note)
+      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !(s.state === 'skipped' && unitOf(run) === '轮')
         ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
         : null)),
       going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,
@@ -240,6 +243,15 @@
       })));
   }
 
+  // 到「阵型」页看这一局。那一页画舞台还要项目、任务名和每一步实际是哪一家，这里的数据里没有，补上
+  function toStage(box, run) {
+    const steps = stepsOf(run).map((s) => {
+      const job = jobById(s.last || s.jobId);
+      return { ...s, engine: job?.kind ?? null, cover: isCover(job) };
+    });
+    views.formations.show({ ...run, steps, project: box.dataset.project, taskTitle: box.dataset.title || null });
+  }
+
   function paint(box, key, runs, at) {
     box.hidden = !runs.length;
     if (!runs.length) return fill(box);
@@ -254,6 +266,7 @@
       steps.length ? h('ol', { class: 'run-steps', 'aria-label': `每一${unitOf(run)}` }, steps.map((s, i) => stepEl(run, s, i, fold))) : null,
       noteEls(run),
       receiptEl(run, fold),
+      h('button', { class: 'link run-go', type: 'button', 'data-fold': `${fold}:stage`, text: '去阵型页看', onclick: () => toStage(box, run) }),
     );
   }
 
@@ -279,7 +292,7 @@
 
   window.runsView = {
     box(t, project = T.project) {
-      const box = h('section', { class: 'run', hidden: true, 'data-runs': t.id, 'data-project': project || '', 'aria-label': '这一局怎么跑' });
+      const box = h('section', { class: 'run', hidden: true, 'data-runs': t.id, 'data-project': project || '', 'data-title': t.title || null, 'aria-label': '这一局怎么跑' });
       sync(box);
       return box;
     },

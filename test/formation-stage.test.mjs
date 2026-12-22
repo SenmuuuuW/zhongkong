@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const PUBLIC = fileURLToPath(new URL('../app/public', import.meta.url));
 const read = (name) => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
-const FILES = ['app.js', 'monitor.js', 'runs.js', 'formation-stage.js', 'formations.js'];
+const FILES = ['app.js', 'monitor.js', 'runs.js', 'formation-stage.js', 'formation-open.js', 'formations.js'];
 
 function memoryStorage(init = {}) {
   const m = new Map(Object.entries(init));
@@ -524,7 +524,7 @@ test('循环，全过了：柱子和验收卡变绿，剩下的写「不用了�
   assert.deepEqual(h.bars().slice(2), [['is-best is-ok', '8 / 8', '最好', 1], ['is-empty is-skipped', '不用了', '', null]]);
   assert.ok(h.one('.fs-round.is-ok .st-chip').classList.contains('st-done'));
   assert.deepEqual(h.says().slice(2), ['第 3 轮，8 条全过了，最好，留的是这一轮', '第 4 轮，不用了']);
-  assert.deepEqual(h.texts('.run-note'), ['第 4 轮跳过：第 3 轮就过了']);
+  assert.deepEqual(h.texts('.run-note'), [], '第 4 轮为什么不用做看得出来，下面不再写一行');
 });
 
 test('循环，停下叫人：验收卡写清停在第几轮、留的是第几轮', async () => {
@@ -538,7 +538,7 @@ test('循环，停下叫人：验收卡写清停在第几轮、留的是第几�
   // 没做成的那一轮
   const broken = await show(loop([tested(3, 8, { best: true }), { ...DID, state: 'failed', note: '没返回结果' }], { ...ENDED, status: 'blocked', reason: '没返回结果' }));
   assert.deepEqual([broken.where(), broken.gate()[1], broken.bars()[1], broken.says()[1]], ['停在第 2 轮，最多 4 轮', '停在第 2 轮，留的是第 1 轮', ['is-failed', '没做成', '', null], '第 2 轮，没做成']);
-  assert.deepEqual(broken.texts('.run-note'), ['第 2 轮没做成：没返回结果']);
+  assert.deepEqual(broken.texts('.run-note'), [], '和上面写的「原因」一样，不再写一遍');
 });
 
 test('循环，一条都没过：柱子还在，和没走到的虚线空柱分得开；圆环不画，免得留个点', async () => {
