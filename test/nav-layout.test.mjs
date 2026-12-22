@@ -368,10 +368,13 @@ test('方案 B 左栏三块骨架、无待处理浮层、改名与 M6/S7 样式�
 
   // 无待处理独立入口与浮层
   assert.doesNotMatch(html, /id="inboxBtn"|id="inboxPanel"|id="historyBtn"|id="decisionsBtn"/);
-  // 顶部 4 项：总览（带件数）、团队、会议室、用量报表
+  // 顶部 5 项：总览（带件数）、团队、阵型、会议室、用量报表
   const topBlock = html.match(/<div class="side-actions">([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.deepEqual([...topBlock.matchAll(/<button [^>]*id="(\w+)"/g)].map((m) => m[1]), ['overviewBtn', 'rolesBtn', 'formationsBtn', 'meetingBtn', 'reportBtn']);
   assert.match(topBlock, /id="overviewBtn"[\s\S]*总览[\s\S]*id="inboxCount"/);
   assert.match(topBlock, /id="rolesBtn"[\s\S]*团队/);
+  // 窄窗只剩图标时，「阵型」还有名字
+  assert.match(topBlock, /id="formationsBtn"[^>]*aria-label="阵型"[\s\S]*<span>阵型<\/span>/);
   assert.match(topBlock, /id="meetingBtn"[\s\S]*会议室[\s\S]*id="meetingDot"/);
   assert.match(topBlock, /id="reportBtn"[\s\S]*用量报表/);
   // 中间项目区：标题行带搜索、新建项目图标按钮
