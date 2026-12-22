@@ -709,6 +709,12 @@
       if (st.tip && !st.tip.hidden) {
         hideTip();
         e.stopPropagation();
+        return;
+      }
+      if (st.sel && st.lastOpts?.onSelect) {
+        e.preventDefault();
+        e.stopPropagation();
+        st.lastOpts.onSelect(null);
       }
       return;
     }
@@ -1224,6 +1230,27 @@
     return !!rowEl;
   }
 
+  function focusBack(id, who = '') {
+    if (!st.scroller || !st.wrap || st.wrap.hidden) return false;
+    const candidates = [];
+    if (id && who) candidates.push(`cell:${id}:${who}`);
+    if (id) candidates.push(`task:${id}`);
+    if (st.activeKey) candidates.push(st.activeKey);
+    st.restoring = true;
+    try {
+      for (const key of candidates) {
+        if (focusKey(key)) return true;
+      }
+      const first = st.scroller.querySelector('[data-pt-row][data-pt-col][tabindex="0"]');
+      if (!first) return false;
+      setActiveEl(first);
+      first.focus({ preventScroll: true });
+      return true;
+    } finally {
+      st.restoring = false;
+    }
+  }
+
   function hide() {
     hideTip();
     if (st.wrap) st.wrap.hidden = true;
@@ -1248,6 +1275,7 @@
     render: paint,
     filterChip,
     selected,
+    focusBack,
     reveal,
     hide,
     reset,

@@ -930,6 +930,95 @@ test('145 件任务量级和 views.flow.focus 跳转展开收起组、取消冲�
   assert.equal(row122.scrolled, true);
 });
 
+test('关面板焦点放回表格原格、表格里 Esc 关面板、切回按进度焦点仍回卡片', async () => {
+  const partsData = {
+    updated: localIso(21, 14),
+    tasks: {
+      t1: {
+        parts: [seg('w1', 'backend', 'write')],
+        people: [person('backend', { ms: 300000, jobs: 1 })],
+      },
+      t2: {
+        parts: [seg('r1', 'reviewer', 'review')],
+        people: [person('reviewer', { parts: ['review'], ms: 120000, jobs: 1 })],
+      },
+    },
+  };
+  const h = tableHarness({ partsData, detailData: (id) => ({ taskId: id, ...partsData.tasks[id], detail: {}, main: null }) });
+  const { run, $, doc, textOf } = h;
+  await run(`T.tasks = [${JSON.stringify(task(1, 'doing'))}, ${JSON.stringify(task(2, 'review'))}]; showView('flow'); views.flow.update();`);
+
+  // 1. 从 cell:t1:backend 键盘打开面板，面板里按 Esc：焦点回到 cell:t1:backend，tabindex="0" 只有它一个
+  const cell = $('flowTable').querySelector('[data-pt-key="cell:t1:backend"]');
+  cell.focus();
+  cell.fire('click', { detail: 0 });
+  assert.equal($('flowPanel').hidden, false);
+  assert.equal($('flowPanel').contains(doc.activeElement), true);
+  doc.activeElement.fire('keydown', { key: 'Escape' });
+  assert.equal($('flowPanel').hidden, true);
+  assert.equal(doc.activeElement, cell);
+  assert.equal($('flowTable').querySelectorAll('[tabindex="0"]').length, 1);
+  assert.equal(cell.getAttribute('tabindex'), '0');
+
+  // 2. 从 task:t1 键盘打开再按 Esc：焦点回到 task:t1
+  const titleBtn = $('flowTable').querySelector('[data-pt-key="task:t1"]');
+  titleBtn.focus();
+  titleBtn.fire('click', { detail: 0 });
+  assert.equal($('flowPanel').hidden, false);
+  assert.equal($('flowPanel').contains(doc.activeElement), true);
+  doc.activeElement.fire('keydown', { key: 'Escape' });
+  assert.equal($('flowPanel').hidden, true);
+  assert.equal(doc.activeElement, titleBtn);
+
+  // 3. 打开后筛掉 t1（只看 reviewer）再在面板里按 Esc：落到表里仍在的停靠点，不掉到 body 也不取消筛选
+  cell.focus();
+  cell.fire('click', { detail: 0 });
+  assert.equal($('flowPanel').hidden, false);
+  $('flowTable').querySelector('[data-pt-key="col:reviewer"]').fire('click');
+  assert.equal($('flowTable').querySelector('[data-pt-key="task:t1"]'), null);
+  const closeBtn = $('flowPanel').querySelector('button');
+  closeBtn.focus();
+  closeBtn.fire('keydown', { key: 'Escape' });
+  assert.equal($('flowPanel').hidden, true);
+  assert.match(textOf($('flowBar').querySelector('.pt-filter')), /只看 审查官/);
+  assert.equal($('flowTable').contains(doc.activeElement), true);
+  assert.equal(doc.activeElement.dataset.ptKey, 'col:reviewer');
+  assert.equal($('flowTable').querySelectorAll('[tabindex="0"]').length, 1);
+  $('flowBar').querySelector('.pt-filter').fire('click');
+
+  // 4. 焦点在格子上、面板开着：小卡开着时 Esc 只收小卡；再按 Esc 关面板且焦点留在原格
+  const curCell = $('flowTable').querySelector('[data-pt-key="cell:t1:backend"]');
+  curCell.fire('click');
+  assert.equal($('flowPanel').hidden, false);
+  // 点格子打开面板时焦点会进那个人的分工；模拟把焦点移回表格格子上再测表格自己的 Esc
+  curCell.focus();
+  assert.equal(doc.activeElement, curCell);
+  curCell.fire('pointerenter');
+  const tip = doc.body.querySelector('.pt-tip');
+  assert.ok(tip && !tip.hidden);
+  curCell.fire('keydown', { key: 'Escape' });
+  assert.equal(tip.hidden, true);
+  assert.equal($('flowPanel').hidden, false);
+  curCell.fire('keydown', { key: 'Escape' });
+  assert.equal($('flowPanel').hidden, true);
+  assert.equal(doc.activeElement, curCell);
+
+  // 表格隐藏时 focusBack 返回 false
+  run('partsTable.hide()');
+  assert.equal(run("partsTable.focusBack('t1', 'backend')"), false);
+
+  // 5. 切回「按进度」：关面板焦点照旧回到图上的卡
+  $('flowBar').querySelector('[data-group="progress"]').fire('click');
+  const card = $('flowNodes').querySelector('.node[data-id="t1"]');
+  card.focus();
+  card.fire('keydown', { key: 'Enter' });
+  assert.equal($('flowPanel').hidden, false);
+  assert.equal($('flowPanel').contains(doc.activeElement), true);
+  doc.activeElement.fire('keydown', { key: 'Escape' });
+  assert.equal($('flowPanel').hidden, true);
+  assert.equal(doc.activeElement, card);
+});
+
 test('分工表样式与脚本登记：仅用 CSS 变量、无新动画、index.html 登记顺序正确', () => {
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
   assert.ok(html.indexOf('/parts-table.js') > 0 && html.indexOf('/parts-table.js') < html.indexOf('/flow.js'));
