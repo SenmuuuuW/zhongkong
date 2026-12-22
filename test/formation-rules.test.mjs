@@ -102,6 +102,22 @@ test('总开关关着：开局报错并说明怎么打开，zk role、zk wait、
   assert.match(f.fails(['run', '单挑', f.project, '-'], '做个小功能'), /还没打开/);
 });
 
+test('任务上选了怎么做：命令写的不一样时照命令走、提醒一句；没选或者一样就不提醒', async (t) => {
+  const f = await setup(t);
+  const run = (formation) => {
+    const out = f.zk(['run', formation, f.project, '-', '--task', 't1'], '做个小功能', { ZK_SESSION: 'pm-1' });
+    const id = out.match(/局号：(\S+)/)[1];
+    f.zk(['wait', id]);
+    assert.equal(f.R.getRun(id).formation, formation);
+    return out;
+  };
+  assert.doesNotMatch(run('单挑'), /任务图上选的是/);
+  f.C.updateTask('甲', 't1', { formation: '写审改' }, 'user');
+  assert.match(run('单挑'), /\n注意：t1 在任务图上选的是「写审改」，这次照命令用「单挑」。\n/);
+  assert.equal(f.task().formation, '写审改', '任务上选的不跟着改');
+  assert.doesNotMatch(run('写审改'), /任务图上选的是/);
+});
+
 test('开局的参数写错都说清楚，不留局和副本', async (t) => {
   const f = await setup(t);
   for (const [args, message] of [
@@ -157,7 +173,7 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
   for (const [more, why] of [
     [{ files: { 'src/a.txt': '改', 'src/a.test.mjs': '新' } }, '动了测试文件'],
     [{ files: { 'src/a.txt': '改', 'b.txt': '外' } }, '改了范围以外的文件'],
-    [{ scope: [] }, '没写 --files'],
+    [{ scope: [] }, '派活时没写明能改哪些文件'],
     [{ task: '做个小功能\n\n# 验收标准\n- 页面上看得到' }, '有标准没法用命令验'],
     [{ state: 'failed' }, '有验收命令没过或没跑'],
     [{ state: 'none' }, '有验收命令没过或没跑'],
@@ -167,6 +183,7 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
   ]) {
     const r = receipt(more);
     assert.deepEqual(r.look, [why]);
+    assert.doesNotMatch(why, /--|[a-z]/i, '原因给用户看，写大白话，不写命令行参数');
     assert.ok(r.text.includes(`结论：必须看改动（${why}）`), r.text);
   }
 

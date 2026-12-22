@@ -266,6 +266,12 @@ button.col-head:hover .col-fold, button.col-head:focus-visible .col-fold { color
 .who-pick button .av { width: 28px; height: 28px; }
 .who-pick button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who-pick button.on { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+/* 怎么做：一种一行，名字后面跟一句说明；选中的样子和负责人一样 */
+.how-pick { display: flex; flex-direction: column; gap: 5px; }
+.how-pick button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; padding: 6px 10px; border: 0; border-radius: 11px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; text-align: left; }
+.how-pick button b { font-weight: 550; }
+.how-pick button span { color: var(--ink2); }
+.how-pick button.on { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
 .st-pick { display: flex; flex-wrap: wrap; gap: 5px; }
 .st-pick button { border: 0; padding: 3px 10px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
 .st-pick button.on { background: color-mix(in srgb, var(--sc) 14%, var(--card)); box-shadow: inset 0 0 0 1.5px var(--sc); color: var(--sc); font-weight: 550; }

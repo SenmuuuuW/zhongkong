@@ -155,6 +155,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const flashing = (id) => !!f.flash && Date.now() < f.flash.until && f.flash.ids.has(id);
   const shortTitle = (id) => `「${firstLine(f.L.byId.get(id)?.title || id, 10)}」`;
   const tasksUrl = (project, sub = '') => `/api/projects/${enc(project)}/tasks${sub}`;
+  // 「怎么做」每一种的说明。能选哪几种看 S.formations，这里没写到的只显示名字
+  const HOW = { 单挑: '一个人写完，自动验收', 写审改: '写完有人审，有必须改的改一次' };
 
   // 提示条：能多放一会儿、可以带一个按钮（撤销）
   function noteToast(text, act, ms = 7000) {
@@ -1495,7 +1497,9 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     panel.hidden = false;
     panel.dataset.id = t.id;
     f.dirty = false;
-    const st = { who: t.who, status: t.status, after: new Set(t.after || []) };
+    const hows = S.formations || []; // 能选哪几种由后台给，总开关关着是空的
+    const st = { who: t.who, status: t.status, formation: hows.includes(t.formation) ? t.formation : '', after: new Set(t.after || []) };
+    const how0 = st.formation; // 没动过就不提交，免得把别的窗口刚选的盖掉
     const title = h('input', { value: t.title, maxlength: '120' });
     const desc = h('textarea', { class: 'desc', placeholder: '要做什么、做到什么程度算完成' });
     desc.value = t.desc || '';
@@ -1516,6 +1520,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
                 st.who = o.key;
                 f.dirty = true;
                 drawWho();
+                drawHow();
               },
             },
             o.key === 'user' ? avatar('user') : avatar(o.r),
@@ -1537,11 +1542,37 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
               st.status = s;
               f.dirty = true;
               drawSt();
+              drawHow();
             },
           }),
         ),
       );
     drawSt();
+    // 怎么做：只有写代码的活、还没完成时能选。按钮不重建，只换选中的样子，键盘焦点留在原处
+    const howBtns = ['', ...hows].map((key) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          onclick: () => {
+            st.formation = key;
+            f.dirty = true;
+            drawHow();
+          },
+        },
+        h('b', { text: key || `${pmName()}定` }),
+        HOW[key] ? h('span', { text: HOW[key] }) : null,
+      ),
+    );
+    const howField = h('div', { class: 'field' }, h('span', { text: '怎么做' }), h('div', { class: 'how-pick', role: 'group', 'aria-label': '怎么做' }, howBtns));
+    const drawHow = () => {
+      howField.hidden = !hows.length || st.status === 'done' || roleForWho(st.who)?.mode !== 'write';
+      ['', ...hows].forEach((key, i) => {
+        howBtns[i].classList.toggle('on', st.formation === key);
+        howBtns[i].setAttribute('aria-pressed', String(st.formation === key));
+      });
+    };
+    drawHow();
     const others = T.tasks.filter((x) => x.id !== t.id);
     const deps = h(
       'div',
@@ -1579,6 +1610,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       h('label', { class: 'field' }, h('span', { text: '任务名称' }), title),
       h('label', { class: 'field' }, h('span', { text: '任务描述' }), desc),
       h('div', { class: 'field' }, h('span', { text: '负责人' }), whoBox),
+      hows.length ? howField : null,
       h('div', { class: 'field' }, h('span', { text: '状态' }), stBox),
       h('div', { class: 'field' }, h('span', { text: '等待这些任务完成' }), deps),
       h('label', { class: 'field' }, h('span', { text: '备注' }), note),
@@ -1609,7 +1641,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
           text: '保存',
           onclick: async () => {
             try {
-              await saveTask(t.id, { title: title.value.trim() || t.title, desc: desc.value, who: st.who, status: st.status, note: note.value, after: [...st.after] });
+              await saveTask(t.id, { title: title.value.trim() || t.title, desc: desc.value, who: st.who, status: st.status, note: note.value, after: [...st.after], ...(howField.hidden || st.formation === how0 ? {} : { formation: st.formation }) });
               // 存好了：面板里打过的字不再算没保存（后台重启时照常自动重新载入）
               forgetTyped(panel);
               toast('已保存');
@@ -1934,7 +1966,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     }
     const p = currentProject();
     // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去
-    const sig = JSON.stringify([T.tasks, S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.networkError, j.netRetryAt, j.retrying, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp, f.group === 'table' ? ['table', parts.loaded, !parts.loaded && parts.failed, !parts.loaded && !!parts.reading, doneDayKey(Date.now())] : '']);
+    const sig = JSON.stringify([T.tasks, S.formations || [], S.roleAvatars, S.roles.map((r) => [r.id, r.name, r.mode, r.customAvatar, r.avatarUrl, r.faceUrl, r.crop?.face, r.color]), S.jobs.filter((j) => j.project === T.project).map((j) => [j.id, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.queueReason, j.statusNote, j.networkError, j.netRetryAt, j.retrying, j.retriedBy, jobCardSig(j)]), mainAction(p), projectSessions(p).map((s) => [s.session, s.title, s.state, s.action?.text]), MON.events.length, MON.events[MON.events.length - 1]?.t, f.doneOpen && doneDayKey(Date.now()), parts.stamp, f.group === 'table' ? ['table', parts.loaded, !parts.loaded && parts.failed, !parts.loaded && !!parts.reading, doneDayKey(Date.now())] : '']);
     if (sig === f.sig) {
       doneCard.querySelectorAll('small').forEach((el, i) => {
         if (!f.L?.done[i]) return;

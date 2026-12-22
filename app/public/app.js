@@ -14,7 +14,7 @@ const TRASH = IS_WIN ? '回收站' : '废纸篓';
 const FILE_MANAGER = IS_WIN ? '文件资源管理器' : '访达';
 const isTrash = (where) => where === '废纸篓' || where === '回收站';
 
-let S = { projects: [], jobs: [], inbox: [], archived: [], roles: [], avatarLibrary: [], usage: {}, models: {}, enginesOff: {}, teamPlans: [], pauses: {}, health: [] };
+let S = { projects: [], jobs: [], inbox: [], archived: [], roles: [], avatarLibrary: [], usage: {}, models: {}, enginesOff: {}, teamPlans: [], pauses: {}, health: [], formations: [] };
 let T = { project: null, type: null, tasks: [] }; // 当前项目的任务图
 let current = localStorage.getItem('zk.project') || null;
 let page = 'overview'; // overview | project | roles | history | decisions | report | meeting
