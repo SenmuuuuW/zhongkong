@@ -230,7 +230,7 @@ test('开打：挑任务、改派活单、点一下就开；连点只发一次�
     project: '甲', task: 't5', formation: '写审改', brief: '加个按钮，放左上角', maxTokens: 3000000, checks: ['全套测试', '打包看看'],
   }]]);
   assert.equal(h.dlg.open, false);
-  assert.deepEqual([h.on(), h.text('.fm-where'), h.bar()], ['写审改', '第 2 步，共 3 步 项目：甲 任务： 加个按钮', '停下 正在跑，走完了在这里收。']);
+  assert.deepEqual([h.on(), h.text('.fm-where'), h.bar()], ['写审改', '第 2 步，共 3 步 项目：甲 任务： 加个按钮', '停下 再开一局 正在跑，走完了在这里收。']);
   assert.deepEqual(h.toasts(), ['「加个按钮」开打了。任务上选的是「单挑」，这次用的是「写审改」。']);
   assert.deepEqual(h.went(), ['刷新']);
 });
@@ -640,12 +640,12 @@ test('验收都过了直接收：连点只发一次，过程中写「正在收�
   assert.equal(h.doc.activeElement, h.act('正在收…'), '键盘焦点还在这个按钮上');
   const reads = h.gets('/api/formations').length;
   await h.release(url);
-  assert.deepEqual([h.posts(), h.bar(), h.acts()], [[[url, {}]], said, []]);
+  assert.deepEqual([h.posts(), h.bar(), h.acts()], [[[url, {}]], `${said} 再开一局`, ['再开一局']]);
   assert.equal(h.doc.activeElement, h.page.querySelector('.fm-acts-say'), '按钮没了，焦点落在结果上');
   assert.deepEqual([h.gets('/api/formations').length, h.went()], [reads + 1, ['刷新']]);
   h.touch();
   await h.tick();
-  assert.equal(h.bar(), said, '这几次读回来的还没写收下了');
+  assert.equal(h.bar(), `${said} 再开一局`, '这几次读回来的还没写收下了');
 });
 
 test('在别处收下、不要了的：外派记录一变就重新读，只写一句结果', async () => {
@@ -655,7 +655,7 @@ test('在别处收下、不要了的：外派记录一变就重新读，只写�
     h.runs({ ...DONE, outcome });
     h.run(`S.jobs = S.jobs.map((j) => ({ ...j, outcome: '${outcome}' }))`);
     await h.tick();
-    assert.deepEqual([h.bar(), h.acts()], [say, []]);
+    assert.deepEqual([h.bar(), h.acts()], [`${say} 再开一局`, ['再开一局']]);
   }
 });
 
@@ -676,7 +676,7 @@ test('不要：先问一句，不答应什么都不动；答应了清掉，只�
   assert.deepEqual(h.acts(), ['看改动（点不了）', '收下（点不了）', '正在清…（在做）']);
   h.act('正在清…').fire('click');
   await h.release(url);
-  assert.deepEqual([h.posts(), h.bar(), h.acts()], [[[url, null]], '这一局的改动清掉了，项目没动。', []]);
+  assert.deepEqual([h.posts(), h.bar(), h.acts()], [[[url, null]], '这一局的改动清掉了，项目没动。 再开一局', ['再开一局']]);
 });
 
 test('没收成：原样写后台说的原因，按钮能再点；说还要看的就重新看，说已经处理过的照它显示', async () => {
@@ -702,7 +702,22 @@ test('没收成：原样写后台说的原因，按钮能再点；说还要看�
 
   await adopt(badJson(409, '这一局已经不要了，改动清掉了。', { outcome: 'discarded' }));
   assert.deepEqual(h.posts().map(([, body]) => body), [{}, {}, { seen: true }]);
-  assert.deepEqual([h.bar(), h.acts()], ['这一局已经不要了，改动清掉了。', []]);
+  assert.deepEqual([h.bar(), h.acts()], ['这一局已经不要了，改动清掉了。 再开一局', ['再开一局']]);
+});
+
+test('再开一局：在跑的、处理完的点一下就是「开打」弹窗；总开关关了就没有', async () => {
+  for (const run of [LIVE, { ...DONE, outcome: 'adopted' }]) {
+    const h = pageHarness({ runs: [run] });
+    await h.see(0);
+    h.act('再开一局').fire('click');
+    await settle();
+    assert.equal(h.dlg.open, true);
+    assert.match(h.textOf(h.dlg), /^按「写审改」开打 /);
+  }
+  const off = pageHarness({ runs: [LIVE] });
+  off.state.data = { ...off.state.data, enabled: false };
+  await off.see(0);
+  assert.deepEqual(off.acts(), ['停下']);
 });
 
 test('停下：先问一句，答应了才停；停的过程中写「正在停」，点不动；停好了写停在哪一步、为什么', async () => {
@@ -710,26 +725,26 @@ test('停下：先问一句，答应了才停；停的过程中写「正在停�
   const FAILED = '中控这边出了点问题，没做成。过一会儿再试。';
   const h = pageHarness({ runs: [LIVE] });
   await h.open();
-  assert.equal(h.bar(), '停下 正在跑，走完了在这里收。');
+  assert.equal(h.bar(), '停下 再开一局 正在跑，走完了在这里收。');
   h.act('停下').fire('click');
   h.act('停下').fire('click');
   assert.deepEqual(h.asked(), ['停下这一局？', '已经写好的会留着，这一局不会接着走。', '停下']);
   await h.answer(false);
-  assert.deepEqual([h.asked(), h.posts(), h.acts()], [null, [], ['停下']]);
+  assert.deepEqual([h.asked(), h.posts(), h.acts()], [null, [], ['停下', '再开一局']]);
 
   h.reply(url, badJson(500, FAILED), okJson({ ok: true, message: '正在停，收好尾就停下' }));
   h.act('停下').fire('click');
   await h.answer(true);
-  assert.deepEqual([h.text('.fm-acts .form-error'), h.acts()], [FAILED, ['停下']]);
+  assert.deepEqual([h.text('.fm-acts .form-error'), h.acts()], [FAILED, ['停下', '再开一局']]);
 
   h.hold(url);
   h.act('停下').fire('click');
   await h.answer(true);
-  assert.deepEqual(h.acts(), ['正在停…（在做）']);
+  assert.deepEqual(h.acts(), ['正在停…（在做）', '再开一局']);
   h.act('正在停…').fire('click');
   assert.equal(h.asked(), null);
   await h.release(url);
-  assert.deepEqual([h.bar(), h.posts()], ['正在停… 正在停，收好尾就停下', [[url, null], [url, null]]]);
+  assert.deepEqual([h.bar(), h.posts()], ['正在停… 再开一局 正在停，收好尾就停下', [[url, null], [url, null]]]);
 
   h.runs({ ...LIVE, status: 'stopped', reason: '你停掉了这一局' });
   await h.tick();
@@ -738,7 +753,7 @@ test('停下：先问一句，答应了才停；停的过程中写「正在停�
   // 刷新过、在别的窗口点的停：后台已经写了原因，也认得出
   const other = pageHarness({ runs: [{ ...LIVE, reason: '你停掉了这一局' }] });
   await other.open();
-  assert.deepEqual([other.bar(), other.acts()], ['正在停… 正在停，收好尾就停下', ['正在停…（在做）']]);
+  assert.deepEqual([other.bar(), other.acts()], ['正在停… 再开一局 正在停，收好尾就停下', ['正在停…（在做）', '再开一局']]);
 
   // 没停成，它自己走完了：停的时候报的错不再挂着
   const late = pageHarness({ runs: [LIVE] });
@@ -778,6 +793,11 @@ test('停在半路、已停止：写停在哪一步、为什么，能看改动�
   assert.equal(await bar({ ...DONE, status: 'blocked', reason: '到花费上限' }), `几步都走完了，停在收尾：到花费上限 看改动 不要 ${TAIL}`);
   assert.equal(await bar(STUCK, []), `停在第 2 步（审查官）：审查两次都没返回结果 看改动 不要 ${TAIL}`, '页面手上没有那张单：看不准就当有');
 
+  // 循环：停在最后做完的那一轮，后面没开始的不算；四轮都做完了也是停在第 4 轮
+  const loop = (...states) => ({ ...STUCK, formation: '循环', reason: '还没过', steps: states.map((state, i) => step(i + 1, 'writer', state === 'planned' ? null : `cx-${i + 1}`, state)) });
+  assert.equal(await bar(loop('done', 'done', 'done', 'planned')), `停在第 3 轮：还没过 看改动 不要 ${TAIL}`);
+  assert.equal(await bar(loop('done', 'done', 'done', 'done')), `停在第 4 轮：还没过 看改动 不要 ${TAIL}`);
+
   const mine = { ...STUCK, status: 'stopped', reason: '你停掉了这一局' };
   // 第 3 步排着队就停了，第 1 步写的还在
   assert.equal(
@@ -809,9 +829,9 @@ test('动手的时候别的局开跑了，台上还是这一局；已经去看�
 
   h.all('.fm-row')[0].fire('click');
   await h.release(at(done, 'adopt'));
-  assert.deepEqual([h.bar(), h.toasts()], ['停下 正在跑，走完了在这里收。', ['改动已经合进项目。']]);
+  assert.deepEqual([h.bar(), h.toasts()], ['停下 再开一局 正在跑，走完了在这里收。', ['改动已经合进项目。']]);
   h.all('.fm-row')[1].fire('click');
-  assert.equal(h.bar(), '改动已经合进项目。');
+  assert.equal(h.bar(), '改动已经合进项目。 再开一局');
 });
 
 test('从任务面板点过来：台上直接是那一局，太早、不在最近几局里的也行，照样能收；点一下阵型卡就回去', async () => {
@@ -827,13 +847,13 @@ test('从任务面板点过来：台上直接是那一局，太早、不在最�
   assert.equal(h.text('.fm-where'), where, '刷新也不跳走');
   h.act('收下').fire('click');
   await settle();
-  assert.deepEqual([h.posts(), h.bar()], [[[at(old, 'adopt'), {}]], '已经收下了，改动在项目里。']);
+  assert.deepEqual([h.posts(), h.bar()], [[[at(old, 'adopt'), {}]], '已经收下了，改动在项目里。 再开一局']);
 
   // 列表里有的，以刚读到的为准
   h.runs(LIVE);
   h.run(`views.formations.show(${JSON.stringify({ ...LIVE, status: 'done' })})`);
   await settle();
-  assert.equal(h.bar(), '停下 正在跑，走完了在这里收。');
+  assert.equal(h.bar(), '停下 再开一局 正在跑，走完了在这里收。');
   h.card('单挑').fire('click');
   assert.equal(h.bar(), '开打 挑一件任务，按「单挑」跑，走完你来收。');
 });

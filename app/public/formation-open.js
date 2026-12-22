@@ -1,6 +1,6 @@
 'use strict';
 // 「阵型」页上动手的两块，formations.js 里只留调用：
-// 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了、停在半路的看改动，收下或者不要。
+// 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了、停在半路的看改动，收下或者不要；在跑的、处理完的能「再开一局」。
 // 2. 「开打」弹窗：挑任务、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
 // 后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
@@ -46,17 +46,22 @@ window.formationOpen = (host) => {
       };
     }
     const { id } = run;
+    // 在跑的、处理完的，都能再开一局同样的阵型
+    const again = enabled && parts ? [{ key: 'open', text: '再开一局', go: () => openDlg(name, parts) }] : [];
     const { busy, stopped, said, look: told, outcome = run.outcome, ...last } = did.get(id) || {};
     const error = last.during === run.status ? last.error : '';
     if (outcome) {
-      return { id, beside: true, mark: outcome === 'adopted' ? 'ok' : '', say: said || FINAL[outcome] || '这一局处理过了。', btns: [] };
+      return { id, mark: outcome === 'adopted' ? 'ok' : '', say: said || FINAL[outcome] || '这一局处理过了。', btns: again };
     }
     if (run.status === 'running') {
       // 要停的局，没停稳之前后台就写好了原因（你停的、花到上限的）：别的窗口点的、刷新以后也认得出
       const going = !!(busy || stopped || words(run.reason));
       return {
         id, beside: true, error, say: going ? stopped || STOPPING : '正在跑，走完了在这里收。',
-        btns: [{ key: 'stop', text: going ? '正在停…' : '停下', busy: going, go: () => stop(run) }],
+        btns: [
+          { key: 'stop', text: going ? '正在停…' : '停下', busy: going, go: () => stop(run) },
+          ...again,
+        ],
       };
     }
     if (!RUN_ST[run.status]) return { id, say: '', btns: [] };
@@ -84,10 +89,13 @@ window.formationOpen = (host) => {
         ],
       };
     }
+    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」。循环的一步叫一轮，几轮都是同一个人，不写是谁
     const steps = stepsOf(run);
-    const i = steps.findIndex((s) => s.state !== 'done' && s.state !== 'skipped');
-    const who = i < 0 ? '' : seatOf(run, steps[i].seat).name;
-    const where = i < 0 ? '几步都走完了，停在收尾' : `停在第 ${stepNo(steps[i], i)} 步${who ? `（${who}）` : ''}`;
+    const round = run.formation === '循环';
+    const open = steps.findIndex((s) => s.state !== 'done' && s.state !== 'skipped');
+    const i = Math.max(steps.findLastIndex((s) => s.state !== 'planned' && s.state !== 'skipped'), 0);
+    const who = round || open < 0 ? '' : seatOf(run, steps[i]?.seat).name;
+    const where = open < 0 && !round ? '几步都走完了，停在收尾' : `停在第 ${stepNo(steps[i] || {}, i)} ${round ? '轮' : '步'}${who ? `（${who}）` : ''}`;
     const why = words(run.reason);
     const bare = leftNothing(jobs);
     return {
