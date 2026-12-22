@@ -434,8 +434,8 @@ async function show(run, opts) {
   return h;
 }
 // 没有局，只是看这个阵型
-async function look(name) {
-  const h = pageHarness();
+async function look(name, opts) {
+  const h = pageHarness(opts);
   await h.open();
   h.card(name).fire('click');
   return h;
@@ -515,6 +515,8 @@ test('循环，有一轮不算数：命令全过了也不算过，标红，原�
   assert.deepEqual(again.bars()[1], ['is-undone is-barred', '1 / 1', '不算数、撤掉了', 0.125]);
   assert.deepEqual(again.gate(), ['1 / 1', '第 2 轮不算数', 'is-bad', 12.5]);
   assert.equal(again.says()[1], '第 2 轮，1 条全过了，撤掉了，不算数：测试从 8 条变成了 1 条');
+  assert.deepEqual(again.texts('.run-note'), ['第 2 轮不算数：测试从 8 条变成了 1 条'], '局没停、上面没写原因，下面写一行，不用鼠标也看得到');
+  assert.deepEqual(h.texts('.run-note'), [], '上面的「原因」写过了，不再写一遍');
 });
 
 test('循环，全过了：柱子和验收卡变绿，剩下的写「不用了」，走了几轮就写几轮', async () => {
@@ -539,6 +541,29 @@ test('循环，停下叫人：验收卡写清停在第几轮、留的是第几�
   const broken = await show(loop([tested(3, 8, { best: true }), { ...DID, state: 'failed', note: '没返回结果' }], { ...ENDED, status: 'blocked', reason: '没返回结果' }));
   assert.deepEqual([broken.where(), broken.gate()[1], broken.bars()[1], broken.says()[1]], ['停在第 2 轮，最多 4 轮', '停在第 2 轮，留的是第 1 轮', ['is-failed', '没做成', '', null], '第 2 轮，没做成']);
   assert.deepEqual(broken.texts('.run-note'), [], '和上面写的「原因」一样，不再写一遍');
+
+  // 副本没能换回最好的那一轮：不说留的是它，和上面写的「先别采纳」不打架
+  const stuck = await show(loop(rounds, { ...ENDED, status: 'blocked', reason: '先别采纳：副本没能换回第 2 轮的内容' }));
+  assert.deepEqual([stuck.gate()[1], stuck.says()[1], stuck.bars()[1][2]], ['停在第 4 轮', '第 2 轮，过了 8 条里的 5 条，最好', '最好']);
+});
+
+test('循环，4 轮都没过、后台还在收尾：说一声，不亮「没过，再改」那条线', async () => {
+  const h = await show(loop([tested(3, 8), tested(5, 8, { best: true }), tested(4, 8, { undone: true }), tested(4, 8, { undone: true })]));
+  assert.deepEqual([h.way(), h.gate()], ['', ['4 / 8', '4 轮都没过，正在收尾', '', 50]]);
+  assert.equal(h.where(), '第 4 轮，最多 4 轮');
+});
+
+test('循环，过了的那一轮总是满格：撤掉的那一轮多写了几条测试，也不会把它压矮', async () => {
+  const h = await show(loop([tested(5, 8), tested(3, 13, { undone: true }), tested(8, 8, { best: true })], { ...ENDED, status: 'done' }));
+  assert.deepEqual([h.bars()[2], h.gate()], [['is-best is-ok', '8 / 8', '最好', 1], ['8 / 8', '第 3 轮全过了', 'is-ok', 100]]);
+  assert.deepEqual(h.bars()[0], ['', '5 / 8', '', 5 / 13]);
+});
+
+test('循环，登记了好几条验收命令：矮的那根也可能最好，说清命令过了几条', async () => {
+  const two = (passed, cmds, more) => tested(passed, 8, { checks: { passed: cmds, total: 2 }, ...more });
+  const h = await show(loop([two(5, 0, { undone: true }), two(4, 1, { best: true }), WRITING]));
+  assert.deepEqual(h.says().slice(0, 2), ['第 1 轮，过了 8 条里的 5 条，验收命令过了 0 / 2，撤掉了', '第 2 轮，过了 8 条里的 4 条，验收命令过了 1 / 2，现在最好']);
+  assert.deepEqual(h.all('.fs-col').slice(0, 3).map((el) => el.getAttribute('title')), ['验收命令过了 0 / 2', '验收命令过了 1 / 2', null]);
 });
 
 test('循环，一条都没过：柱子还在，和没走到的虚线空柱分得开；圆环不画，免得留个点', async () => {
@@ -590,23 +615,34 @@ const looks = (h) => h.all('.fs-clone').map((li) => li.className.replace('fs-clo
 test('蜂群，没有局：主将站着，下面三张虚线小卡，一句说清怎么打', async () => {
   const h = await look('蜂群');
   assert.match(h.textOf(h.card('蜂群')), /^蜂群 拆开一起做。 适合：能拆成几块、互不相干的大活。$/);
-  assert.deepEqual(h.texts('.fm-who'), ['主将 后端大师 Codex']);
+  assert.deepEqual(h.texts('.fm-who'), ['主将 后端大师 Claude Code'], '职位平时用的是 Codex，蜂群一定由 Claude Code 带分身');
   assert.ok(h.one('.fs-lead .tag').classList.contains('main'), '用现有的标签样式');
   assert.deepEqual([looks(h), h.one('.fs-clones').getAttribute('aria-hidden')], [['is-ghost', 'is-ghost', 'is-ghost'], 'true']);
   assert.equal(h.all('.fs-wire').length, 3);
   assert.equal(h.text('.fs-hint'), '能拆开的活，拆成几块同时做，做完主将检查');
   assert.equal(h.one('.fs-hub'), null);
+
+  // 这个职位在排队、有人顶班，都和蜂群没关系：开局点名 Claude Code，不换别家、不排队
+  const writer = { ...DATA.seats.writer, engine: 'gemini', queued: true };
+  const busy = await look('蜂群', { data: { ...DATA, seats: { ...DATA.seats, writer } } });
+  assert.deepEqual([busy.where(), busy.texts('.fm-who')], ['现在派活，会是他们上场', ['主将 后端大师 Claude Code']]);
 });
 
-test('蜂群，还没开出分身写「正在想怎么拆」；走完了一个都没开，写主将自己做完了', async () => {
+test('蜂群，一个分身都没有：在做的写还没带，走完的写主将自己做完了；中途换过人、断过的另说', async () => {
   const h = await show(swarm({ state: 'running' }));
-  assert.equal(h.where(), '第 1 步，共 1 步');
+  assert.equal(h.where(), '项目：甲 任务： 正在写的', '只有一步，不写第几步');
   assert.equal(h.texts('.fm-who')[0], '主将 后端大师 Codex 正在做');
   assert.equal(h.one('.fs-lead').className, 'fm-step fs-lead is-running');
-  assert.deepEqual([h.text('.fs-hub'), h.one('.fs-hub').querySelectorAll('.spin').length, h.all('.fs-clone').length, h.one('.fs-hint')], ['正在想怎么拆', 1, 0, null]);
+  assert.deepEqual([h.text('.fs-hub'), h.one('.fs-hub').querySelectorAll('.spin').length, h.all('.fs-clone').length, h.one('.fs-hint')], ['还没带分身', 1, 0, null]);
 
   const done = await show(swarm({ state: 'done' }, { ...ENDED, status: 'done' }));
-  assert.deepEqual([done.text('.fs-hub'), done.all('.fs-clone').length], ['这件活拆不开，主将自己做完了', 0]);
+  assert.deepEqual([done.text('.fs-hub'), done.all('.fs-clone').length], ['一个分身都没带，主将自己做完了', 0]);
+
+  // 接着做的那张单开不了分身，不能说「还没带」，也不能说是主将做完的
+  const moved = { jobId: 'cc-1', last: 'cx-2' };
+  const on = await show(swarm({ ...moved, state: 'running' }));
+  assert.deepEqual([on.text('.fs-hub'), on.one('.fs-hub').querySelectorAll('.spin').length], ['中途换了人或断过，后面是一个人接着做', 0]);
+  assert.equal((await show(swarm({ ...moved, state: 'done' }, { ...ENDED, status: 'done' }))).text('.fs-hub'), '一个分身都没带，中途换了人或断过');
 
   // 没做成、半路停掉的，两句都不说
   for (const [state, status] of [['failed', 'blocked'], ['running', 'stopped']]) {
@@ -625,6 +661,13 @@ test('蜂群，带着三个分身：各写在做什么；用的是主将那张�
   assert.deepEqual(h.all('.fs-wire').map((el) => el.className), ['fs-wire is-done', 'fs-wire is-running', 'fs-wire is-running']);
   assert.equal(h.one('.fs-wires').getAttribute('aria-hidden'), 'true');
   assert.deepEqual(['--wide', '--mid', '--slim'].map((k) => h.one('.fs-clones').style[k]), ['3', '3', '2'], '窄的时候一行两张');
+});
+
+test('蜂群，分身在做什么：Claude Code 报的英文换成中文，认不出的照原样写', async () => {
+  const doing = ['Reading lib/a.mjs', 'Writing b.txt', 'Editing 设置.js', 'Searching for TODO', 'Finding **/*.md', 'Reading file', 'Running a command', 'Thinking hard'];
+  const h = await show(swarm({ state: 'running', clones: doing.map((d, i) => clone(`第 ${i + 1} 块`, 'running', d)) }));
+  assert.deepEqual(h.texts('.fs-doing'), ['在看 lib/a.mjs', '在写 b.txt', '在改 设置.js', '在搜 TODO', '在找 **/*.md', '在看文件', '在跑命令', 'Thinking hard']);
+  assert.equal(says(h)[0], '第 1 块，正在做：在看 lib/a.mjs');
 });
 
 test('蜂群，有没做成的：标出来，线也是红的', async () => {
@@ -710,7 +753,7 @@ test('字段缺了不报错，也不写 undefined', async () => {
 
   const bare = await show(swarm({ state: 'running', clones: [null, {}, { name: 7, state: 'odd' }] }));
   assert.deepEqual([says(bare), looks(bare)], [['分身 1', '7'], ['', '']]);
-  assert.equal((await show(swarm({ state: 'running', clones: '不是名单' }))).text('.fs-hub'), '正在想怎么拆');
+  assert.equal((await show(swarm({ state: 'running', clones: '不是名单' }))).text('.fs-hub'), '还没带分身');
   assert.equal((await show({ id: 'a', formation: '蜂群', status: 'running', steps: [{}] })).all('.fs-lead').length, 1);
 });
 

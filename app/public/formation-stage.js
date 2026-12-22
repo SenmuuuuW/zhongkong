@@ -8,7 +8,7 @@
 // 名字、正在做什么、不算数的原因都是别处写来的字，一律当纯文字放。在 runs.js 之后引入
 
 (() => {
-  const { STEP_ST, num, words, markEl, stepNo, stepsOf, roundAt, roundPassed, roundScore, roundMarks, clonesOf, clonesText } = window.runsView;
+  const { STEP_ST, num, words, markEl, stepNo, stepsOf, roundAt, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText } = window.runsView;
 
   // ---------- 共用 ----------
   const SVG = 'http://www.w3.org/2000/svg';
@@ -62,20 +62,21 @@
 
   // ---------- 循环 ----------
   // 验收这一关：圈里的字（big 是数，word 是话）、圆环满了多少、底下一行字（分成几段，只在两段之间换行）、什么颜色
-  function gateOf(run, at, checking) {
+  function gateOf(run, at, checking, closing) {
     if (!run) return { word: '过了就停', tone: 'is-idle' };
     const steps = stepsOf(run);
     const no = (s) => `第 ${stepNo(s, steps.indexOf(s))} 轮`;
     if (checking) return { word: no(at), busy: true, line: ['正在验收'], st: 'doing' };
     const going = run.status === 'running';
     const over = run.status === 'blocked' || run.status === 'stopped';
-    const best = steps.find((s) => s.best);
+    const kept = keptRound(run);
     // 停下叫人时，写清停在第几轮、留的是第几轮
-    const stop = over ? { line: [`停在${no(at)}`, best && `留的是${no(best)}`], st: 'review' } : {};
+    const stop = over ? { line: [`停在${no(at)}`, kept && `留的是${no(kept)}`], st: 'review' } : {};
     const s = steps.filter((x) => roundScore(run, x)).at(-1); // 最近验完的那一轮
     if (!s) return { word: going ? '还没验' : '没验', tone: over ? 'is-stop' : '', line: going ? ['写完自动验收'] : [], ...stop };
     const score = roundScore(run, s);
     const face = { ...(score.total ? { big: `${score.passed} / ${score.total}` } : { word: score.text }), part: score.part };
+    if (closing) return { ...face, line: [`${steps.length} 轮都没过`, '正在收尾'], st: 'doing' };
     if (roundPassed(s)) return { ...face, tone: 'is-ok', line: [`${no(s)}全过了`], st: 'done', ...stop };
     if (s.barred) return { ...face, tone: 'is-bad', line: [`${no(s)}不算数`], st: 'blocked', why: words(s.barred), ...stop };
     const left = score.total - score.passed;
@@ -141,6 +142,9 @@
     const word = checking ? '正在验收' : queued ? '排队中' : ROUND_WORD[s.state] || '';
     const text = score?.text || word;
     const why = words(s.barred);
+    // 哪一轮最好，先看过了几条验收命令，再看测试：登记了好几条的，柱子矮的那轮也可能最好
+    const cmds = num(s.checks?.total);
+    const ran = cmds > 1 && score?.of === '测试' && score.passed < score.total ? `验收命令过了 ${num(s.checks.passed)} / ${cmds}` : '';
     const cls = [
       'fs-round',
       live && 'is-live',
@@ -158,13 +162,14 @@
       sayEl(
         `第 ${p.n} 轮`,
         score ? scoreSay(s, score) : (!queued && word) || p.st?.text,
-        s.best && (run.status === 'running' ? '现在最好' : '最好，留的是这一轮'),
+        ran,
+        s.best && (run.status === 'running' ? '现在最好' : keptRound(run) ? '最好，留的是这一轮' : '最好'),
         s.undone && '撤掉了',
         why && `不算数：${why}`,
       ),
       h(
         'div',
-        { class: 'fs-col', 'aria-hidden': 'true', title: why || null },
+        { class: 'fs-col', 'aria-hidden': 'true', title: [why, ran].filter(Boolean).join('；') || null },
         h('div', { class: 'fs-marks' }, roundMarks(s)),
         h(
           'div',
@@ -184,9 +189,11 @@
     const p = cast[Math.max(0, steps.indexOf(at))]; // 台上站的是这一轮的人
     const going = run?.status === 'running';
     const checking = going && at.state === 'done' && !at.checks;
-    const gate = gateOf(run, at, checking);
+    // 最后一轮也没过，后台还在收尾（换回最好的那一轮，再验一遍）：不会再来一轮了
+    const closing = going && !!at.checks && !roundPassed(at) && steps.indexOf(at) === steps.length - 1;
+    const gate = gateOf(run, at, checking, closing);
     // 哪条线亮着：正在验收是去的那条；验过、没过、又在改是回来的那条；全过了去的那条变绿
-    const way = checking ? ' is-go' : gate.tone === 'is-ok' ? ' is-ok' : going && steps.some((s) => s.checks) ? ' is-back' : '';
+    const way = checking ? ' is-go' : gate.tone === 'is-ok' ? ' is-ok' : going && !closing && steps.some((s) => s.checks) ? ' is-back' : '';
     return h(
       'div',
       { class: 'fs-loop' },
@@ -221,6 +228,14 @@
   const ONE_ROW = 6; // 到这么多个还能排成一排，一人一张竖的小卡；再多换成矮一点的横卡，排几行
   // 一行最多放 max 个时排几列：几行尽量一样多，7 个排成 4 + 3，不排成 6 + 1
   const cols = (n, max) => Math.ceil(n / Math.ceil(n / max));
+
+  // 分身在做什么是 Claude Code 自己报的英文（Reading a.js），换成中文；认不出的照原样写
+  const DOING = { reading: '在看', writing: '在写', editing: '在改', searching: '在搜', 'searching for': '在搜', finding: '在找', running: '在跑' };
+  function doingText(text) {
+    const [, verb, what = ''] = /^(reading|writing|editing|searching for|searching|finding|running)(?: (.+))?$/i.exec(text) || [];
+    if (!verb) return text;
+    return DOING[verb.toLowerCase()] + (/^(?:a )?(?:files?|command)$/i.test(what) ? (/command/i.test(what) ? '命令' : '文件') : what && ` ${what}`);
+  }
 
   function cloneEl(p, c, i, many) {
     const doing = (text) => (text ? h('span', { class: 'fs-doing', title: c.doing || null, text }) : null);
@@ -261,16 +276,18 @@
       const name = words(c.name) || `分身 ${i + 1}`;
       shown.names.add(name);
       const st = STEP_ST[c.state] || null;
-      return { name, doing: words(c.doing), st, state: st ? c.state : '', isNew: !!old && !old.names.has(name) };
+      return { name, doing: doingText(words(c.doing)), st, state: st ? c.state : '', isNew: !!old && !old.names.has(name) };
     });
     const more = all.length - clones.length + num(s.clonesMore);
     const many = clones.length > ONE_ROW;
 
+    // 一个分身都没有的：可能还没开，可能主将觉得不用拆，也可能中途换了人、断过（接着做的那张单不能开分身）
     const told = clonesText(s);
+    const broke = !!s.last && !!s.jobId && s.last !== s.jobId;
     let hub = null;
     if (told) hub = [told];
-    else if (p.now && !p.waits && run.status === 'running') hub = [markEl(''), '正在想怎么拆'];
-    else if (p.state === 'done') hub = ['这件活拆不开，主将自己做完了'];
+    else if (p.now && !p.waits && run.status === 'running') hub = broke ? ['中途换了人或断过，后面是一个人接着做'] : [markEl(''), '还没带分身'];
+    else if (p.state === 'done') hub = [broke ? '一个分身都没带，中途换了人或断过' : '一个分身都没带，主将自己做完了'];
 
     // 没有局时放三张虚线小卡占着位置，只给眼睛看，底下那句话说得清
     const ghosts = run ? [] : [0, 1, 2].map((i) => h('li', { class: 'fs-clone is-ghost' }, h('div', { class: 'fs-card' }, figEl(`clone ${i}`, p, 'fs-mini'))));
