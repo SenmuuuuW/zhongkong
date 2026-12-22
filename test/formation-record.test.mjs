@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { api, fixture } from './fixture.mjs';
-import { batchOf } from './record-fixture.mjs';
+import { batchOf, demo } from './record-fixture.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试
 process.env.CODEX_HOME = path.join(os.tmpdir(), `zk-test-no-codex-${process.pid}`);
@@ -25,6 +25,13 @@ const ROWS = [
   ['c2', '日报里的数字对不上', { 单挑: ['P', 220000], 自查: ['P', 210000], 写审改: ['P', 620000] }],
 ];
 const TWO = { arms: ['单挑', '写审改'] };
+// 有一格是到花费上限被停的
+const CAPPED = [
+  ['c1', '断网自动重试', { 单挑: ['P', 200000], 写审改: ['O', 900000] }],
+  ['c2', '日报里的数字对不上', { 单挑: ['P', 220000], 写审改: ['P', 620000] }],
+];
+// 接口给的一遍：没到上限、用量记全了、没有要说的
+const CLEAN = { rep: 1, overBudget: false, unmetered: 0, note: '' };
 
 // 临时中控。put 放一批进去，pid 是正在跑它的进程
 async function setup(t) {
@@ -70,14 +77,14 @@ test('接口：跑完的一批，数字和 summarize() 给的一样；跟单挑�
   const sum = f.R.summarize(data);
   arms.forEach((a, i) => {
     const s = sum.arms[i];
-    assert.deepEqual([a.name, a.pass, a.fail, a.voided, a.unfinished, a.freshPerCell, a.msPerCell],
-      [s.name, s.pass, s.fail, s.voided, s.unfinished, s.freshPerCell, s.ms / (s.pass + s.fail)]);
+    assert.deepEqual([a.name, a.pass, a.fail, a.voided, a.unfinished, a.overBudget, a.freshPerCell, a.unmetered, a.msPerCell],
+      [s.name, s.pass, s.fail, s.voided, s.unfinished, s.overBudget, s.freshPerCell, s.unmetered, s.ms / (s.pass + s.fail)]);
   });
   assert.deepEqual(cases.map((k) => [k.id, k.title]), [['c1', '断网自动重试'], ['c2', '日报里的数字对不上']]);
   assert.deepEqual(cases[0].cells, {
-    单挑: [{ rep: 1, state: 'fail', fresh: 200000, ms: 480000, note: '' }],
-    自查: [{ rep: 1, state: 'pass', fresh: 230000, ms: 552000, note: '' }],
-    写审改: [{ rep: 1, state: 'pass', fresh: 580000, ms: 1392000, note: '' }],
+    单挑: [{ ...CLEAN, state: 'fail', fresh: 200000, ms: 480000 }],
+    自查: [{ ...CLEAN, state: 'pass', fresh: 230000, ms: 552000 }],
+    写审改: [{ ...CLEAN, state: 'pass', fresh: 580000, ms: 1392000 }],
   });
   const verdict = f.R.TOO_FEW;
   const trio = { name: '写审改', better: 1, worse: 0, same: 1, skipped: 0, costTimes: 2.86, verdict };
@@ -100,12 +107,13 @@ test('接口：正在跑还是停在半路，看那个进程还在不在；没�
   const { batches: [b] } = f.pageRecord();
   assert.deepEqual([b.state, b.cells, b.arms.map((a) => a.unfinished)], ['running', { total: 4, done: 2 }, [0, 1]]);
   assert.deepEqual(b.cases.map((k) => k.cells), [
-    { 单挑: [{ rep: 1, state: 'fail', fresh: 200000, ms: 480000, note: '' }],
-      写审改: [{ rep: 1, state: 'unfinished', fresh: 90000, ms: 216000, note: '网络断了，自动重试也没连上' }] },
-    { 单挑: [{ rep: 1, state: 'todo', fresh: 0, ms: 0, note: '' }],
-      写审改: [{ rep: 1, state: 'pass', fresh: 620000, ms: 1488000, note: '' }] },
+    { 单挑: [{ ...CLEAN, state: 'fail', fresh: 200000, ms: 480000 }],
+      写审改: [{ ...CLEAN, state: 'unfinished', fresh: 90000, ms: 216000, note: '网络断了，自动重试也没连上' }] },
+    { 单挑: [{ ...CLEAN, state: 'todo', fresh: 0, ms: 0 }],
+      写审改: [{ ...CLEAN, state: 'pass', fresh: 620000, ms: 1488000 }] },
   ]);
-  assert.deepEqual(b.versus.map((v) => [v.better, v.worse, v.same, v.skipped]), [[0, 0, 0, 2]]);
+  // 两边各做成一件，不是同一件：花费没得比，不能拿不同的活相除
+  assert.deepEqual(b.versus.map((v) => [v.better, v.worse, v.same, v.skipped, v.costTimes]), [[0, 0, 0, 2, null]]);
 
   // 进程没了：批次文件没动过，状态照样跟着变
   const state = () => f.pageRecord().batches[0].state;
@@ -119,7 +127,7 @@ test('接口：正在跑还是停在半路，看那个进程还在不在；没�
   assert.equal(state(), 'done');
 });
 
-test('接口：作废的写原因、不算数，那一件没法和单挑比；要人看的也写一句；用量没记全的不算花费是几倍', async (t) => {
+test('接口：作废的写原因、不算数，那一件没法和单挑比；要人看的也写一句；花费是几倍只拿能比的活算，里面有一格算不准就不给', async (t) => {
   const f = await setup(t);
   const data = batchOf('有作废的', [
     ['c1', '断网自动重试', { 单挑: ['P', 200000], 写审改: ['V', 580000] }],
@@ -133,11 +141,32 @@ test('接口：作废的写原因、不算数，那一件没法和单挑比；�
   const cells = b.cases.map((k) => k.cells.写审改[0]);
   assert.deepEqual(cells.map((x) => [x.state, x.note]), [['void', '联网了'], ['pass', '动了测试的辅助文件或配置（判分时没换回当年的）']]);
   assert.deepEqual([b.arms[1].pass, b.arms[1].fail, b.arms[1].voided, b.arms[1].freshPerCell], [1, 0, 1, 620000]);
-  assert.deepEqual(b.versus, [{ name: '写审改', better: 0, worse: 0, same: 1, skipped: 1, costTimes: 2.95, verdict: f.R.TOO_FEW }]);
+  assert.deepEqual(b.versus, [{ name: '写审改', better: 0, worse: 0, same: 1, skipped: 1, costTimes: 2.82, verdict: f.R.TOO_FEW }]);
 
+  const now = () => (f.put(data), f.pageRecord().batches[0]);
   data.cells['c1/单挑/1'].usage.unmetered = 1;
-  f.put(data);
-  assert.equal(f.pageRecord().batches[0].versus[0].costTimes, null);
+  const { arms, cases, versus } = now();
+  assert.deepEqual([arms.map((a) => a.unmetered), cases[0].cells.单挑[0].unmetered], [[1, 0], 1]);
+  assert.equal(versus[0].costTimes, 2.82, '没法比的那一件没记全，不碍事');
+  const solo = data.cells['c2/单挑/1'];
+  const kept = { ...solo };
+  for (const wrong of [{ usage: { ...solo.usage, unmetered: 1 } }, { usage: { ...solo.usage, fresh: 0 } }, { status: 'over-budget' }]) {
+    Object.assign(solo, wrong);
+    assert.equal(now().versus[0].costTimes, null, JSON.stringify(wrong));
+    Object.assign(solo, kept);
+  }
+  assert.equal(now().versus[0].costTimes, 2.82);
+});
+
+test('接口：到花费上限被停的照常判对错，每格、每种做法都标出来；花费被截断了，不给是几倍', async (t) => {
+  const f = await setup(t);
+  f.put(batchOf('到上限的', CAPPED, TWO));
+  const { batches: [b] } = f.pageRecord();
+  assert.deepEqual(b.arms.map((a) => [a.pass, a.fail, a.unfinished, a.overBudget]), [[2, 0, 0, 0], [1, 1, 0, 1]]);
+  assert.deepEqual(b.cases.map((k) => k.cells.写审改[0]), [
+    { ...CLEAN, state: 'fail', overBudget: true, fresh: 900000, ms: 2160000 }, { ...CLEAN, state: 'pass', fresh: 620000, ms: 1488000 },
+  ]);
+  assert.deepEqual(b.versus, [{ name: '写审改', better: 0, worse: 1, same: 1, skipped: 0, costTimes: null, verdict: f.R.TOO_FEW }]);
 });
 
 test('接口：跑了 3 遍的逐遍给；没有单挑的不比；老批次没有名字就用编号；不是同一个项目的不写项目', async (t) => {
@@ -147,7 +176,12 @@ test('接口：跑了 3 遍的逐遍给；没有单挑的不比；老批次没�
   const thrice = last(batchOf('三遍', [['c1', '断网自动重试', { 单挑: ['PFF', 200000], 写审改: ['PPV', 600000] }]], { ...TWO, repeats: 3 }));
   assert.deepEqual([thrice.repeats, thrice.cells, thrice.arms.map((a) => [a.pass, a.fail, a.voided])], [3, { total: 6, done: 6 }, [[1, 2, 0], [2, 0, 1]]]);
   assert.deepEqual(thrice.cases[0].cells.写审改.map((r) => [r.rep, r.state, r.note]), [[1, 'pass', ''], [2, 'pass', ''], [3, 'void', '联网了']]);
-  assert.deepEqual([thrice.versus[0].better, thrice.versus[0].worse], [1, 0]);
+  assert.deepEqual([thrice.versus[0].better, thrice.versus[0].worse, thrice.versus[0].costTimes], [1, 0, 3]);
+  // 两边算数的遍数不一样：每件活先各算各的平均，再加起来比，不是所有遍数混在一起算
+  const uneven = last(batchOf('遍数不一样', [
+    ['c1', '断网自动重试', { 单挑: ['PFF', 100000], 写审改: ['PVV', 500000] }], ['c2', '日报里的数字对不上', { 单挑: ['PPP', 300000], 写审改: ['PPP', 300000] }],
+  ], { ...TWO, repeats: 3 }));
+  assert.equal(uneven.versus[0].costTimes, 2);
 
   const noSolo = last(batchOf('没有单挑', ROWS, { arms: ['自查', '写审改'] }));
   assert.deepEqual([noSolo.id, noSolo.versus], ['没有单挑', []]);
@@ -219,12 +253,37 @@ test('接口：考题原文、命令输出、查到偷看的原话、本机路�
   const { batches: [b] } = f.pageRecord();
   assert.deepEqual(b.cases.flatMap((k) => Object.values(k.cells).map(([r]) => r.note)), [
     '碰了不许看的地方', '上次建到一半的副本里有东西，没有动它，请看一下再决定要不要删',
-    '项目目录 是不许看的地方的上级目录，往下递归读会读到', '长'.repeat(79) + '…',
+    '读了不许看的地方的上级目录', '长'.repeat(79) + '…',
   ]);
   assert.deepEqual([b.cases[0].title, b.project], [`修好 ${['项目目录', '甲', 'a.txt'].join(path.sep)}`, `中控目录${path.sep}项目`]);
   const text = JSON.stringify(b);
   const inJson = (s) => JSON.stringify(s).slice(1, -1);
   for (const secret of ['考题原文', '命令输出', '原话', '报价单', '别的项目', f.root, os.homedir()]) assert.equal(text.includes(inJson(secret)), false, secret);
+});
+
+test('接口：原因里不漏路径和英文报错：中文、英文冒号后面的都不要；留下的还带着路径、整句是英文的，写「看运行记录找原因」', async (t) => {
+  const f = await setup(t);
+  const said = [
+    ['后端大师这一步没做成：Error: boom', '后端大师这一步没做成'],
+    ['后端大师这一步没做成: Error: boom', '后端大师这一步没做成'],
+    ['副本没能换回第 2 轮的内容（fatal: bad object HEAD）', '副本没能换回第 2 轮的内容'],
+    ['读不了 /Volumes/别的盘/报价单.md，先停下', '看运行记录找原因'],
+    ['打不开 D:\\别的盘\\报价单.md', '看运行记录找原因'],
+    ['ENOENT: no such file or directory', '看运行记录找原因'],
+    ['spawn git ENOENT', '看运行记录找原因'],
+    ['', '没说原因'],
+  ];
+  const data = batchOf('没跑完的', said.map((_, i) => [`c${i}`, `第 ${i} 件`, { 单挑: ['U', 90000] }]), { arms: ['单挑'] });
+  said.forEach(([why], i) => {
+    data.cells[`c${i}/单挑/1`].reason = why;
+  });
+  f.put(data);
+  assert.deepEqual(f.pageRecord().batches[0].cases.map((k) => k.cells.单挑[0].note), said.map(([, note]) => note));
+});
+
+test('演示的假批次都读得懂，里面有到花费上限被停的', async (t) => {
+  const list = await recordOf(t, ...demo());
+  assert.deepEqual(list.map((b) => [b.repeats, b.arms.map((a) => a.overBudget)]), [[1, [0, 0, 0]], [1, [0, 0, 0]], [1, [0, 0, 1]], [3, [0, 1, 0]], [1, [0, 0, 0]]]);
 });
 
 // ---------- 考题的 title、project ----------
@@ -700,9 +759,9 @@ test('页面：跑完的一批，从上到下是一句话、每种做法一张�
   assert.equal(h.all('.fr-bar').length, 0, '跑完了、只有一批：不写进度，也不用切换');
 
   assert.deepEqual(h.texts('.fr-arm'), [
-    '单挑 做对 1 / 2 平均一件 21 万 拿它当标准',
-    '单挑，交前自查 做对 2 / 2 平均一件 22 万 和单挑差不多',
-    '写、审、改 做对 2 / 2 平均一件 60 万 花费是单挑的 2.9 倍',
+    '单挑 做对 1 / 2 平均一件用量 21 万 别的都跟它比',
+    '单挑，交前自查 做对 2 / 2 平均一件用量 22 万 花费和单挑差不多',
+    '写、审、改 做对 2 / 2 平均一件用量 60 万 花费是单挑的 2.9 倍',
   ]);
   assert.deepEqual(h.texts('.fr-table th'), ['做过的活', '单挑', '单挑，交前自查', '写、审、改', '断网自动重试', '日报里的数字对不上']);
   assert.deepEqual(h.cells(), ['is-fail', 'is-pass', 'is-pass', 'is-pass', 'is-pass', 'is-pass']);
@@ -713,7 +772,7 @@ test('页面：跑完的一批，从上到下是一句话、每种做法一张�
   ]);
   // 横杠：每一行里最贵的那格是满的
   assert.deepEqual(h.all('.fr-cost').map((el) => el.children[0].style['--fr-w']), ['34%', '40%', '100%', '35%', '34%', '100%']);
-  assert.equal(h.text('.fr-legend'), '横杠越长，花得越多');
+  assert.equal(h.text('.fr-legend'), '同一行里，横杠越长花得越多');
   assert.deepEqual(h.all('.fr-say p').map(plain), [
     '跟单挑比，单挑，交前自查多做对 1 件、少做对 0 件，花费差不多。样本太少，看不出差别。',
     '跟单挑比，写、审、改多做对 1 件、少做对 0 件，花费是 2.9 倍。样本太少，看不出差别。',
@@ -741,7 +800,7 @@ test('页面：单挑总在第一张、第一列；分得出高下时照后台�
 
   const none = pageHarness({ batches: await recordOf(t, batchOf('没有单挑', ROWS, { arms: ['自查', '写审改'] })) });
   await none.open();
-  assert.deepEqual(none.texts('.fr-arm'), ['单挑，交前自查 做对 2 / 2 平均一件 22 万', '写、审、改 做对 2 / 2 平均一件 60 万']);
+  assert.deepEqual(none.texts('.fr-arm'), ['单挑，交前自查 做对 2 / 2 平均一件用量 22 万', '写、审、改 做对 2 / 2 平均一件用量 60 万']);
   assert.equal(none.all('.fr-say').length, 0);
 });
 
@@ -768,7 +827,9 @@ test('页面：正在跑的写考到第几格，没跑到的留虚线；隔 5 �
   assert.equal(h.all('.fr-bar .spin').length, 1);
   assert.deepEqual(h.cells(), ['is-pass', 'is-todo', 'is-todo', 'is-fail'], '刚进来不亮');
   assert.equal(h.labels()[1], '断网自动重试，写、审、改：还没跑到');
-  assert.equal(h.text('.fr-legend'), '横杠越长，花得越多 虚线圈是还没跑到的');
+  assert.equal(h.text('.fr-legend'), '同一行里，横杠越长花得越多 虚线圈是还没跑到的');
+  // 两边各做成一件，不是同一件：不写是几倍，也不写没法比
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 1 / 1 平均一件用量 20 万 别的都跟它比', '写、审、改 做对 0 / 1 平均一件用量 62 万']);
   assert.deepEqual(h.all('.fr-say p').map(plain), ['跟单挑比，写、审、改还没有能比的活。样本太少，看不出差别。']);
 
   h.state.batches = now('PP.F');
@@ -783,19 +844,28 @@ test('页面：正在跑的写考到第几格，没跑到的留虚线；隔 5 �
   assert.equal(h.reads(), 3, '跑完了、外派也没变化，就不再读');
 });
 
-test('页面：停在半路的写接着跑就行，没跑完的说原因；还没考到的卡上不写花费', async (t) => {
-  const h = pageHarness({ batches: await recordOf(t, batchOf('停了', [
+test('页面：停在半路的写接着跑就行，没跑完的说原因；还没考到的卡上不写花费；有几批时这个标签在日期后面', async (t) => {
+  const stopped = batchOf('停了', [
     ['c1', '断网自动重试', { 单挑: ['F', 200000], 写审改: ['U', 90000] }], ['c2', '日报里的数字对不上', { 单挑: ['P', 220000] }],
-  ])) });
+  ]);
+  const h = pageHarness({ batches: await recordOf(t, stopped) });
   await h.open();
   assert.equal(h.text('.fr-bar'), '停在 2 / 6，接着跑就行');
   assert.deepEqual(h.cells(), ['is-fail', 'is-todo', 'is-unfinished', 'is-pass', 'is-todo', 'is-todo']);
   assert.deepEqual([h.flat(h.all('.fr-cell')[2]), h.labels()[2]],
     ['没跑完', '断网自动重试，写、审、改：没跑完，花了 9.0 万，用了 3 分 36 秒，原因：网络断了，自动重试也没连上']);
-  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 1 / 2 平均一件 21 万 拿它当标准', '单挑，交前自查 还没考到', '写、审、改 没跑完']);
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 1 / 2 平均一件用量 21 万 别的都跟它比', '单挑，交前自查 还没考到', '写、审、改 没跑完']);
+
+  // 换到跑完的那一批，标签没了，日期不能跟着挪位置
+  const two = pageHarness({ batches: await recordOf(t, stopped, batchOf('考过的', ROWS, { created: '2026-12-18T03:00:00.000Z' })) });
+  await two.open();
+  const bar = () => two.page.querySelector('.fr-bar').children.map((el) => el.className);
+  assert.deepEqual(bar(), ['seg tiny fr-tabs', 'st-chip st-todo']);
+  two.all('.fr-tabs button')[1].fire('click');
+  assert.deepEqual(bar(), ['seg tiny fr-tabs']);
 });
 
-test('页面：作废的写「不算」，说得清为什么、哪几件没法比；要人看的也说；没有用量记录的不写成 0', async (t) => {
+test('页面：作废的写「不算」，说得清为什么、哪几件没法比、几倍是怎么比的；要人看的也说', async (t) => {
   const data = batchOf('有作废的', [
     ['c1', '断网自动重试', { 单挑: ['P', 200000], 写审改: ['V', 580000] }],
     ['c2', '日报里的数字对不上', { 单挑: ['P', 220000], 写审改: ['P', 620000] }],
@@ -808,20 +878,60 @@ test('页面：作废的写「不算」，说得清为什么、哪几件没法�
     '断网自动重试，写、审、改：不算，花了 58 万，用了 23 分 12 秒，原因：联网了',
     '日报里的数字对不上，写、审、改：做对，花了 62 万，用了 24 分 48 秒，要人看：可能联网了（装依赖或查包）',
   ]);
-  assert.equal(h.texts('.fr-arm')[1], '写、审、改 做对 1 / 1 1 件不算 平均一件 62 万 花费是单挑的 3 倍');
-  assert.equal(h.text('.fr-legend'), '横杠越长，花得越多 「不算」是作废的，不计对错');
-  assert.equal(plain(h.page.querySelector('.fr-say p')), '跟单挑比，写、审、改多做对 0 件、少做对 0 件，有 1 件没法比，花费是 3 倍。样本太少，看不出差别。');
+  // 花费只比两边都做出成绩的 c2：62 万比 22 万。拿两张卡上的平均数一除对不上，图例要说清
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 2 / 2 平均一件用量 21 万 别的都跟它比', '写、审、改 做对 1 / 1 1 件不算 平均一件用量 62 万 花费是单挑的 2.8 倍']);
+  assert.equal(h.text('.fr-legend'), '同一行里，横杠越长花得越多 「不算」是作废的，不计对错 几倍只拿两边都做出成绩的活比');
+  assert.equal(plain(h.page.querySelector('.fr-say p')), '跟单挑比，写、审、改多做对 0 件、少做对 0 件，有 1 件没法比，花费是 2.8 倍。样本太少，看不出差别。');
 
-  for (const cell of Object.values(data.cells)) cell.usage = { fresh: 0, cached: 0, jobs: 1, running: 0, unmetered: 1 };
   data.cells['c2/写审改/1'].verdict = 'void';
-  const bare = pageHarness({ batches: await recordOf(t, data) });
-  await bare.open();
-  assert.deepEqual(bare.texts('.fr-arm'), ['单挑 做对 2 / 2 没有用量记录 拿它当标准', '写、审、改 都不算']);
-  assert.equal(bare.labels()[0], '断网自动重试，单挑：做对，没有用量记录，用了 8 分 0 秒');
-  assert.equal(bare.all('.fr-cost').length, 0);
+  const none = pageHarness({ batches: await recordOf(t, data) });
+  await none.open();
+  assert.equal(none.texts('.fr-arm')[1], '写、审、改 都不算');
 });
 
-test('页面：一件活跑 3 遍的写「1 / 3」，作废的那遍不算在里面，每一遍都说得清', async (t) => {
+test('页面：到花费上限被停的，格子和卡片都写明；花费被截断了，不写是几倍', async (t) => {
+  const h = pageHarness({ batches: await recordOf(t, batchOf('到上限的', CAPPED, TWO)) });
+  await h.open();
+  assert.deepEqual(h.cells(), ['is-pass', 'is-fail', 'is-pass', 'is-pass']);
+  assert.equal(h.labels()[1], '断网自动重试，写、审、改：没做对，到花费上限停的，花了 90 万，用了 36 分 0 秒');
+  h.all('.fr-cell')[1].fire('pointerenter');
+  assert.equal(h.tip(), '断网自动重试 · 写、审、改 没做对，到花费上限停的，花了 90 万，用了 36 分 0 秒');
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 2 / 2 平均一件用量 21 万 别的都跟它比', '写、审、改 做对 1 / 2 平均一件用量 76 万 花费没法比 1 件到花费上限停的']);
+  assert.equal(plain(h.page.querySelector('.fr-say p')), '跟单挑比，写、审、改多做对 0 件、少做对 1 件，花费没法比。样本太少，看不出差别。');
+
+  // 每件跑几遍的，数的是遍数
+  const thrice = pageHarness({ batches: await recordOf(t, batchOf('三遍', [['c1', '断网自动重试', { 单挑: ['PFF', 200000], 写审改: ['OPO', 600000] }]], { ...TWO, repeats: 3 })) });
+  await thrice.open();
+  assert.equal(thrice.texts('.fr-arm')[1], '写、审、改 做对 1 / 3 遍 平均一遍用量 60 万 花费没法比 2 遍到花费上限停的');
+});
+
+test('页面：用量没记全的，格子里写没算全，卡片上不写平均；一点都没记的，不写成花了 0', async (t) => {
+  const data = batchOf('没记全的', ROWS, TWO);
+  data.cells['c1/写审改/1'].usage.unmetered = 1;
+  const show = async (batch) => {
+    const h = pageHarness({ batches: await recordOf(t, batch) });
+    await h.open();
+    return h;
+  };
+  const h = await show(data);
+  assert.equal(h.labels()[1], '断网自动重试，写、审、改：做对，花了 58 万（没算全），用了 23 分 12 秒');
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 1 / 2 平均一件用量 21 万 别的都跟它比', '写、审、改 做对 2 / 2 用量记录不全，算不出平均 花费没法比']);
+  assert.equal(plain(h.page.querySelector('.fr-say p')), '跟单挑比，写、审、改多做对 1 件、少做对 0 件，花费没法比。样本太少，看不出差别。');
+
+  const thrice = batchOf('三遍', [['c1', '断网自动重试', { 单挑: ['PFF', 200000], 写审改: ['PPP', 600000] }]], { ...TWO, repeats: 3 });
+  thrice.cells['c1/单挑/2'].usage.unmetered = 1;
+  assert.match((await show(thrice)).labels()[0], /：3 遍里做对 1 遍，平均花了 20 万（没算全）。第 1 遍：做对，花了 20 万，.+；第 2 遍：没做对，花了 20 万（没算全），/);
+
+  for (const [unmetered, said] of [[1, '用量记录不全，算不出平均'], [0, '没有用量记录']]) {
+    for (const cell of Object.values(data.cells)) cell.usage = { fresh: 0, cached: 0, jobs: unmetered, running: 0, unmetered };
+    const bare = await show(data);
+    assert.equal(bare.texts('.fr-arm')[0], `单挑 做对 1 / 2 ${said} 别的都跟它比`);
+    assert.equal(bare.labels()[0], '断网自动重试，单挑：没做对，没有用量记录，用了 8 分 0 秒');
+    assert.equal(bare.all('.fr-cost').length, 0);
+  }
+});
+
+test('页面：一件活跑 3 遍的写「1 / 3」，作废的那遍不算在里面，每一遍都说得清；卡片数的是遍数，结论比的是做对的比例', async (t) => {
   const h = pageHarness({ batches: await recordOf(t, batchOf('三遍', [
     ['c1', '断网自动重试', { 单挑: ['PFF', 200000], 写审改: ['PPV', 600000] }],
     ['c2', '日报里的数字对不上', { 单挑: ['FFF', 220000], 写审改: ['...', 0] }],
@@ -831,7 +941,9 @@ test('页面：一件活跑 3 遍的写「1 / 3」，作废的那遍不算在里
   assert.deepEqual(h.all('.fr-cell').map(h.flat), ['1 / 3', '2 / 2', '0 / 3', '']);
   assert.equal(h.labels()[1], '断网自动重试，写、审、改：2 遍里做对 2 遍，平均花了 60 万。第 1 遍：做对，花了 60 万，用了 24 分 0 秒；'
     + '第 2 遍：做对，花了 60 万，用了 24 分 0 秒；第 3 遍：不算，花了 60 万，用了 24 分 0 秒，原因：联网了');
-  assert.equal(h.texts('.fr-arm')[1], '写、审、改 做对 2 / 2 1 遍不算 平均一件 60 万 花费是单挑的 2.9 倍');
+  assert.deepEqual(h.texts('.fr-arm'), ['单挑 做对 1 / 6 遍 平均一遍用量 21 万 别的都跟它比', '写、审、改 做对 2 / 2 遍 1 遍不算 平均一遍用量 60 万 花费是单挑的 3 倍']);
+  // 单挑也做对过一遍，不能说成写、审、改「多做对 1 件」
+  assert.deepEqual(h.all('.fr-say p').map(plain), ['跟单挑比，写、审、改有 1 件做对的比例更高、0 件更低，有 1 件没法比，花费是 3 倍。样本太少，看不出差别。']);
   h.all('.fr-cell')[1].fire('pointerenter');
   assert.equal(h.tip(), '断网自动重试 · 写、审、改 第 1 遍：做对，花了 60 万，用了 24 分 0 秒 第 2 遍：做对，花了 60 万，用了 24 分 0 秒 第 3 遍：不算，花了 60 万，用了 24 分 0 秒 原因：联网了');
 });
@@ -863,9 +975,18 @@ test('页面：几批时能切换，最多 5 个，同一天的带上几点；�
   h.state.batches = [later('更新的', 22), ...h.state.batches];
   await h.open();
   assert.deepEqual([pressed(), h.text('.fr-meta').startsWith('更新的 ')], [0, true]);
+
+  // 正看着的那批被新的挤出前 5 个：占最后一个位子，还是只有 5 个；点了别的，位子还回去
+  tabs()[4].fire('click');
+  h.state.batches = [later('最新的', 23), ...h.state.batches];
+  await h.open();
+  assert.deepEqual([tabs().length, pressed(), h.text('.fr-meta')], [5, 4, `项目2 ${dayOf(times[2])}`]);
+  tabs()[3].fire('click');
+  assert.deepEqual([tabs().length, pressed(), h.text('.fr-meta')], [5, 3, `项目0 ${dayOf(times[0])}`]);
+  assert.equal(h.flat(tabs()[4]), `${dayOf(times[1])} ${clock(times[1])}`);
 });
 
-test('页面：鼠标放上去、键盘走到，小卡写花了多少、用了多久、原因；离开、按 Esc、重画时收起来', async (t) => {
+test('页面：鼠标放上去、键盘走到，小卡写花了多少、用了多久、原因；离开、按 Esc 就收起来，重画也不会自己又弹出来', async (t) => {
   const f = await setup(t);
   const data = batchOf('考过的', [['c1', '断网自动重试', { 单挑: ['V', 200000], 写审改: ['P', 580000] }]], TWO);
   f.put(data);
@@ -889,12 +1010,29 @@ test('页面：鼠标放上去、键盘走到，小卡写花了多少、用了�
   solo.blur();
   assert.equal(h.tip(), '');
 
+  const redraw = async (title) => {
+    data.titles.c1 = title;
+    f.put(data);
+    h.state.batches = f.pageRecord().batches;
+    await h.open();
+    assert.equal(h.text('.fr-case'), title);
+  };
   solo.fire('pointerenter');
-  data.titles.c1 = '改过的名字';
-  f.put(data);
-  h.state.batches = f.pageRecord().batches;
-  await h.open();
-  assert.deepEqual([h.text('.fr-case'), h.tip()], ['改过的名字', '']);
+  await redraw('改过的名字');
+  assert.equal(h.tip(), '');
+
+  // 重画完，键盘焦点会放回原来那一格：小卡开着的换成新内容，按 Esc 收起来的还收着
+  const first = () => h.all('.fr-cell')[0];
+  first().focus();
+  await redraw('又改了一次');
+  assert.deepEqual([h.doc.activeElement === first(), h.tip()], [true, '又改了一次 · 单挑 不算，花了 20 万，用了 8 分 0 秒 原因：联网了']);
+  first().fire('keydown', { key: 'Escape' });
+  await redraw('第三个名字');
+  assert.deepEqual([h.doc.activeElement === first(), h.tip()], [true, '']);
+  h.all('.fr-cell')[1].focus();
+  assert.match(h.tip(), /^第三个名字 · 写、审、改/);
+  first().focus();
+  assert.match(h.tip(), /^第三个名字 · 单挑/, '走开再走回来，照常弹');
   assert.equal(h.doc.body.querySelectorAll('.tl-tip').length, 1, '小卡只有一张');
 });
 
@@ -933,15 +1071,16 @@ test('页面：成绩没读到时只在这一块写一句，上面几块照常�
 
 test('页面：别处写来的字里有尖括号，原样当文字放；太长的能放上去看全', async (t) => {
   const bad = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+  const why = '断网了<img src=x onerror=alert(3)>'; // 原因里带斜杠的会换成「看运行记录找原因」，这里不带
   const data = batchOf('有尖括号', [['c1', bad, { 单挑: ['P', 200000], [bad]: ['U', 90000] }]], { arms: ['单挑', bad], project: bad });
-  data.cells[`c1/${bad}/1`].reason = bad;
+  data.cells[`c1/${bad}/1`].reason = why;
   const h = pageHarness({ batches: await recordOf(t, data) });
   await h.open();
   for (const sel of ['.fr-meta', '.fr-case', '.fr-say']) assert.ok(h.text(sel).includes(bad), sel);
   assert.equal(h.texts('.fr-name')[1], bad);
-  assert.equal(h.labels()[1], `${bad}，${bad}：没跑完，花了 9.0 万，用了 3 分 36 秒，原因：${bad}`);
+  assert.equal(h.labels()[1], `${bad}，${bad}：没跑完，花了 9.0 万，用了 3 分 36 秒，原因：${why}`);
   h.all('.fr-cell')[1].fire('pointerenter');
-  assert.ok(h.tip().endsWith(`原因：${bad}`));
+  assert.ok(h.tip().endsWith(`原因：${why}`));
   const drawn = [...h.score().all(), ...h.doc.querySelector('.tl-tip').all()];
   assert.deepEqual(drawn.filter((el) => ['SCRIPT', 'IMG'].includes(el.tagName)), []);
   assert.deepEqual(['.fr-meta b', '.fr-case'].map((sel) => h.page.querySelector(sel).getAttribute('title')), [bad, bad]);

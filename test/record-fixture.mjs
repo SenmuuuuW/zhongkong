@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERDICT = { P: 'pass', F: 'fail', V: 'void' };
+const VERDICT = { P: 'pass', F: 'fail', V: 'void', O: 'fail' };
 
-// 一格。how：P 做对，F 没做对，V 作废，U 没跑完
+// 一格。how：P 做对，F 没做对，V 作废，U 没跑完，O 到花费上限被停（照停下时的样子判，没做对）
 function cellOf(kase, arm, rep, how, fresh) {
   const cell = {
-    case: kase, arm, rep, done: how !== 'U', status: 'done', ms: Math.round(fresh * 2.4), jobs: [`cx-1220-${rep}`],
+    case: kase, arm, rep, done: how !== 'U', status: how === 'O' ? 'over-budget' : 'done', ms: Math.round(fresh * 2.4), jobs: [`cx-1220-${rep}`],
     usage: { fresh, cached: fresh * 9, jobs: 1, running: 0, unmetered: 0 },
   };
   if (how === 'U') return { ...cell, status: 'blocked', reason: '网络断了，自动重试也没连上' };
@@ -34,7 +34,8 @@ export function batchOf(batch, rows, { arms = ['单挑', '自查', '写审改'],
   };
 }
 
-function demo() {
+// 看样子用的五批，一批一种情况。到花费上限的放在「停在半路」和「每件三遍」里
+export function demo() {
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString();
   const rows = (retry, drag, report, windows, sidebar) => [
     ['retry', '断网自动重试', retry], ['drag', '任务图上拖一下就换人', drag], ['report', '日报里的数字对不上', report],
@@ -45,8 +46,8 @@ function demo() {
   return [
     batchOf('演示-1-跑完的', all('FPPFP', 'PPPFP', 'PPPPV'), { created: day(0) }),
     batchOf('演示-2-正在跑', all('FP..P', '.P.F.', 'P..P.'), { created: day(1) }),
-    batchOf('演示-3-停在半路', all('FP..P', '.PU..', 'P....'), { created: day(2) }),
-    batchOf('演示-4-每件三遍', all(['PFF', 'PPP', 'PPF', 'FFF', 'PPP'], ['PPF', 'PPP', 'PPP', 'FFF', 'PPP'], ['PPP', 'PPP', 'PPV', 'PPF', 'PPP']), { created: day(3), repeats: 3 }),
+    batchOf('演示-3-停在半路', all('FP..P', '.PU..', 'PO...'), { created: day(2) }),
+    batchOf('演示-4-每件三遍', all(['PFF', 'PPP', 'PPF', 'FFF', 'PPP'], ['PPF', 'PPP', 'PPP', 'FFO', 'PPP'], ['PPP', 'PPP', 'PPV', 'PPF', 'PPP']), { created: day(3), repeats: 3 }),
     batchOf('演示-5-没写名字的', all('PP', 'PF', 'PP').slice(0, 2).map(([id, , marks]) => [id, '', marks]), { created: day(4), project: null }),
   ];
 }

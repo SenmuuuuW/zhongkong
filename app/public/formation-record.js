@@ -44,11 +44,15 @@
   // ---------- 看哪一批 ----------
   let picked = null; // 点过的那一批；没点过、点回最新的，就一直跟着最新的走
   function view() {
-    const tabs = (c.batches || []).slice(0, MAX_TABS);
+    const all = c.batches || [];
+    const tabs = all.slice(0, MAX_TABS);
+    // 点过的那一批被新的挤到后面去了：占最后一个位子，不自己跳走
+    const mine = all.find((b) => b.id === picked);
+    if (mine && !tabs.includes(mine)) tabs[MAX_TABS - 1] = mine;
     return {
       read: !!c.batches, failed: c.failed,
       tabs: tabs.map(({ id, project, created }) => ({ id, project, created })),
-      batch: tabs.find((b) => b.id === picked) || tabs[0] || null,
+      batch: mine || tabs[0] || null,
     };
   }
 
@@ -87,17 +91,21 @@
       state: !valid.length ? ['todo', 'unfinished', 'void'].find((s) => reps.some((r) => r.state === s)) || 'todo'
         : right === valid.length ? 'pass' : right ? 'some' : 'fail',
       cost: paid.length ? paid.reduce((sum, r) => sum + num(r.fresh), 0) / paid.length : 0,
+      short: paid.some((r) => num(r.unmetered)),
     };
   }
 
-  // 一遍的结果，两句：做对没有、花了多少、用了多久；为什么不算、没跑完、要人看
+  // short：里面有的用量没记下来，这个数偏小
+  const costText = (n, short) => `花了 ${tokenText(n)}${short ? '（没算全）' : ''}`;
+  // 一遍的结果，两句：做对没有、是不是到上限停的、花了多少、用了多久；为什么不算、没跑完、要人看
   function tell(r) {
     const counts = r.state === 'pass' || r.state === 'fail';
     const why = words(r.note);
     return [
       [
         SAY[r.state],
-        num(r.fresh) ? `花了 ${tokenText(r.fresh)}` : counts ? '没有用量记录' : '',
+        r.overBudget ? '到花费上限停的' : '',
+        num(r.fresh) ? costText(r.fresh, num(r.unmetered)) : counts ? '没有用量记录' : '',
         num(r.ms) >= 1000 ? `用了 ${dur(new Date(0), new Date(r.ms))}` : '',
       ].filter(Boolean).join('，'),
       why ? `${counts ? '要人看' : '原因'}：${why}` : '',
@@ -108,13 +116,14 @@
     if (!x.ran) return SAY.todo;
     const each = x.reps.map((r) => tell(r).filter(Boolean).join('，'));
     if (!many) return each[0];
-    const sum = x.valid ? `${x.valid} 遍里做对 ${x.right} 遍${x.cost ? `，平均花了 ${tokenText(x.cost)}` : ''}` : SAY[x.state];
+    const sum = x.valid ? `${x.valid} 遍里做对 ${x.right} 遍${x.cost ? `，平均${costText(x.cost, x.short)}` : ''}` : SAY[x.state];
     return `${sum}。${each.map((s, i) => `第 ${i + 1} 遍：${s}`).join('；')}`;
   }
 
   // 悬停、键盘走到时的小卡，样子和时间轴那张一样（monitor.css 的 .tl-tip）
   let tip = null;
   let tipFor = null;
+  let quiet = null; // 重画前，焦点停在哪一格上、小卡却收着（按了 Esc、鼠标移开了）：焦点放回来时别又弹出来
   function hideTip() {
     tipFor = null;
     if (tip) tip.hidden = true;
@@ -150,13 +159,19 @@
   // 做对是实心的勾，没做对是空心的叉，没跑到是虚线圈；跑了几遍的写「2 / 3」。下面的横杠是花了多少，这一行最贵的那格是满的
   function cellEl(b, k, a, x, top, isNew) {
     const many = b.repeats > 1;
+    const fold = `record:${b.id}/${k.id}/${a.name}`;
     const show = () => showTip(el, `${k.title} · ${a.label}`, x, many);
     const el = h(
       'div',
       {
         class: `fr-cell is-${x.state}${isNew ? ' is-new' : ''}`, tabindex: '0', role: 'img', 'aria-label': `${k.title}，${a.label}：${sentence(x, many)}`,
-        'data-arm': a.label, 'data-fold': `record:${b.id}/${k.id}/${a.name}`,
-        onpointerenter: show, onpointerleave: hideTip, onfocus: show, onblur: hideTip,
+        'data-arm': a.label, 'data-fold': fold,
+        onpointerenter: show, onpointerleave: hideTip, onblur: hideTip,
+        onfocus: () => {
+          const closed = quiet === fold;
+          quiet = null;
+          if (!closed) show();
+        },
         onkeydown: (e) => {
           if (e.key === 'Escape') hideTip();
         },
@@ -206,28 +221,36 @@
   // 花费差不到一成的，说差不多
   const near = (n) => n >= 0.9 && n <= 1.1;
   const times = (n) => Math.round(n * 10) / 10 || n;
+  // 和单挑比得上的有几件：两边都有算数的成绩
+  const shared = (v) => v.better + v.worse + v.same;
 
+  // 每件活跑几遍的，卡上数的是遍数
   function armEl(b, a) {
     const valid = a.pass + a.fail;
+    const many = b.repeats > 1;
+    const unit = many ? '遍' : '件';
     const vs = b.versus.find((v) => v.name === a.name);
-    const than = a.name === SOLO ? (b.versus.length ? '拿它当标准' : '')
-      : !vs || !valid ? ''
+    const than = a.name === SOLO ? (b.versus.length ? '别的都跟它比' : '')
+      : !vs || !shared(vs) ? ''
       : vs.costTimes === null ? '花费没法比'
-      : near(vs.costTimes) ? '和单挑差不多' : `花费是单挑的 ${times(vs.costTimes)} 倍`;
+      : near(vs.costTimes) ? '花费和单挑差不多' : `花费是单挑的 ${times(vs.costTimes)} 倍`;
+    const avg = a.unmetered ? '用量记录不全，算不出平均' : a.freshPerCell ? `平均一${unit}用量 ${tokenText(a.freshPerCell)}` : '没有用量记录';
     return h(
       'li',
       { class: 'fr-arm' },
       h('b', { class: 'fr-name', title: a.label, text: a.label }),
       valid
-        ? h('p', { class: 'fr-big' }, h('span', { text: '做对' }), h('b', { text: String(a.pass) }), h('span', { class: 'fr-of', text: `/ ${valid}` }),
-          a.voided ? h('small', { text: `${a.voided} ${b.repeats > 1 ? '遍' : '件'}不算` }) : null)
+        ? h('p', { class: 'fr-big' }, h('span', { text: '做对' }), h('b', { text: String(a.pass) }), h('span', { class: 'fr-of', text: `/ ${valid}${many ? ' 遍' : ''}` }),
+          a.voided ? h('small', { text: `${a.voided} ${unit}不算` }) : null)
         : h('p', { class: 'fr-big' }, h('span', { class: 'fr-of', text: a.voided ? '都不算' : a.unfinished ? '没跑完' : '还没考到' })),
-      valid ? h('p', { class: 'fr-avg', text: a.freshPerCell ? `平均一件 ${tokenText(a.freshPerCell)}` : '没有用量记录' }) : null,
+      valid ? h('p', { class: 'fr-avg', text: avg }) : null,
       than ? h('p', { class: 'fr-than', text: than }) : null,
+      a.overBudget ? h('p', { class: 'fr-cap', text: `${a.overBudget} ${unit}到花费上限停的` }) : null,
     );
   }
 
-  // 每种做法跟单挑比，一句话，后面接后台给的那句结论，只把里面的做法名换成给人看的，和卡片、表头一个叫法
+  // 每种做法跟单挑比，一句话，后面接后台给的那句结论，只把里面的做法名换成给人看的，和卡片、表头一个叫法。
+  // 每件活跑几遍的，后台比的是这件活做对了几成（两边算数的遍数可能不一样），不能说成多做对几件
   function versusEl(b, arms) {
     const rows = arms.map((a) => [a.label, b.versus.find((v) => v.name === a.name)]).filter(([, v]) => v);
     if (!rows.length) return null;
@@ -236,8 +259,8 @@
       {},
       '跟单挑比，',
       h('b', { text: label }),
-      !(v.better + v.worse + v.same) ? '还没有能比的活。' : [
-        `多做对 ${v.better} 件、少做对 ${v.worse} 件`,
+      !shared(v) ? '还没有能比的活。' : [
+        b.repeats > 1 ? `有 ${v.better} 件做对的比例更高、${v.worse} 件更低` : `多做对 ${v.better} 件、少做对 ${v.worse} 件`,
         v.skipped ? `，有 ${v.skipped} 件没法比` : '',
         v.costTimes === null ? '，花费没法比' : near(v.costTimes) ? '，花费差不多' : `，花费是 ${times(v.costTimes)} 倍`,
         '。',
@@ -253,13 +276,16 @@
   }
 
   // 只说这张图里真有的
-  function legendEl(rows) {
+  function legendEl(b, rows) {
     const cells = rows.flatMap((r) => r.cells);
     const has = (state) => cells.some((x) => x.reps.some((r) => r.state === state));
+    const compared = b.versus.filter((v) => v.costTimes !== null);
     const told = [
-      cells.some((x) => x.cost) && '横杠越长，花得越多',
+      cells.some((x) => x.cost) && '同一行里，横杠越长花得越多',
       cells.some((x) => x.state === 'todo') && '虚线圈是还没跑到的',
       has('void') && '「不算」是作废的，不计对错',
+      // 有活没法比时，拿两张卡上的平均数一除，和写的几倍对不上：说清是怎么比的
+      compared.some((v) => v.skipped) && compared.some((v) => !near(v.costTimes)) && '几倍只拿两边都做出成绩的活比',
     ].filter(Boolean);
     return told.length ? h('p', { class: 'fm-note fr-legend' }, told.map((text) => h('span', { text }))) : null;
   }
@@ -269,7 +295,8 @@
     const arms = [...b.arms].sort((x, y) => (y.name === SOLO) - (x.name === SOLO));
     const rows = b.cases.map((k) => ({ k, cells: arms.map((a) => sumUp(k.cells[a.name] || [])) }));
     const day = dayText(b.created);
-    const bar = [stateEl(b), tabsEl(b, tabs)];
+    // 没跑完的批次才有状态标签：放在日期后面，换一批看时日期不会被它往右挤
+    const bar = [tabsEl(b, tabs), stateEl(b)];
     return h(
       'div',
       { class: 'fr', role: 'group', 'aria-label': '成绩单' },
@@ -282,13 +309,15 @@
       bar.some(Boolean) ? h('div', { class: 'fr-bar' }, bar) : null,
       h('ul', { class: 'fr-arms', 'aria-label': '每种做法的成绩' }, arms.map((a) => armEl(b, a))),
       tableEl(b, arms, rows),
-      legendEl(rows),
+      legendEl(b, rows),
       versusEl(b, arms),
     );
   }
 
-  // usual 是平时走完的局那几行
+  // usual 是平时走完的局那几行。画完以后，monitor.js 的 keepFold 会把键盘焦点放回原来那一格
   function draw(usual) {
+    const at = document.activeElement;
+    quiet = at !== tipFor ? at?.dataset?.fold ?? null : null;
     hideTip();
     const { read, failed, tabs, batch } = view();
     const note = (text) => h('p', { class: 'fm-note' }, h('span', { text }));

@@ -7,7 +7,7 @@
 .fr-lead { flex: 1 1 320px; margin: 0; font-size: 15px; font-weight: 650; line-height: 1.5; color: var(--ink); text-wrap: balance; }
 .fr-meta { display: flex; gap: 8px; min-width: 0; max-width: 100%; margin: 0; white-space: nowrap; color: var(--ink3); }
 .fr-meta b { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink2); }
-/* 考到第几格了；有几批时切换看哪一批 */
+/* 有几批时切换看哪一批；后面写考到第几格了 */
 .fr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .fr-bar > .st-chip { padding: 2px 9px 2px 8px; }
 .fr-tabs { flex-wrap: wrap; max-width: 100%; }
@@ -20,7 +20,7 @@
 .fr-big b { font-size: 24px; font-weight: 650; line-height: 1.25; color: var(--ink); }
 .fr-big small { margin-left: 4px; font-size: 12px; color: var(--ink3); }
 .fr-of { font-size: 16px; line-height: 30px; color: var(--ink3); }
-.fr-avg, .fr-than { margin: 0; }
+.fr-avg, .fr-than, .fr-cap { margin: 0; text-wrap: balance; }
 
 /* 成绩单：一行一件活，一列一种做法 */
 .fr-table { width: 100%; margin-top: 16px; border-collapse: collapse; table-layout: fixed; }
@@ -64,15 +64,18 @@
 
 .fr-usual { margin: 10px 0 0; padding: 0 2px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
 
-/* 窄的时候：小卡里的字分左右两边；表格一行变成一张小卡，做法竖着排，横杠拉满，上下好比长短 */
+/* 窄的时候：小卡里的字分左右两边，右边的长句子自己折行，不把左边的名字、「做对 10 / 15 遍」挤断；
+   表格一行变成一张小卡，做法竖着排，横杠拉满，上下好比长短 */
 @container fm (max-width: 480px) {
   .fr { padding: 14px 12px; }
   .fr-arms { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .fr-arm { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 10px; padding: 9px 12px; }
+  .fr-arm { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(52%); align-items: baseline; gap: 0 8px; padding: 9px 12px; }
   .fr-name { grid-area: 1 / 1; }
-  .fr-big { grid-area: 2 / 1; margin: 0; }
+  .fr-big { grid-area: 2 / 1; gap: 0 4px; margin: 0; }
+  .fr-of { font-size: 14px; }
   .fr-avg { grid-area: 1 / 2; text-align: right; }
   .fr-than { grid-area: 2 / 2; text-align: right; }
+  .fr-cap { grid-column: 1 / -1; }
   .fr-table, .fr-table tbody, .fr-table tr, .fr-table th, .fr-table td { display: block; }
   .fr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fr-table tbody tr { padding: 10px 10px 5px; border-radius: var(--r-ctl); box-shadow: inset 0 0 0 1px var(--line2); }
