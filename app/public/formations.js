@@ -13,13 +13,13 @@
     单挑: ['一个 AI 从头做到尾。', '适合：不难的活，先用它。'],
     写审改: ['一个写，一个审，再改一次。', '适合：错不起的活。'],
     循环: ['做完就查，不行再改。', '适合：能自动判对错的活。'],
-    蜂群: ['拆开一起做。'],
+    蜂群: ['拆开一起做。', '适合：能拆成几块、互不相干的大活。'],
     赛马: ['几家各做一份，留最好的。'],
     攻防: ['一个写，一个专门挑错。'],
     图纸: ['先画清楚，你点头再动手。'],
   };
-  const PART = { ...PART_SHORT, fix: '改', again: '再改' };
-  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer' };
+  const PART = { ...PART_SHORT, fix: '改', again: '再改', lead: '主将' };
+  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer', lead: 'writer' };
 
   // ---------- 读数据 ----------
   // 节奏和任务面板里看一局一样（runs.js 的 load）：跟着页面的刷新走，不另起定时器。有局在跑时隔 5 秒读一次；
@@ -149,18 +149,21 @@
       // 哪一家：派出去过的是实际在做的那一家。还没派的，改的人就是写的那一位；开局时点了用哪家的照点的；剩下的看现在派活会是哪家
       const told = run?.seats?.[s.seat]?.engine;
       let by = { engine: who.r?.engine };
-      if (s.engine) by = s;
+      // 蜂群只有 Claude Code 带得了分身：开局一律点名它，不换别家、不排队，和这个职位平时用哪家没关系
+      const lead = !run && part === 'lead';
+      if (lead) by = { engine: 'claude' };
+      else if (s.engine) by = s;
       else if (['fix', 'again'].includes(part) && wrote) by = wrote;
       else if (told) by = { engine: told };
       else if (now && (!run || now.role === who.r?.id)) by = { engine: now.engine, cover: !!who.r && who.r.engine !== now.engine };
       const r = roleOnEngine(who.r || { id: '' }, by.engine);
       // 派出去了、还在排队的，不说「正在做」
       const job = run ? jobById(s.last || s.jobId) : null;
-      const waits = run ? s.state === 'running' && job?.status === 'queued' : !!now?.queued;
+      const waits = run ? s.state === 'running' && job?.status === 'queued' : !lead && !!now?.queued;
       const st = !run ? null : waits ? { text: queueText(job), mark: 'queued' } : STEP_ST[s.state] || null;
       return {
         n, part: PART[part] || '', name: who.name,
-        engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run ? '' : prettyModel(now?.model),
+        engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run || lead ? '' : prettyModel(now?.model),
         cover: by.cover ? `${tempName()}接替` : '',
         url: r.avatarUrl, crop: r.crop?.card, color: r.color,
         waits, now: s.state === 'running', state: STEP_ST[s.state] ? s.state : '', st,
@@ -257,25 +260,29 @@
     const cast = castOf(name, run);
     // 项目归档、移走了就点不过去，只写任务名
     const known = !!run && S.projects.some((p) => p.name === run.project);
+    // 循环、蜂群有自己的画法（formation-stage.js），别的一步一个人排成一行
+    const scene = () => window.formationStage?.draw(name, run, cast) || lineEl(cast);
     put(box.stage, [name, run, cast, known], () => (run
-      ? [headEl(run), whereEl(run, cast, known), whyEl(run), lineEl(cast), ...noteEls(run)]
-      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), readyEl(cast), lineEl(cast)]));
+      ? [headEl(run), whereEl(run, cast, known), whyEl(run), scene(), ...noteEls(run)]
+      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), readyEl(cast), scene()]));
   }
   function stepText(run, cast) {
-    if (!cast.length || !RUN_ST[run.status]) return '';
+    if (cast.length < 2 || !RUN_ST[run.status]) return ''; // 只有一步的不用数第几步
+    if (window.runsView.unitOf(run) === '轮') return window.runsView.roundText(run);
     if (run.status === 'done') return `共 ${cast.length} 步`;
     const at = cast.find((p) => p.state !== 'done' && p.state !== 'skipped');
     if (run.status === 'running') return at ? `第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，正在收尾';
-    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」
+    // 停在最后走过的那一步，还没开始的不算
     const last = cast.filter((p) => !['', 'planned', 'skipped'].includes(p.state)).at(-1) || at;
     return at ? `停在第 ${last.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
   }
   function whereEl(run, cast, known) {
     const title = words(run.taskTitle);
+    const step = stepText(run, cast);
     return h(
       'div',
       { class: 'fm-where' },
-      h('b', { text: stepText(run, cast) }),
+      step ? h('b', { text: step }) : null,
       h('span', { text: `项目：${words(run.project)}` }),
       title
         ? h('span', {}, '任务：', known
