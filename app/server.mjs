@@ -33,6 +33,7 @@ import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErr
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
+import { runsApi, withOutcome } from '../lib/run-page.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(APP, 'public');
@@ -650,7 +651,7 @@ async function handleApi(req, res, url) {
 
   // 任务面板里看一局怎么跑：这件任务最近 10 局
   if (method === 'GET' && parts[1] === 'runs' && parts.length === 2) {
-    return send(res, 200, pageRuns(url.searchParams.get('project'), url.searchParams.get('task')));
+    return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {
@@ -966,6 +967,12 @@ async function handleApi(req, res, url) {
       openPath(p.dir);
       return send(res, 200, { ok: true });
     }
+  }
+
+  // 网页上开一局、停一局、收下、不要，规矩都在 lib/run-page.mjs
+  if (parts[1] === 'runs') {
+    const r = await runsApi(method, parts.slice(2), { query: url.searchParams, body });
+    if (r) return send(res, r.code, r.body);
   }
 
   if (parts[1] === 'jobs' && parts[2]) {
