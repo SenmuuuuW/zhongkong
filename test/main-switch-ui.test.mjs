@@ -3,6 +3,8 @@
 // 当前进展/侧栏/团队页卡片与命令项、连续刷新不换节点、文案按当前工具切换；
 // 右栏额度写明「已用」、什么时候查的、新旧四种状态、多久更新一次。
 // 末尾几条是团队页的「技能库」（skills.js）：用这里现成的假页面真的画出来（不碰页面的部分在 test/skills-page.test.mjs）。
+// 最后一组是选模型：职位弹窗和卡片上的换人弹窗分「最新款」「旧款」、「出了新款自动换上」怎么显示、保存时 pinned 带什么，
+// 模型的显示名字不写死（prettyModel），职位卡上的「固定」，替用户挑型号时先取最新款，名单晚到时已经选的不被冲掉。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1950,4 +1952,794 @@ test('技能库：输入法拼到一半（isComposing 为 true）不过滤，com
 
   search.fire('compositionend');
   assert.deepEqual(p.keys(), ['a', 'b'], '选字结束后才按输入内容过滤');
+});
+
+// ---------- 选模型：最新款 / 旧款、「出了新款自动换上」、显示名字 ----------
+const EFFORTS5 = ['low', 'medium', 'high', 'xhigh', 'max'];
+// 新后台给的名单：每一款带 family（系列）和 latest（是不是这个系列里最新的）；3 分多钟前查的。
+// Codex 报的名字中间是横杠（GPT-6.3-Astra），页面上一律照型号写成空格的（GPT-6.3 Astra）
+const newCatalog = () => ({
+  at: Date.now() - 200000,
+  engines: {
+    claude: {
+      detected: true,
+      cli: 'claude',
+      version: '2.1.0',
+      models: [
+        { id: 'claude-opus-5-6', label: 'Opus 5.6', family: 'claude-opus', latest: true, efforts: EFFORTS5 },
+        { id: 'claude-haiku-5-5', label: 'Haiku 5.5', family: 'claude-haiku', latest: true, efforts: [] },
+        { id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'claude-opus', latest: false, efforts: ['low', 'medium', 'high'] },
+      ],
+    },
+    codex: {
+      detected: true,
+      cli: 'codex',
+      version: '0.200.0',
+      models: [
+        { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', family: 'gpt-astra', latest: true, efforts: ['medium', 'high', 'xhigh'] },
+        { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra', family: 'gpt-astra', latest: false, efforts: ['medium', 'high'] },
+      ],
+    },
+    gemini: {
+      detected: true,
+      cli: 'agy',
+      version: '1.6.0',
+      models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon（High）', family: 'gemini-neon-high', latest: true }],
+    },
+  },
+});
+// 旧后台（还没重开）给的名单：没有 family、latest，Claude Code 是一份固定的、带 fixed
+const oldCatalog = () => ({
+  at: Date.now() - 200000,
+  engines: {
+    claude: { models: [{ id: 'claude-opus-5-6', label: 'Opus 5.6' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' }], detected: false, fixed: true },
+    codex: {
+      detected: true,
+      cli: 'codex',
+      version: '0.190.0',
+      models: [
+        { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', efforts: ['medium', 'high', 'xhigh'] },
+        { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', efforts: ['medium', 'high'] },
+      ],
+    },
+    gemini: { detected: true, cli: 'agy', version: '1.5.0', models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon（High）' }] },
+  },
+});
+
+// 各种情况各一个职位：最新款、旧款没固定（还没轮到换）、旧款固定、最新款固定、兼任（模型在项目经理那边切换）、型号不在名单里
+function followRoles() {
+  return [
+    { id: 'pm', name: '项目经理', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '项目经理兼任', model: 'claude-opus-5-5', main: true, color: '#e0742f', desc: '统筹' },
+    { id: 'backend', name: '后端大师', engine: 'codex', engineLabel: 'Codex', mode: 'write', modeLabel: '写代码', model: 'gpt-6.3-astra', effort: 'xhigh', color: '#4a5568', desc: '写后台' },
+    { id: 'reviewer', name: '审查官', engine: 'codex', engineLabel: 'Codex', mode: 'review', modeLabel: '审查', model: 'gpt-6.2-astra', effort: 'high', color: '#2f62d6', desc: '审查' },
+    { id: 'checker', name: '核查员', engine: 'codex', engineLabel: 'Codex', mode: 'read', modeLabel: '调研、核查', model: 'gpt-6.2-astra', effort: 'high', pinned: true, color: '#1f8a64', desc: '核对' },
+    { id: 'helper', name: '帮手', engine: 'claude', engineLabel: 'Claude Code', mode: 'read', modeLabel: '调研、核查', model: 'claude-opus-5-6', effort: 'high', pinned: true, color: '#8a4fd1', desc: '帮忙' },
+    { id: 'editor', name: '主编', engine: 'claude', engineLabel: 'Claude Code', mode: 'self', modeLabel: '项目经理兼任', model: 'claude-opus-5-5', pinned: true, color: '#4f4fc4', desc: '内容' },
+    { id: 'scout', name: '探路', engine: 'codex', engineLabel: 'Codex', mode: 'read', modeLabel: '调研、核查', model: 'gpt-5-retired', effort: 'high', color: '#1e8fa8', desc: '探路' },
+  ];
+}
+
+// 一块里的字原样连起来（页面有的地方直接放字符串，不包成文字节点，textOf 读不到）
+const allText = (el) => (el == null ? '' : typeof el === 'string' ? el : el.nodeType === 3 ? el.textContent : [el.textContent, ...(el.children || []).map(allText)].join(''));
+// 下拉框里的分组：[[组名, [型号…]], …]
+const groupsOf = (sel) => sel.querySelectorAll('optgroup').map((g) => [g.getAttribute('label'), g.querySelectorAll('option').map((o) => o.getAttribute('value'))]);
+const valuesOf = (sel) => sel.querySelectorAll('option').map((o) => o.getAttribute('value'));
+
+// 团队页：名单已经拿到（catalog 传 null 就是没拿到）。存职位表、换人发给后台的都记在 posts 里。
+// 名单晚到：late 是一开始就没回来；hold() 是从现在起问名单的请求先挂着（比如点了「重新查一遍」）。arrive() 才回来
+async function modelPage({ catalog = newCatalog(), roles = followRoles(), models, late = false } = {}) {
+  const posts = [];
+  const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+  let gate = null;
+  const hold = () => {
+    let open;
+    const wait = new Promise((done) => (open = done));
+    gate = { wait, open };
+  };
+  if (late) hold();
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('/api/models')) {
+      if (gate) await gate.wait;
+      return catalog ? json(catalog) : json({ error: '查不到' }, 500);
+    }
+    if (opts.method === 'POST' && (u === '/api/roles' || u === '/api/roles/assign')) {
+      posts.push({ url: u, body: JSON.parse(opts.body) });
+      return json({ roles, version: 'v2' });
+    }
+    if (/^\/api\/roles\/[^/]+\/doc$/.test(u)) return json({ text: '', file: '', custom: false, hasDefault: false });
+    return json({ events: [], context: [], tasks: [], config: sampleCfg, defaults: sampleCfg, engines: {} });
+  };
+  const hn = createHarness({ fetchImpl });
+  hn.run(`
+    refresh = async () => true;
+    renderHud = () => {};
+    S.engines = {
+      claude: { label: 'Claude Code', modes: ['self', 'write', 'review', 'read'] },
+      codex: { label: 'Codex', modes: ['self', 'write', 'review', 'read'] },
+      gemini: { label: 'Antigravity', modes: ['self', 'write', 'review', 'plan'] },
+    };
+    S.main = { engine: 'claude', options: [], suggest: null };
+    S.models = ${JSON.stringify(models || { claude: 'claude-opus-5-6', codexWrite: 'gpt-6.3-astra', codexReview: 'gpt-6.3-astra', gemini: 'gemini-4-neon-high' })};
+    S.roles = ${JSON.stringify(roles)};
+    S.rolesVersion = 'v1';
+    page = 'roles';
+    views.roles.render();
+  `);
+  await flush(); // 等名单读回来
+  const form = () => hn.$('roleForm');
+  const pop = hn.$('teamSwitchPop');
+  // 职位弹窗里的东西
+  const dlg = {
+    engine: () => form().querySelectorAll('select')[0],
+    sel: () => form().querySelector('.model-pick select'),
+    own: () => form().querySelector('.model-pick input'),
+    follow: () => form().querySelector('.model-follow'),
+    box: () => form().querySelector('.model-follow input'),
+    // 模型下面的两句：固定 / 有新款那一句，名单是哪来的那一句
+    fixedNote: () => form().querySelectorAll('.model-pick small')[0],
+    listNote: () => form().querySelectorAll('.model-pick small')[1],
+    effort: () => form().querySelectorAll('select')[3],
+    pick: (value) => {
+      const s = dlg.sel();
+      s.value = value;
+      s.fire('change');
+    },
+    // 换一家工具
+    setEngine: (value) => {
+      const s = dlg.engine();
+      s.value = value;
+      s.fire('change');
+    },
+    // 用户自己点勾选框（真浏览器里点了就有 change）
+    setFollow: (on) => {
+      dlg.box().checked = on;
+      dlg.box().fire('change');
+    },
+    // 填「自己填…」
+    typeOwn: (text) => {
+      dlg.pick('__own__');
+      dlg.own().value = text;
+      dlg.own().fire('input');
+    },
+    save: async () => {
+      form().querySelectorAll('button').find((b) => b.textContent === '保存').fire('click');
+      await flush();
+      return posts.at(-1);
+    },
+  };
+  // 卡片上的换人弹窗里的东西
+  const sw = {
+    sel: () => pop.querySelectorAll('select')[0],
+    effort: () => pop.querySelectorAll('select')[1] || null,
+    box: () => pop.querySelector('.model-follow input'),
+    note: () => pop.querySelector('.model-note'),
+    open: (id) => hn.$('badgeGrid').querySelector(`[data-role-foot="${id}"]`).fire('click'),
+    pick: (value) => {
+      const s = sw.sel();
+      s.value = value;
+      s.fire('change');
+    },
+    // 换一家工具：点上面那排里的一家（Claude Code、Codex、Antigravity）
+    setEngine: (name) => pop.querySelectorAll('.ts-eng-seg button').find((b) => hn.textOf(b).includes(name)).fire('click'),
+    // 现在选中的是哪一家
+    engineOn: () => hn.textOf(pop.querySelector('.ts-eng-seg .on')),
+    setFollow: (on) => {
+      sw.box().checked = on;
+      sw.box().fire('change');
+    },
+    // 用不到职位上的模型时，下拉框的位置换成的那一句
+    hint: () => pop.querySelector('.ts-model-hint'),
+    cancel: () => pop.querySelectorAll('button').find((b) => b.textContent === '取消').fire('click'),
+    confirm: async () => {
+      pop.querySelectorAll('button').find((b) => b.textContent === '确认更换').fire('click');
+      await flush();
+      return posts.at(-1);
+    },
+  };
+  return {
+    ...hn,
+    posts,
+    form,
+    pop,
+    dlg,
+    sw,
+    hold,
+    // 名单回来了（可以顺手换成一份新的）
+    arrive: async (next) => {
+      if (next) catalog = next;
+      const g = gate;
+      gate = null;
+      g?.open();
+      await flush();
+    },
+    openRole: async (id) => {
+      hn.$('badgeGrid').querySelectorAll('.badge-card')[roles.findIndex((r) => r.id === id)].fire('click');
+      await flush();
+    },
+  };
+}
+// 存整张职位表时每个职位的 pinned
+const pinnedOf = (post) => Object.fromEntries(post.body.roles.map((r) => [r.id, r.pinned]));
+
+test('模型的显示名字不写死：GPT 的照型号写，其余先用各家报的名字，没有就照型号推，认不出的原样显示；Antigravity 按思考档位写', () => {
+  const { run } = createHarness();
+  const pm = (id) => run(`prettyModel(${JSON.stringify(id)})`);
+
+  // 照型号推：没见过的新款也认得
+  assert.equal(pm('claude-opus-5-6'), 'Opus 5.6');
+  assert.equal(pm('claude-opus-5-7'), 'Opus 5.7');
+  assert.equal(pm('claude-sonnet-5-5'), 'Sonnet 5.5');
+  assert.equal(pm('claude-fable-5-2'), 'Fable 5.2');
+  assert.equal(pm('claude-haiku-4-5-20251001'), 'Haiku 4.5', '日期不写');
+  assert.equal(pm('gpt-6.3-astra'), 'GPT-6.3 Astra');
+  assert.equal(pm('gpt-6.2-sol'), 'GPT-6.2 Sol');
+  assert.equal(pm('gpt-7-nova'), 'GPT-7 Nova');
+
+  // Antigravity：中、高两档只写名字，很高写「（深度思考）」，低写「（低）」；四个名字都照这个来，带不带版本号都一样
+  assert.equal(pm('gemini-4-neon-medium'), 'Gemini Neon');
+  assert.equal(pm('gemini-4-neon-high'), 'Gemini Neon');
+  assert.equal(pm('gemini-4-neon-xhigh'), 'Gemini Neon（深度思考）');
+  assert.equal(pm('gemini-4-neon-low'), 'Gemini Neon（低）');
+  assert.equal(pm('gemini-helium-medium'), 'Gemini Helium');
+  assert.equal(pm('gemini-helium-xhigh'), 'Gemini Helium（深度思考）');
+  assert.equal(pm('gemini-carbon-high'), 'Gemini Carbon');
+  assert.equal(pm('gemini-5-carbon-xhigh'), 'Gemini Carbon（深度思考）');
+  assert.equal(pm('gemini-hydrogen-low'), 'Gemini Hydrogen（低）');
+
+  // 认不出的原样显示
+  for (const id of ['my-own-model', 'opus', 'claude-opus-5-5[1m]', 'Custom-Model-2']) assert.equal(pm(id), id);
+  assert.equal(pm(''), '');
+  assert.equal(pm(undefined), '');
+
+  // 各家报了名字的用它的（名字和型号一样的不算）；Antigravity 带档位的还是照档位写，显示和以前一样。
+  // GPT 的先照型号推：Codex 报的名字中间是横杠（GPT-6.3-Astra），页面上还是写空格的
+  run(`S.modelLabels = {
+    'claude-opus-5-6': 'Claude Opus 5.6',
+    'gpt-5.6-terra': 'GPT-5.6-Terra',
+    'gpt-6.3-astra': 'GPT-6.3-Astra',
+    'gpt-6.2-sol': 'gpt-6.2-sol',
+    'gpt-5.5[1m]': 'GPT-5.5（长上下文）',
+    'gemini-4-neon-high': 'Gemini 4 Neon（High）',
+  };`);
+  assert.equal(pm('claude-opus-5-6'), 'Claude Opus 5.6');
+  assert.equal(pm('gpt-5.6-terra'), 'GPT-5.6 Terra', 'GPT 的型号先照型号推，不用报上来的带横杠的名字');
+  assert.equal(pm('gpt-6.3-astra'), 'GPT-6.3 Astra');
+  assert.equal(pm('gpt-6.2-sol'), 'GPT-6.2 Sol');
+  assert.equal(pm('gpt-5.5[1m]'), 'GPT-5.5（长上下文）', '照型号推不出来的 GPT 型号，还是用报上来的名字');
+  assert.equal(pm('gemini-4-neon-high'), 'Gemini Neon');
+  assert.equal(pm('claude-opus-5-7'), 'Opus 5.7', '名单里没有的照样推');
+
+  // 页面代码里不再有写死的对照表、写死的型号名单和示例
+  const appSrc = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8');
+  const rolesSrc = fs.readFileSync(path.join(PUBLIC, 'roles.js'), 'utf8');
+  assert.doesNotMatch(appSrc, /'(claude|gpt|gemini)-[\w.-]+':/, 'prettyModel 不该再有型号对照表');
+  assert.doesNotMatch(rolesSrc, /CLAUDE_MODELS/);
+  assert.doesNotMatch(rolesSrc, /['"`](claude-(opus|sonnet|haiku|fable)|gpt)-\d/, 'roles.js 里不该写死具体型号');
+  assert.doesNotMatch(rolesSrc, /没有查模型列表的办法|常用的几个|缺新模型/);
+});
+
+test('职位弹窗：模型分「最新款」「旧款」两组；最新款能勾「出了新款自动换上」，旧款和自己填的换成一句话；保存时 pinned 带对，别的职位的不丢', async () => {
+  const p = await modelPage();
+  const { dlg, textOf } = p;
+
+  // 1) 后端大师：现在就是最新款、没固定
+  await p.openRole('backend');
+  assert.deepEqual(groupsOf(dlg.sel()), [['最新款', ['gpt-6.3-astra']], ['旧款', ['gpt-6.2-astra']]]);
+  assert.equal(dlg.sel().children.at(-1).getAttribute('value'), '__own__', '「自己填…」在两组外面、最后');
+  assert.equal(dlg.sel().value, 'gpt-6.3-astra');
+  // Codex 报的名字带横杠：下拉框里照型号写成空格的，和别处显示的一样
+  assert.deepEqual(dlg.sel().querySelectorAll('option').map((o) => o.textContent), ['GPT-6.3 Astra', 'GPT-6.2 Astra', '自己填…']);
+  assert.equal(p.run("prettyModel('gpt-6.3-astra')"), 'GPT-6.3 Astra');
+  // 「模型」两个字连着下拉框；「自己填…」的输入框没有看得见的名字，写在 aria-label 里
+  const modelLabel = p.form().querySelectorAll('label').find((l) => l.textContent === '模型');
+  assert.ok(dlg.sel().getAttribute('id'));
+  assert.equal(modelLabel.getAttribute('for'), dlg.sel().getAttribute('id'));
+  assert.equal(dlg.own().getAttribute('aria-label'), '模型的完整名字');
+  assert.equal(dlg.follow().tagName, 'LABEL', '勾选框包在 label 里');
+  assert.equal(dlg.follow().hidden, false);
+  assert.equal(textOf(dlg.follow()), '出了新款自动换上');
+  assert.equal(dlg.box().getAttribute('type'), 'checkbox');
+  assert.equal(dlg.box().checked, true, '最新款默认勾上');
+  assert.equal(dlg.fixedNote().hidden, true);
+  // 名单查到了：只写这一句，加「重新查一遍」；不写版本号，也不教人更新工具
+  assert.match(allText(dlg.listNote()), /^名单是 Codex 按你的账号给的（3 分钟前查的），出了新款会自动出现在这里。\s*重新查一遍$/);
+  assert.equal(dlg.listNote().className, 'model-note');
+  // 什么都没动就保存：明确带 pinned: false；别的职位的 pinned 原样带回去
+  let post = await dlg.save();
+  assert.equal(post.url, '/api/roles');
+  assert.equal(post.body.version, 'v1');
+  assert.deepEqual(pinnedOf(post), { pm: undefined, backend: false, reviewer: undefined, checker: true, helper: true, editor: true, scout: undefined });
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].effort], ['gpt-6.3-astra', 'xhigh']);
+
+  // 选旧款：勾选框收起，换成一句话；思考强度跟着这一款能调的走
+  await p.openRole('backend');
+  dlg.pick('gpt-6.2-astra');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().hidden, false);
+  assert.equal(dlg.fixedNote().textContent, '固定用这一款，不会自动换');
+  assert.deepEqual(valuesOf(dlg.effort()), ['medium', 'high']);
+  // 再选回最新款：勾选框回来，还勾着
+  dlg.pick('gpt-6.3-astra');
+  assert.equal(dlg.follow().hidden, false);
+  assert.equal(dlg.fixedNote().hidden, true);
+  assert.equal(dlg.box().checked, true);
+  dlg.pick('gpt-6.2-astra');
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].effort, post.body.roles[1].pinned], ['gpt-6.2-astra', 'high', true]);
+
+  // 最新款但把勾去掉：固定
+  await p.openRole('backend');
+  dlg.setFollow(false);
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].pinned], ['gpt-6.3-astra', true]);
+  // 自己把勾去掉以后，换到旧款再换回来、换一家再换回来，都还是没勾：听用户的
+  await p.openRole('backend');
+  dlg.setFollow(false);
+  dlg.pick('gpt-6.2-astra');
+  dlg.pick('gpt-6.3-astra');
+  assert.equal(dlg.box().checked, false);
+  dlg.setEngine('claude');
+  assert.equal(dlg.sel().value, 'claude-opus-5-6');
+  assert.equal(dlg.box().checked, false, '换了一家也不替用户勾回去');
+  dlg.setEngine('codex');
+  assert.equal(dlg.sel().value, 'gpt-6.3-astra');
+  assert.equal(dlg.box().checked, false);
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[1].engine, post.body.roles[1].model, post.body.roles[1].pinned], ['codex', 'gpt-6.3-astra', true]);
+
+  // 自己填：勾选框收起、写固定；输入框的示例是名单里最新款的第一款，不是写死的
+  await p.openRole('backend');
+  dlg.pick('__own__');
+  assert.equal(dlg.own().hidden, false);
+  assert.equal(dlg.own().getAttribute('placeholder'), '模型的完整名字，比如 gpt-6.3-astra');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().textContent, '固定用这一款，不会自动换');
+  dlg.own().value = 'gpt-9-custom';
+  dlg.own().fire('input');
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].pinned], ['gpt-9-custom', true]);
+
+  // 2) 审查官：现在用的是旧款、没固定（后台还没轮到给它换）
+  await p.openRole('reviewer');
+  assert.equal(dlg.sel().value, 'gpt-6.2-astra');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().hidden, false);
+  assert.equal(dlg.fixedNote().textContent, '有新款 GPT-6.3 Astra，稍后会自动换上');
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).reviewer, false, '没动过下拉框就保存，不能把它变成固定');
+  // 动过下拉框、最后还是选了旧款：那就是固定
+  await p.openRole('reviewer');
+  dlg.pick('gpt-6.3-astra');
+  dlg.pick('gpt-6.2-astra');
+  assert.equal(dlg.fixedNote().textContent, '固定用这一款，不会自动换');
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).reviewer, true);
+
+  // 3) 核查员：旧款、已经固定
+  await p.openRole('checker');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().textContent, '固定用这一款，不会自动换');
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).checker, true);
+  // 固定的职位换成最新款：默认勾上（不然存下来还是固定，用户会以为已经跟上了）；直接存就不固定了
+  await p.openRole('checker');
+  dlg.pick('gpt-6.3-astra');
+  assert.equal(dlg.follow().hidden, false);
+  assert.equal(dlg.box().checked, true, '改选了别的最新款：默认勾上');
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[3].model, post.body.roles[3].pinned], ['gpt-6.3-astra', false]);
+  // 换成最新款以后自己把勾去掉：还是固定
+  await p.openRole('checker');
+  dlg.pick('gpt-6.3-astra');
+  dlg.setFollow(false);
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[3].model, post.body.roles[3].pinned], ['gpt-6.3-astra', true]);
+  // 固定的职位换了一家：落在那家的最新款上，也默认勾上
+  await p.openRole('checker');
+  dlg.setEngine('claude');
+  assert.equal(dlg.sel().value, 'claude-opus-5-6');
+  assert.equal(dlg.follow().hidden, false);
+  assert.equal(dlg.box().checked, true, '换了一家、选到最新款：默认勾上');
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[3].engine, post.body.roles[3].model, post.body.roles[3].pinned], ['claude', 'claude-opus-5-6', false]);
+
+  // 4) 帮手：Claude Code 的最新款、已经固定。Claude Code 和另外两家用同一句说明；思考强度按所选型号给
+  await p.openRole('helper');
+  assert.deepEqual(groupsOf(dlg.sel()), [['最新款', ['claude-opus-5-6', 'claude-haiku-5-5']], ['旧款', ['claude-opus-5-5']]]);
+  assert.equal(dlg.follow().hidden, false);
+  assert.equal(dlg.box().checked, false, '还是打开时那一家那一款：照职位现在的，固定的不勾');
+  assert.match(allText(dlg.listNote()), /^名单是 Claude Code 按你的账号给的（3 分钟前查的），出了新款会自动出现在这里。\s*重新查一遍$/);
+  assert.deepEqual(valuesOf(dlg.effort()), EFFORTS5);
+  assert.equal(dlg.effort().parentNode.hidden, false);
+  // 什么都没动就保存：还是固定
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[4].model, post.body.roles[4].pinned], ['claude-opus-5-6', true]);
+  await p.openRole('helper');
+  dlg.pick('claude-opus-5-5');
+  assert.deepEqual(valuesOf(dlg.effort()), ['low', 'medium', 'high']);
+  // 改选了别的最新款：默认勾上。这一款调不了思考强度（efforts 是空的）：那一行收起，保存时不带
+  dlg.pick('claude-haiku-5-5');
+  assert.equal(dlg.box().checked, true, '改选了别的最新款：默认勾上');
+  assert.equal(dlg.effort().parentNode.hidden, true);
+  // 选回打开时那一款：照职位现在的，不勾
+  dlg.pick('claude-opus-5-6');
+  assert.equal(dlg.box().checked, false);
+  dlg.pick('claude-haiku-5-5');
+  post = await dlg.save();
+  assert.deepEqual([post.body.roles[4].model, post.body.roles[4].pinned, 'effort' in post.body.roles[4]], ['claude-haiku-5-5', false, false]);
+
+  // 5) 主编：项目经理兼任、模型在项目经理那边切换：模型那一块连勾选框一起收起，pinned 照原来的
+  await p.openRole('editor');
+  assert.equal(p.form().querySelector('.model-pick').hidden, true);
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).editor, true);
+
+  // 6) 探路：职位上的型号不在名单里、没固定：照旧提醒换一个（这时才教人更新工具），不写固定，保存也不变成固定
+  await p.openRole('scout');
+  assert.equal(dlg.sel().children[0].getAttribute('value'), 'gpt-5-retired');
+  assert.equal(dlg.sel().children[0].textContent, 'GPT-5 Retired（不在名单里）', '和下面的说明一样叫「名单」');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().hidden, true);
+  assert.equal(dlg.listNote().className, 'model-note warn');
+  assert.match(allText(dlg.listNote()), /^Codex 报上来的、你的账号能用的模型里没有它.*可在终端运行 codex update 更新工具，再点「重新查一遍」。$/);
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).scout, false);
+});
+
+test('卡片上的换人弹窗：分组、勾选框、那两句话和职位弹窗一样；提交时明确带 pinned', async () => {
+  const p = await modelPage();
+  const { sw, pop, textOf } = p;
+
+  // 1) 后端大师：最新款、没固定
+  sw.open('backend');
+  assert.equal(pop.hidden, false);
+  assert.deepEqual(groupsOf(sw.sel()), [['最新款', ['gpt-6.3-astra']], ['旧款', ['gpt-6.2-astra']]]);
+  assert.equal(sw.box().checked, true);
+  assert.equal(sw.box().parentNode.tagName, 'LABEL');
+  assert.equal(textOf(sw.box().parentNode), '出了新款自动换上');
+  assert.equal(sw.note(), null);
+  let post = await sw.confirm();
+  assert.deepEqual(post, { url: '/api/roles/assign', body: { id: 'backend', engine: 'codex', model: 'gpt-6.3-astra', effort: 'xhigh', pinned: false, version: 'v1' } });
+
+  // 把勾去掉：固定
+  sw.open('backend');
+  sw.box().checked = false;
+  sw.box().fire('change');
+  post = await sw.confirm();
+  assert.equal(post.body.pinned, true);
+  assert.equal(post.body.version, 'v2', '带的是上一次存完的版本');
+
+  // 选旧款：勾选框收起，换成一句话
+  sw.open('backend');
+  sw.pick('gpt-6.2-astra');
+  assert.equal(sw.box(), null);
+  assert.equal(sw.note().textContent, '固定用这一款，不会自动换');
+  assert.deepEqual(valuesOf(sw.effort()), ['medium', 'high']);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.model, post.body.effort, post.body.pinned], ['gpt-6.2-astra', 'high', true]);
+
+  // 换一家：落在那家的最新款上，能勾、默认勾着；选了调不了思考强度的那一款，思考强度那一行不显示、也不带
+  sw.open('backend');
+  pop.querySelectorAll('.ts-eng-seg button').find((b) => textOf(b).includes('Claude Code')).fire('click');
+  assert.deepEqual(groupsOf(sw.sel()), [['最新款', ['claude-opus-5-6', 'claude-haiku-5-5']], ['旧款', ['claude-opus-5-5']]]);
+  assert.equal(sw.sel().value, 'claude-opus-5-6');
+  assert.equal(sw.box().checked, true);
+  assert.deepEqual(valuesOf(sw.effort()), EFFORTS5);
+  sw.pick('claude-haiku-5-5');
+  assert.equal(sw.effort(), null);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.engine, post.body.model, post.body.pinned, 'effort' in post.body], ['claude', 'claude-haiku-5-5', false, false]);
+
+  // 2) 审查官：旧款、没固定（还没轮到换）：写有新款，没动过就提交不变成固定
+  sw.open('reviewer');
+  assert.equal(sw.box(), null);
+  assert.equal(sw.note().textContent, '有新款 GPT-6.3 Astra，稍后会自动换上');
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['reviewer', 'gpt-6.2-astra', false]);
+  // 动过下拉框又选回旧款：固定
+  sw.open('reviewer');
+  sw.pick('gpt-6.3-astra');
+  assert.equal(sw.box().checked, true);
+  sw.pick('gpt-6.2-astra');
+  assert.equal(sw.note().textContent, '固定用这一款，不会自动换');
+  post = await sw.confirm();
+  assert.equal(post.body.pinned, true);
+
+  // 3) 核查员：旧款、已经固定；换成最新款时默认勾上（不然存下来还是固定，用户会以为已经跟上了），直接确认就不固定了
+  sw.open('checker');
+  assert.equal(sw.note().textContent, '固定用这一款，不会自动换');
+  sw.pick('gpt-6.3-astra');
+  assert.equal(sw.box().checked, true, '改选了别的最新款：默认勾上');
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['checker', 'gpt-6.3-astra', false]);
+  // 换成最新款以后自己把勾去掉：还是固定
+  sw.open('checker');
+  sw.pick('gpt-6.3-astra');
+  sw.setFollow(false);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['checker', 'gpt-6.3-astra', true]);
+  // 固定的职位换了一家：落在那家的最新款上，也默认勾上
+  sw.open('checker');
+  sw.setEngine('Claude Code');
+  assert.equal(sw.sel().value, 'claude-opus-5-6');
+  assert.equal(sw.box().checked, true, '换了一家、选到最新款：默认勾上');
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.engine, post.body.model, post.body.pinned], ['checker', 'claude', 'claude-opus-5-6', false]);
+  // 帮手：最新款、已经固定。还是打开时那一款：照职位现在的，不勾；改选别的最新款默认勾上，选回来又不勾
+  sw.open('helper');
+  assert.equal(sw.box().checked, false);
+  sw.pick('claude-haiku-5-5');
+  assert.equal(sw.box().checked, true);
+  sw.pick('claude-opus-5-6');
+  assert.equal(sw.box().checked, false);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['helper', 'claude-opus-5-6', true]);
+  // 自己动过勾选框以后，再换型号也听用户的
+  sw.open('helper');
+  sw.setFollow(true);
+  sw.pick('claude-haiku-5-5');
+  sw.setFollow(false);
+  sw.pick('claude-opus-5-5');
+  sw.pick('claude-haiku-5-5');
+  assert.equal(sw.box().checked, false);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['helper', 'claude-haiku-5-5', true]);
+
+  // 4) 主编：项目经理兼任、用不到职位上的模型：和职位弹窗一样，下拉框的位置只写一句在哪里切换；型号和 pinned 都照原来的
+  sw.open('editor');
+  assert.equal(sw.hint().textContent, '在 Claude Code 中切换');
+  assert.equal(pop.querySelectorAll('select').length, 0, '不给选模型');
+  assert.equal(sw.box(), null);
+  assert.equal(sw.note(), null);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.engine, post.body.model, post.body.pinned], ['editor', 'claude', 'claude-opus-5-5', true]);
+  // 切到别家：用得到模型了，下拉框照常显示，落在那家的最新款上；再切回来又用不到了
+  sw.open('editor');
+  sw.setEngine('Codex');
+  assert.equal(sw.hint(), null);
+  assert.equal(sw.sel().value, 'gpt-6.3-astra');
+  assert.equal(sw.box().checked, true);
+  sw.setEngine('Claude Code');
+  assert.equal(sw.hint().textContent, '在 Claude Code 中切换');
+  assert.equal(sw.box(), null);
+  sw.cancel();
+
+  // 5) 探路：型号不在名单里、没固定：列在最前面（两组外面），什么都不写，提交不变成固定
+  sw.open('scout');
+  assert.equal(sw.sel().children[0].getAttribute('value'), 'gpt-5-retired');
+  assert.equal(sw.sel().value, 'gpt-5-retired');
+  assert.equal(sw.box(), null);
+  assert.equal(sw.note(), null);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.pinned], ['scout', false]);
+});
+
+test('旧后台的名单没有 latest：两处下拉框都不分组、照原样列，不显示勾选框也不报错；保存时 pinned 照职位原来的', async () => {
+  const p = await modelPage({ catalog: oldCatalog() });
+  const { dlg, sw } = p;
+
+  // 职位弹窗
+  await p.openRole('backend');
+  assert.deepEqual(groupsOf(dlg.sel()), []);
+  assert.deepEqual(valuesOf(dlg.sel()), ['gpt-6.3-astra', 'gpt-6.2-astra', '__own__']);
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().hidden, true);
+  assert.match(allText(dlg.listNote()), /^名单是 Codex 按你的账号给的/);
+  dlg.pick('gpt-6.2-astra');
+  assert.equal(dlg.follow().hidden, true);
+  assert.equal(dlg.fixedNote().hidden, true);
+  let post = await dlg.save();
+  assert.deepEqual(pinnedOf(post), { pm: undefined, backend: false, reviewer: undefined, checker: true, helper: true, editor: true, scout: undefined });
+  await p.openRole('checker');
+  post = await dlg.save();
+  assert.equal(pinnedOf(post).checker, true);
+  // 旧后台给 Claude Code 的是一份固定名单：不写「没有查模型列表的办法…」那一句了；名单里没写思考强度的用默认的那几档
+  await p.openRole('helper');
+  assert.deepEqual(valuesOf(dlg.sel()), ['claude-opus-5-6', 'claude-opus-5-5', '__own__']);
+  assert.equal(allText(dlg.listNote()), '');
+  assert.deepEqual(valuesOf(dlg.effort()), EFFORTS5);
+  p.$('roleDlg').close();
+
+  // 卡片上的换人弹窗
+  sw.open('backend');
+  assert.deepEqual(groupsOf(sw.sel()), []);
+  assert.deepEqual(valuesOf(sw.sel()), ['gpt-6.3-astra', 'gpt-6.2-astra']);
+  assert.equal(sw.box(), null);
+  assert.equal(sw.note(), null);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.pinned], ['backend', false]);
+  sw.open('checker');
+  assert.equal(sw.box(), null);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.pinned], ['checker', true]);
+});
+
+test('名单还没拿到时先用设置里的默认模型；没查到时才写原因和做法；固定了型号的职位卡上有个小小的「固定」', async () => {
+  // 1) 名单没拿到（后台出错）：Claude Code 只列设置里的那一款，不再是写死的几款
+  const roles = followRoles();
+  roles[4] = { ...roles[4], model: 'claude-opus-5-7', pinned: undefined };
+  const p = await modelPage({ catalog: null, roles, models: { claude: 'claude-opus-5-7', codexWrite: 'gpt-6.3-astra', codexReview: 'gpt-6.3-astra', gemini: 'gemini-4-neon-high' } });
+  await p.openRole('helper');
+  assert.deepEqual(valuesOf(p.dlg.sel()), ['claude-opus-5-7', '__own__']);
+  assert.equal(p.dlg.sel().querySelectorAll('option')[0].textContent, 'Opus 5.7');
+  assert.equal(p.dlg.follow().hidden, true);
+  assert.equal(allText(p.dlg.listNote()), '正在问各家能用哪些模型…');
+
+  // 2) 没能查到名单：写原因和做法
+  const cat = newCatalog();
+  cat.engines.codex = { models: [{ id: 'gpt-6.3-astra', label: 'gpt-6.3-astra', family: 'gpt-astra', latest: true }], detected: false, error: '没登录', cli: 'codex', version: null };
+  const q = await modelPage({ catalog: cat });
+  await q.openRole('backend');
+  assert.equal(q.dlg.listNote().className, 'model-note warn');
+  assert.equal(allText(q.dlg.listNote()), '没能从 Codex 查到能用的模型（没登录），先列出设置里的默认模型。可在终端运行 codex update 更新工具，再点「重新查一遍」。');
+  assert.equal(q.dlg.sel().querySelectorAll('option')[0].textContent, 'GPT-6.3 Astra', '那家没报名字的照型号推');
+
+  // 3) 职位卡：固定的在型号后面加「固定」，鼠标停上去写「不会自动换成新款」；跟最新款的什么都不加
+  const grid = q.$('badgeGrid');
+  const tag = grid.querySelector('[data-role-foot="checker"] .pin-tag');
+  assert.equal(tag.textContent, '固定');
+  assert.equal(tag.getAttribute('title'), '不会自动换成新款');
+  const kids = grid.querySelector('[data-role-foot="checker"]').children;
+  assert.equal(kids[kids.indexOf(tag) - 1].tagName, 'B', '紧跟在型号后面');
+  assert.ok(grid.querySelector('[data-role-foot="helper"] .pin-tag'));
+  assert.equal(grid.querySelector('[data-role-foot="backend"] .pin-tag'), null);
+  assert.equal(grid.querySelector('[data-role-foot="reviewer"] .pin-tag'), null);
+  assert.match(grid.querySelector('[data-role-foot="checker"]').getAttribute('aria-label'), /GPT-6\.2 Astra · 调研、核查（固定，不会自动换成新款）$/);
+  assert.doesNotMatch(grid.querySelector('[data-role-foot="backend"]').getAttribute('aria-label'), /固定/);
+  // 主编是项目经理兼任、用不到职位上的模型：职位表里固定着也不写「固定」（鼠标停上去、读屏念的也不写）
+  const editorFoot = grid.querySelector('[data-role-foot="editor"]');
+  assert.equal(editorFoot.querySelector('.pin-tag'), null);
+  assert.doesNotMatch(editorFoot.getAttribute('aria-label'), /固定/);
+  assert.doesNotMatch(editorFoot.getAttribute('title'), /固定/);
+});
+
+test('替用户挑一款时先取最新款里的第一款，不是名单里排第一的：换了工具、职位上没有型号、输入框里的示例', async () => {
+  // 名单里旧款排在前面
+  const cat = newCatalog();
+  cat.engines.codex.models.reverse(); // 6.2（旧）、6.3（最新）
+  cat.engines.claude.models.reverse(); // Opus 5.5（旧）、Haiku 5.5（最新）、Opus 5.6（最新）
+  const roles = [...followRoles(), { id: 'blank', name: '空位', engine: 'codex', engineLabel: 'Codex', mode: 'read', modeLabel: '调研、核查', model: '', color: '#7b8494', desc: '还没选模型' }];
+  const p = await modelPage({ catalog: cat, roles });
+  const { dlg, sw } = p;
+
+  // 职位弹窗：换了工具，落在那家最新款里的第一款上；示例也写它
+  await p.openRole('backend');
+  dlg.setEngine('claude');
+  assert.equal(dlg.sel().value, 'claude-haiku-5-5');
+  assert.equal(dlg.box().checked, true);
+  assert.equal(dlg.own().getAttribute('placeholder'), '模型的完整名字，比如 claude-haiku-5-5');
+  // 职位上没有型号：先替它选最新款里的第一款，保存时不固定
+  await p.openRole('blank');
+  assert.equal(dlg.sel().value, 'gpt-6.3-astra');
+  assert.equal(dlg.own().getAttribute('placeholder'), '模型的完整名字，比如 gpt-6.3-astra');
+  assert.equal(dlg.box().checked, true);
+  let post = await dlg.save();
+  assert.deepEqual([post.body.roles[7].model, post.body.roles[7].pinned], ['gpt-6.3-astra', false]);
+
+  // 卡片上的换人弹窗：一样
+  sw.open('backend');
+  sw.setEngine('Claude Code');
+  assert.equal(sw.sel().value, 'claude-haiku-5-5');
+  assert.equal(sw.box().checked, true);
+  sw.cancel();
+  sw.open('blank');
+  assert.equal(sw.sel().value, 'gpt-6.3-astra');
+  assert.equal(sw.box().checked, true);
+  post = await sw.confirm();
+  assert.deepEqual([post.body.id, post.body.model, post.body.pinned], ['blank', 'gpt-6.3-astra', false]);
+
+  // 旧后台的名单没标最新款：照旧取第一款
+  const o = await modelPage({ catalog: oldCatalog() });
+  o.sw.open('backend');
+  o.sw.setEngine('Claude Code');
+  assert.equal(o.sw.sel().value, 'claude-opus-5-6');
+});
+
+test('弹窗先开、名单晚到：已经换的工具、选的型号、填的「自己填…」、动过的勾选框都不被冲掉', async () => {
+  // 设置里的默认模型：Claude Code 是 Haiku 5.5（不是名单里排第一的），Codex 写代码和审查各一款
+  const models = { claude: 'claude-haiku-5-5', codexWrite: 'gpt-6.3-astra', codexReview: 'gpt-6.2-astra', gemini: 'gemini-4-neon-high' };
+
+  // 1) 职位弹窗，换了工具：名单到了，还是换过去的那一家、那一款，不跳回原来的，也不跳到名单里排第一的
+  let p = await modelPage({ late: true, models });
+  await p.openRole('backend');
+  assert.deepEqual(valuesOf(p.dlg.sel()), ['gpt-6.3-astra', 'gpt-6.2-astra', '__own__'], '名单没到：先列设置里的默认模型');
+  assert.deepEqual(groupsOf(p.dlg.sel()), []);
+  assert.equal(allText(p.dlg.listNote()), '正在问各家能用哪些模型…');
+  assert.equal(p.dlg.follow().hidden, true);
+  p.dlg.setEngine('claude');
+  assert.equal(p.dlg.sel().value, 'claude-haiku-5-5');
+  await p.arrive();
+  assert.deepEqual(groupsOf(p.dlg.sel()), [['最新款', ['claude-opus-5-6', 'claude-haiku-5-5']], ['旧款', ['claude-opus-5-5']]], '名单到了');
+  assert.equal(p.dlg.engine().value, 'claude');
+  assert.equal(p.dlg.sel().value, 'claude-haiku-5-5');
+  assert.equal(p.dlg.box().checked, true);
+  let post = await p.dlg.save();
+  assert.deepEqual([post.body.roles[1].engine, post.body.roles[1].model, post.body.roles[1].pinned], ['claude', 'claude-haiku-5-5', false]);
+
+  // 2) 职位弹窗，填了「自己填…」：名单到了，输入框还开着、填的字还在
+  p = await modelPage({ late: true, models });
+  await p.openRole('backend');
+  p.dlg.typeOwn('gpt-9-custom');
+  await p.arrive();
+  assert.deepEqual(groupsOf(p.dlg.sel()), [['最新款', ['gpt-6.3-astra']], ['旧款', ['gpt-6.2-astra']]], '名单到了');
+  assert.equal(p.dlg.sel().value, '__own__');
+  assert.equal(p.dlg.own().hidden, false);
+  assert.equal(p.dlg.own().value, 'gpt-9-custom');
+  assert.equal(p.dlg.follow().hidden, true);
+  assert.equal(p.dlg.fixedNote().textContent, '固定用这一款，不会自动换');
+  post = await p.dlg.save();
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].pinned], ['gpt-9-custom', true]);
+
+  // 3) 职位弹窗，改了勾选框（名单在的时候才有勾选框）：点了「重新查一遍」，等的时候改了勾选框，名单回来不改回去。
+  //    每次回来的名单都比原来多一款，下拉框跟着变了才算真的重画过
+  p = await modelPage({ models });
+  const askAgain = () => {
+    p.hold();
+    p.dlg.listNote().querySelector('button').fire('click'); // 重新查一遍
+  };
+  await p.openRole('helper');
+  assert.equal(p.dlg.box().checked, false, '固定的职位：不勾');
+  askAgain();
+  p.dlg.setFollow(true);
+  const more = newCatalog();
+  more.engines.claude.models.push({ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', family: 'claude-sonnet', latest: true, efforts: EFFORTS5 });
+  await p.arrive(more);
+  assert.deepEqual(groupsOf(p.dlg.sel()), [['最新款', ['claude-opus-5-6', 'claude-haiku-5-5', 'claude-sonnet-5-5']], ['旧款', ['claude-opus-5-5']]], '名单回来了');
+  assert.equal(p.dlg.sel().value, 'claude-opus-5-6');
+  assert.equal(p.dlg.follow().hidden, false);
+  assert.equal(p.dlg.box().checked, true, '用户勾上的，名单回来不能照职位原来的改回不勾');
+  post = await p.dlg.save();
+  assert.deepEqual([post.body.roles[4].model, post.body.roles[4].pinned], ['claude-opus-5-6', false]);
+  // 反过来：没固定的职位把勾去掉，名单回来不替他勾回去
+  await p.openRole('backend');
+  assert.equal(p.dlg.box().checked, true);
+  askAgain();
+  p.dlg.setFollow(false);
+  const wider = newCatalog();
+  wider.engines.codex.models.push({ id: 'gpt-6.3-sol', label: 'GPT-6.3-Sol', family: 'gpt-sol', latest: true, efforts: ['medium', 'high'] });
+  await p.arrive(wider);
+  assert.deepEqual(groupsOf(p.dlg.sel()), [['最新款', ['gpt-6.3-astra', 'gpt-6.3-sol']], ['旧款', ['gpt-6.2-astra']]], '名单回来了');
+  assert.equal(p.dlg.sel().value, 'gpt-6.3-astra');
+  assert.equal(p.dlg.follow().hidden, false);
+  assert.equal(p.dlg.box().checked, false, '用户去掉的勾，名单回来不能勾回去');
+  // 再查一遍，这时出了更新的一款、现在这一款成了旧款：用户说过不自动换，还是固定
+  askAgain();
+  const newer = newCatalog();
+  newer.engines.codex.models = [
+    { id: 'gpt-6.4-astra', label: 'GPT-6.4-Astra', family: 'gpt-astra', latest: true, efforts: ['medium', 'high', 'xhigh'] },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', family: 'gpt-astra', latest: false, efforts: ['medium', 'high', 'xhigh'] },
+  ];
+  await p.arrive(newer);
+  assert.deepEqual(groupsOf(p.dlg.sel()), [['最新款', ['gpt-6.4-astra']], ['旧款', ['gpt-6.3-astra']]]);
+  assert.equal(p.dlg.sel().value, 'gpt-6.3-astra');
+  assert.equal(p.dlg.fixedNote().textContent, '固定用这一款，不会自动换', '用户说了不自动换：不写「稍后会自动换上」');
+  post = await p.dlg.save();
+  assert.deepEqual([post.body.roles[1].model, post.body.roles[1].pinned], ['gpt-6.3-astra', true]);
+
+  // 4) 卡片上的换人弹窗，选了别的型号：名单到了还是选的那一款
+  p = await modelPage({ late: true, models });
+  p.sw.open('backend');
+  assert.deepEqual(valuesOf(p.sw.sel()), ['gpt-6.3-astra', 'gpt-6.2-astra']);
+  assert.deepEqual(groupsOf(p.sw.sel()), []);
+  p.sw.pick('gpt-6.2-astra');
+  await p.arrive();
+  assert.deepEqual(groupsOf(p.sw.sel()), [['最新款', ['gpt-6.3-astra']], ['旧款', ['gpt-6.2-astra']]], '名单到了');
+  assert.equal(p.sw.sel().value, 'gpt-6.2-astra');
+  assert.equal(p.sw.note().textContent, '固定用这一款，不会自动换');
+  post = await p.sw.confirm();
+  assert.deepEqual([post.body.id, post.body.engine, post.body.model, post.body.pinned], ['backend', 'codex', 'gpt-6.2-astra', true]);
+
+  // 5) 卡片上的换人弹窗，换了工具：名单到了还是换过去的那一家、那一款
+  p = await modelPage({ late: true, models });
+  p.sw.open('reviewer');
+  p.sw.setEngine('Claude Code');
+  assert.equal(p.sw.sel().value, 'claude-haiku-5-5');
+  await p.arrive();
+  assert.deepEqual(groupsOf(p.sw.sel()), [['最新款', ['claude-opus-5-6', 'claude-haiku-5-5']], ['旧款', ['claude-opus-5-5']]], '名单到了');
+  assert.equal(p.sw.engineOn(), 'Claude Code');
+  assert.equal(p.sw.sel().value, 'claude-haiku-5-5');
+  assert.equal(p.sw.box().checked, true);
+  post = await p.sw.confirm();
+  assert.deepEqual([post.body.id, post.body.engine, post.body.model, post.body.pinned], ['reviewer', 'claude', 'claude-haiku-5-5', false]);
 });

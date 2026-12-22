@@ -231,23 +231,60 @@ function toast(text, err = false) {
   $('toasts').append(t);
   setTimeout(() => t.remove(), err ? 5000 : 2600);
 }
+// 模型的显示名字，不写死对照表（出了新款不用改这里）：
+// 1. Antigravity 的型号最后一段是思考档位（gemini-4-neon-high）：只写名字、不写版本号，中、高两档不加字，
+//    很高写「（深度思考）」，低写「（低）」。Neon、Helium、Carbon、Hydrogen 以及以后的新名字都照这个来
+// 2. GPT 的型号先照型号推（gpt-6.3-astra → GPT-6.3 Astra）：Codex 报的名字中间是横杠（GPT-6.3-Astra），页面一直写空格
+// 3. 各家报上来的名字（后台从模型名单里取，在 S.modelLabels 里）
+// 4. 照型号的写法推：claude-opus-5-6 → Opus 5.6，claude-haiku-4-5-20251001 → Haiku 4.5（日期不写）
+// 5. 认不出的原样显示
+const MODEL_LEVEL_TEXT = { low: '（低）', medium: '', high: '', xhigh: '（深度思考）' };
+const capWord = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// 型号按 - 拆开的各段（去掉开头那家的名字）：纯数字和带点的数字是版本，连着的几段版本用点连起来；6 位以上的纯数字是日期，不要
+function modelWords(parts) {
+  const out = [];
+  let lastWasVersion = false;
+  for (const p of parts) {
+    if (/^\d{6,}$/.test(p)) continue;
+    const isVersion = /^\d+(\.\d+)*$/.test(p);
+    if (isVersion && lastWasVersion) out[out.length - 1] += '.' + p;
+    else out.push(isVersion ? p : capWord(p));
+    lastWasVersion = isVersion;
+  }
+  return out;
+}
+function modelParts(m) {
+  const parts = String(m || '').split('-');
+  // 只认小写字母、数字和版本里的点；带别的符号的（比如方括号）不猜
+  return parts.length > 1 && parts.every((p) => /^[a-z0-9]+(\.\d+)*$/.test(p)) ? parts : null;
+}
+// Antigravity 带思考档位的型号 → 名字；不是这种写法的给空字符串
+function leveledModelName(m) {
+  const parts = modelParts(m);
+  const level = parts ? MODEL_LEVEL_TEXT[parts[parts.length - 1]] : undefined;
+  if (!parts || parts[0] !== 'gemini' || typeof level !== 'string') return '';
+  const names = modelWords(parts.slice(1, -1)).filter((w) => !/^\d/.test(w));
+  return names.length ? `${capWord(parts[0])} ${names.join(' ')}${level}` : '';
+}
+// 照型号的写法推一个名字；推不出来给空字符串
+function guessModelName(m) {
+  const parts = modelParts(m);
+  if (!parts) return '';
+  const words = modelWords(parts.slice(1));
+  if (!words.length) return '';
+  if (parts[0] === 'claude') return words.join(' ');
+  if (parts[0] === 'gpt') return /^\d/.test(words[0]) ? [`GPT-${words[0]}`, ...words.slice(1)].join(' ') : `GPT ${words.join(' ')}`;
+  if (parts[0] === 'gemini') return `${capWord(parts[0])} ${words.join(' ')}`;
+  return '';
+}
+// GPT 的型号照型号推出来的名字（上面第 2 条）；不是 GPT 的、推不出来的给空字符串。
+// 团队页的模型下拉框（roles.js 的 modelText）也先用它，两处名字才一致。
+// 下拉框不用第 1 条：Antigravity 的中、高两档在下拉框里要分得开，那里照旧写它自己报的名字
+const gptModelName = (m) => (/^gpt-/.test(String(m || '')) ? guessModelName(m) : '');
 function prettyModel(m) {
-  const map = {
-    'claude-opus-5-5': 'Opus 5.5',
-    'claude-sonnet-5-5': 'Sonnet 5.5',
-    'claude-fable-5-2': 'Fable 5.2',
-    'gpt-6.3-astra': 'GPT-6.3 Astra',
-    'gpt-6.2-astra': 'GPT-6.2 Astra',
-    'gpt-6.2-sol': 'GPT-6.2 Sol',
-    'gemini-4-neon-medium': 'Gemini Neon',
-    'gemini-4-neon-high': 'Gemini Neon',
-    'gemini-4-neon-xhigh': 'Gemini Neon（深度思考）',
-    'gemini-helium-medium': 'Gemini Helium',
-    'gemini-helium-high': 'Gemini Helium',
-    'gemini-helium-xhigh': 'Gemini Helium（深度思考）',
-  };
-  // 没写在上面的，用各家报上来的名字（后台从模型列表里取）
-  return map[m] || S.modelLabels?.[m] || m || '';
+  if (!m) return '';
+  const told = S.modelLabels?.[m];
+  return leveledModelName(m) || gptModelName(m) || (told && told !== m ? told : '') || guessModelName(m) || m;
 }
 // 思考强度：和团队页的选项一样的说法
 const EFFORT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '极高', ultra: '最高' };

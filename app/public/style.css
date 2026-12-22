@@ -512,6 +512,12 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .model-note { font-size: 12px; line-height: 1.5; color: var(--ink3); }
 .model-note.warn { color: var(--st-review); }
 .model-note code { font-size: 11.5px; color: var(--ink2); }
+/* 模型下拉框下面的勾选框「出了新款自动换上」（职位弹窗和卡片上的换人弹窗共用）；字多了在窄弹窗里自己换行 */
+.model-follow { display: flex; align-items: flex-start; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: var(--ink2); cursor: pointer; }
+.model-follow input { flex: none; width: auto; margin: 3px 0 0; padding: 0; box-shadow: none; accent-color: var(--accent); }
+.model-follow span { min-width: 0; }
+.model-follow input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.model-follow:has(input:disabled) { cursor: default; opacity: 0.6; }
 
 /* 冻结 */
 .snow { width: 12px; height: 12px; flex: none; }
@@ -833,6 +839,9 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 .badge-foot .edot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--eng); }
 .badge-foot b { flex: none; max-width: calc(100% - 13px); color: var(--ink2); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge-foot .mode { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 固定了型号的职位：型号后面一个小小的「固定」（鼠标停上去写「不会自动换成新款」）。型号名字长的时候给它留出位置 */
+.badge-foot .pin-tag { flex: none; padding: 0 5px; border-radius: 5px; font-size: 10.5px; line-height: 16px; background: var(--sunk); color: var(--ink3); white-space: nowrap; }
+.badge-foot b:has(+ .pin-tag) { max-width: calc(100% - 13px - 38px); }
 .badge.health-bad .badge-card {
   box-shadow: 0 0 0 1.5px var(--st-blocked), 0 14px 30px color-mix(in srgb, var(--st-blocked) 16%, transparent), 0 2px 4px rgba(28, 34, 80, 0.05);
 }

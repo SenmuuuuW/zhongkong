@@ -2,7 +2,6 @@
 // 职位页：工牌样式的职位卡，点开可以改名字、职责、模型、头像，也能新建。
 (() => {
   // 模型下拉框的选项：后台问各家要的（/api/models，按你的账号能用的给）。还没拿到时先用设置里的默认模型顶着
-  const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
   let catalog = null;
   let catalogLoad = null;
   function loadCatalog(refresh = false) {
@@ -15,11 +14,53 @@
     return catalogLoad;
   }
   const fallbackModels = (engine) =>
-    [...new Set(engine === 'claude' ? CLAUDE_MODELS : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : [S.models?.gemini])]
+    [...new Set(engine === 'claude' ? [S.models?.claude] : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : [S.models?.gemini])]
       .filter(Boolean)
       .map((id) => ({ id, label: prettyModel(id) }));
   const engineModels = (engine) => catalog?.engines?.[engine]?.models || fallbackModels(engine);
-  // 思考强度：Codex 按所选模型支持的给；后台跑的 Claude Code 是 低 到 极高
+  // 下拉框里一款模型写什么：GPT 的先照型号推（和别处显示的一样，见 app.js 的 prettyModel）；其余那家报了名字就用它的，没报就照型号推
+  const modelText = (m) => gptModelName(m.id) || (m.label && m.label !== m.id ? m.label : prettyModel(m.id));
+  // 要替用户挑一款时（换了工具、职位上没有型号、输入框的示例）：先取最新款里的第一款，名单没标最新款就取第一款
+  const firstModel = (list) => list.find((m) => m.latest) || list[0] || null;
+  // 名单里标没标哪些是最新款（latest）。旧后台不标：下拉框不分组，也没有「出了新款自动换上」
+  const marksLatest = (list) => list.some((m) => typeof m.latest === 'boolean');
+  // 下拉框的选项：标了最新款的分「最新款」「旧款」两组（没有旧款就只有一组），没标的照原样列。职位弹窗和换人弹窗共用
+  function modelOptions(list) {
+    const opt = (m) => h('option', { value: m.id, text: modelText(m) });
+    if (!marksLatest(list)) return list.map(opt);
+    const latest = list.filter((m) => m.latest);
+    const old = list.filter((m) => !m.latest);
+    return [latest.length ? h('optgroup', { label: '最新款' }, latest.map(opt)) : null, old.length ? h('optgroup', { label: '旧款' }, old.map(opt)) : null].filter(Boolean);
+  }
+  // 「出了新款自动换上」那一行怎么显示、保存时 pinned（固定用这一款，不自动换）带什么。职位弹窗和换人弹窗共用。
+  //   own：选的是「自己填…」；orig：现在选的就是打开时那一家、那一款（动没动过下拉框都算）；same：orig 而且没动过下拉框；
+  //   pinned：职位现在是不是固定的；follow：用户自己动过勾选框的话，是他勾的结果（true / false），没动过不传
+  // 返回 { kind, pinned, checked, newer }：
+  //   follow   选的是最新款：显示勾选框，勾上 = 不固定。勾没勾（checked）：用户动过就听用户的；没动过时，
+  //            还是打开时那一款照职位现在的（固定的不勾），改选了别的最新款默认勾上
+  //   fixed    选的是旧款、自己填的、名单里没有的：写「固定用这一款，不会自动换」
+  //   pending  打开时就是旧款、没固定、也没动过下拉框（后台还没轮到给它换）：写「有新款 …，稍后会自动换上」，保存时不把它变成固定
+  //   none     什么都不显示：名单没标最新款（旧后台）；或者打开时那一款不在名单里、没固定、也没动过。保存时 pinned 照原来的
+  function followInfo({ engine, model, own = false, same = false, orig = same, pinned = false, follow }) {
+    const list = engineModels(engine);
+    const known = marksLatest(list);
+    if (own) return { kind: known ? 'fixed' : 'none', pinned: true };
+    if (!known) return { kind: 'none', pinned: same ? pinned : false };
+    const m = list.find((x) => x.id === model);
+    if (m?.latest) {
+      const checked = typeof follow === 'boolean' ? follow : orig ? !pinned : true;
+      return { kind: 'follow', checked, pinned: !checked };
+    }
+    // 用户自己把勾去掉过（follow 是 false）：就是要固定。之后名单重新查回来、这一款成了旧款，也不改回「稍后会自动换上」
+    if (same && !pinned && follow !== false) {
+      if (!m) return { kind: 'none', pinned: false };
+      return { kind: 'pending', pinned: false, newer: list.find((x) => x.latest && x.family && x.family === m.family) || null };
+    }
+    return { kind: 'fixed', pinned: true };
+  }
+  const followText = (f) =>
+    f.kind === 'pending' ? (f.newer ? `有新款 ${modelText(f.newer)}，稍后会自动换上` : '有新款，稍后会自动换上') : f.kind === 'fixed' ? '固定用这一款，不会自动换' : '';
+  // 思考强度：按所选型号的 efforts 给；后台没给这个字段的（旧后台、名单里没有的型号）用下面的默认；给了空的就是这一款调不了，那一行收起
   const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
   const CODEX_EFFORTS = ['medium', 'high', 'xhigh', 'ultra'];
   const EFFORT_TEXT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '极高', ultra: '最高' };
@@ -29,16 +70,21 @@
   const MEETING_FIXED = { has: (id) => MEETING_COVERED.has(id) || MEETING_NO_JOIN.has(id) };
   const isEngineOff = (e) => (window.teamSwitch ? window.teamSwitch.isEngineOff(e) : !!S.enginesOff?.[e] || S.pauses?.[e]?.window === 'off');
   const hasEffortFor = (engine, mode) => engine === 'codex' || (engine === 'claude' && mode !== 'self');
-  const effortListFor = (engine, modelId) =>
-    engine === 'codex' ? engineModels('codex').find((m) => m.id === modelId)?.efforts || CODEX_EFFORTS : engine === 'claude' ? CLAUDE_EFFORTS : [];
+  const effortListFor = (engine, modelId) => {
+    if (engine !== 'codex' && engine !== 'claude') return [];
+    const own = engineModels(engine).find((m) => m.id === modelId)?.efforts;
+    return Array.isArray(own) ? own : engine === 'codex' ? CODEX_EFFORTS : CLAUDE_EFFORTS;
+  };
   function defaultEffortFor(engine, modelId, cur, saved) {
     const list = effortListFor(engine, modelId);
     if (!list.length) return '';
     if (list.includes(cur)) return cur;
     if (list.includes(saved)) return saved;
-    if (engine === 'claude') return 'high';
+    if (engine === 'claude' && list.includes('high')) return 'high';
     return list.includes('xhigh') ? 'xhigh' : list[list.length - 1];
   }
+  // 用不到职位上模型的：项目经理自己，和会议里有固定席位或不参会的兼任职位。模型在项目经理那边切换，这里不让选，也不显示「出了新款自动换上」
+  const modelUnusedFor = (engine, mode, roleId, isMain) => engine === mainEngine() && mode === 'self' && (!!isMain || MEETING_FIXED.has(roleId));
   function friendlyErr(err) {
     const status = err?.status;
     const msg = String(err?.message || '').trim();
@@ -140,13 +186,17 @@
     const pmEng = r.main && hasMain ? S.main.engine : r.engine;
     const pmEngName = ENGINE_NAME[pmEng] || pmEng;
     const model = prettyModel(r.model);
+    // 固定了型号的（pinned）：型号后面一个小小的「固定」；跟最新款的什么都不加。
+    // 用不到职位上模型的兼任职位（模型在项目经理那边切换）也不加
+    const pinned = !!r.pinned && !r.main && !modelUnusedFor(r.engine, r.mode, r.id, r.main);
+    const pinTip = pinned ? '不会自动换成新款' : '';
     const baseTip = [model, r.modeLabel].filter(Boolean).join(' · ');
     const offTip = isOff ? `${ENGINE_NAME[r.engine]} 已停用，派给它的活会换别家做` : '';
     const footTip = r.main
       ? hasMain
         ? `项目经理现在用 ${pmEngName}，点「换一家」可切换到别家`
         : `${r.name}就是跟你对话的那位，只能用 Claude Code`
-      : [baseTip, offTip, healthTip].filter(Boolean).join('\n');
+      : [baseTip, pinned ? `固定用这一款，${pinTip}` : '', offTip, healthTip].filter(Boolean).join('\n');
     const footAttrs = r.main
       ? {
           class: hasMain ? 'badge-foot msw-role-foot' : 'badge-foot locked',
@@ -159,7 +209,7 @@
           'data-role-foot': r.id,
           'aria-haspopup': 'dialog',
           'aria-expanded': 'false',
-          'aria-label': `更换「${r.name}」的工具或模型：${baseTip}`,
+          'aria-label': `更换「${r.name}」的工具或模型：${baseTip}${pinned ? `（固定，${pinTip}）` : ''}`,
           title: footTip,
           onclick: (e) => {
             e.stopPropagation();
@@ -199,6 +249,7 @@
         : [
             h('span', { class: 'edot' + (isOff ? ' off' : ''), style: isOff ? null : { '--eng': ENGINE_COLOR[r.engine] } }),
             h('b', { text: model }),
+            pinned ? h('span', { class: 'pin-tag', text: '固定', title: pinTip }) : null,
             r.modeLabel ? h('span', { class: 'mode', text: `· ${r.modeLabel}` }) : null,
           ];
     const el = h(
@@ -600,10 +651,21 @@
     const OWN = '__own__';
     const origModel = r.model || '';
     let curModel = origModel;
-    const modelSel = h('select');
-    const modelOwn = h('input', { placeholder: '模型的完整名字，比如 gpt-6.2-sol', spellcheck: 'false', autocomplete: 'off', hidden: true });
+    // 「模型」两个字用 label 连到这个下拉框（按 id）；「自己填…」的输入框没有看得见的名字，写在 aria-label 里
+    const modelSel = h('select', { id: 'roleModelSel' });
+    // 示例写这一家最新款里的第一款（syncModels 里填），不写死型号
+    const modelOwn = h('input', { placeholder: '模型的完整名字', 'aria-label': '模型的完整名字', spellcheck: 'false', autocomplete: 'off', hidden: true });
     const modelNote = h('small', { class: 'model-note' });
-    const model = h('div', { class: 'model-pick' }, modelSel, modelOwn, modelNote);
+    // 出了新款自动换上：勾上 = 跟最新款（不带 pinned）；选了旧款、自己填的，勾选框收起，换成一句话（followInfo）
+    const origPinned = !!r.pinned;
+    let modelPicked = false; // 动过模型下拉框、填过「自己填…」没有
+    let followTouched = false; // 用户自己动过勾选框没有：动过以后勾没勾都听他的，换型号、名单晚到都不改
+    const followBox = h('input', { type: 'checkbox' });
+    followBox.checked = !origPinned;
+    followBox.addEventListener('change', () => (followTouched = true));
+    const followRow = h('label', { class: 'model-follow' }, followBox, h('span', { text: '出了新款自动换上' }));
+    const followNote = h('small', { class: 'model-note' });
+    const model = h('div', { class: 'model-pick' }, modelSel, modelOwn, followRow, followNote, modelNote);
     const modelHint = h('span', { text: `${inMainApp('中')}切换`, style: { display: 'block', padding: '7px 0', fontSize: '13px', fontWeight: '400', color: 'var(--ink2)' } });
     const refreshLink = h('button', {
       class: 'link',
@@ -616,6 +678,8 @@
         syncModels();
       },
     });
+    // 「更新工具再重新查」这半句只在确实用得上的时候写：名单没查到，或者职位上的型号不在名单里
+    const howToUpdate = (info) => (info?.cli ? ['可在终端运行', ' ', h('code', { text: `${info.cli} update` }), ' 更新工具，再点「', refreshLink, '」。'] : ['可以点「', refreshLink, '」。']);
     const noteModels = () => {
       const info = catalog?.engines?.[r.engine];
       const listed = engineModels(r.engine).some((m) => m.id === curModel);
@@ -623,51 +687,78 @@
       modelNote.className = 'model-note';
       if (modelSel.value === OWN) return fill(modelNote, '填模型的完整名字。填错了派活时会失败，可以先在终端里试一下。');
       if (!catalog || !info) return fill(modelNote, '正在问各家能用哪些模型…');
-      if (curModel && !listed && info?.detected) {
+      // 旧后台（还没重开）给 Claude Code 的是一份固定名单，带 fixed：没什么可说的，不写
+      if (info.fixed) return fill(modelNote);
+      if (!info.detected) {
         modelNote.className = 'model-note warn';
-        return fill(modelNote, `${who} 报上来的、你的账号能用的模型里没有它，派给这个职位的活可能会失败，建议换一个。要是它是刚出的新模型，可在终端运行`, ' ', h('code', { text: `${info.cli} update` }), ' 更新工具，再点「', refreshLink, '」。');
+        return fill(modelNote, `没能从 ${who} 查到能用的模型${info.error ? `（${info.error}）` : ''}，先列出设置里的默认模型。`, ...howToUpdate(info));
       }
-      if (info?.fixed) return fill(modelNote, `${who} 没有查模型列表的办法，这里列的是常用的几个。`);
-      if (info && !info.detected) {
+      if (curModel && !listed) {
         modelNote.className = 'model-note warn';
-        return fill(modelNote, `没能从 ${who} 查到模型列表（${info.error}），先列出设置里的默认模型。`, ' ', refreshLink);
+        return fill(modelNote, `${who} 报上来的、你的账号能用的模型里没有它，派给这个职位的活可能会失败，建议换一个。要是它是刚出的新模型，`, ...howToUpdate(info));
       }
-      const ver = info?.version ? `当前版本 ${info.version}，` : '';
-      fill(modelNote, `列表是 ${who} 按你的账号给的（${ver}${ago(catalog.at)} 查的）。缺新模型可在终端运行`, ' ', h('code', { text: `${info.cli} update` }), ' 更新工具，再点「', refreshLink, '」。');
+      fill(modelNote, `名单是 ${who} 按你的账号给的（${ago(catalog.at)}查的），出了新款会自动出现在这里。`, ' ', refreshLink);
+    };
+    // 现在选的就是打开时那一家、那一款（动没动过下拉框都算）
+    const origChoice = () => r.engine === startEngine && modelSel.value !== OWN && curModel === origModel;
+    const followNow = () =>
+      followInfo({
+        engine: r.engine,
+        model: curModel,
+        own: modelSel.value === OWN,
+        same: !modelPicked && origChoice(),
+        orig: origChoice(),
+        pinned: origPinned,
+        follow: followTouched ? followBox.checked : undefined,
+      });
+    const syncFollow = () => {
+      const f = followNow();
+      // 勾选框照规则摆（用户动过的话 followInfo 给回来的就是他勾的）；保存时也是这一套
+      if (f.kind === 'follow') followBox.checked = f.checked;
+      followRow.hidden = f.kind !== 'follow';
+      followNote.hidden = f.kind !== 'fixed' && f.kind !== 'pending';
+      followNote.textContent = followText(f);
     };
     const syncModels = () => {
       const list = engineModels(r.engine);
       const listed = list.some((m) => m.id === curModel);
-      const opts = list.map((m) => h('option', { value: m.id, text: m.label && m.label !== m.id ? m.label : prettyModel(m.id) }));
-      if (curModel && !listed) opts.unshift(h('option', { value: curModel, text: `${prettyModel(curModel)}（不在列表里）` }));
+      const first = firstModel(list);
+      const opts = modelOptions(list);
+      if (curModel && !listed) opts.unshift(h('option', { value: curModel, text: `${prettyModel(curModel)}（不在名单里）` }));
       opts.push(h('option', { value: OWN, text: '自己填…' }));
       fill(modelSel, opts);
-      modelSel.value = modelOwn.hidden ? curModel || list[0]?.id || OWN : OWN;
+      modelSel.value = modelOwn.hidden ? curModel || first?.id || OWN : OWN;
       modelOwn.hidden = modelSel.value !== OWN;
       if (modelSel.value !== OWN) curModel = modelSel.value;
+      modelOwn.setAttribute('placeholder', first?.id ? `模型的完整名字，比如 ${first.id}` : '模型的完整名字');
       noteModels();
+      syncFollow();
       syncEffort();
     };
     modelSel.addEventListener('change', () => {
+      modelPicked = true;
       modelOwn.hidden = modelSel.value !== OWN;
       if (modelSel.value === OWN) {
         modelOwn.value = curModel;
         setTimeout(() => modelOwn.focus(), 0);
       } else curModel = modelSel.value;
       noteModels();
+      syncFollow();
       syncEffort();
     });
     modelOwn.addEventListener('input', () => {
+      modelPicked = true;
       curModel = modelOwn.value.trim();
       syncEffort();
     });
     const effort = h('select');
-    const hasEffort = () => hasEffortFor(r.engine, r.mode);
+    // 所选型号调不了思考强度（efforts 是空的）时，那一行也收起，保存时不带 effort
+    const hasEffort = () => hasEffortFor(r.engine, r.mode) && effortList().length > 0;
     const effortList = () => effortListFor(r.engine, curModel);
     const syncEffort = () => {
       const list = effortList();
       const keep = defaultEffortFor(r.engine, curModel, effort.value, r.effort);
-      fill(effort, list.map((e) => h('option', { value: e, text: EFFORT_TEXT[e] })));
+      fill(effort, list.map((e) => h('option', { value: e, text: EFFORT_TEXT[e] || e })));
       effort.value = keep;
       effortRow.hidden = !hasEffort();
     };
@@ -681,7 +772,8 @@
     const syncModel = () => {
       const bg = r.mode !== 'self';
       const pmEng = mainEngine();
-      const fixed = r.engine === pmEng && !bg && (mainBox.checked || MEETING_FIXED.has(r.id));
+      // 模型那一整块（下拉框、「出了新款自动换上」、名单说明）一起收起，只留一句在哪里切换
+      const fixed = modelUnusedFor(r.engine, r.mode, r.id, mainBox.checked);
       model.hidden = fixed;
       modelHint.hidden = !fixed;
       mainRow.hidden = r.engine !== pmEng || bg;
@@ -759,9 +851,9 @@
       fill(mode, modes.map((m) => h('option', { value: m, text: MODE_LABEL[m] || m })));
       if (!modes.includes(r.mode)) r.mode = modes[0];
       mode.value = r.mode;
-      // 换了工具才换成那个工具的第一个模型；换回原来的工具时恢复职位上填的（哪怕不在列表里）
+      // 换了工具才换成那个工具最新款里的第一款；换回原来的工具时恢复职位上填的（哪怕不在名单里）
       const list = engineModels(r.engine);
-      if (!list.some((m) => m.id === curModel)) curModel = r.engine === startEngine ? origModel : list[0]?.id || '';
+      if (!list.some((m) => m.id === curModel)) curModel = r.engine === startEngine ? origModel : firstModel(list)?.id || '';
       modelOwn.hidden = true;
       syncModels();
       syncModel();
@@ -847,8 +939,10 @@
       // 模型那一项藏起来的（主控、会议席位的 Claude Code 职位）照旧用职位上原来的
       if (!model.hidden) r.model = modelSel.value === OWN ? modelOwn.value.trim() : modelSel.value;
       if (!model.hidden && !r.model) throw new Error('请选一个模型，或者在「自己填…」里写上模型名');
+      // 明确带上固定不固定（true / false）；模型那一项藏起来的照职位上原来的。别的职位的 pinned 在快照里，原样带回去
+      r.pinned = model.hidden ? origPinned : followNow().pinned;
       r.mode = mode.value;
-      if (hasEffort()) r.effort = effort.value;
+      if (hasEffort() && effort.value) r.effort = effort.value;
       else delete r.effort;
       if (r.engine === mainEngine() && r.mode === 'self' && mainBox.checked) r.main = true;
       else delete r.main;
@@ -950,7 +1044,7 @@
         h('div', { class: 'field role-doc' }, h('label', { for: 'roleDocText', text: '详细职责说明' }), docInput,
           h('div', { class: 'role-doc-note' }, docNote, docReset)),
         h('div', { class: 'row2' }, h('label', { class: 'field' }, h('span', { text: '使用工具' }), engine), h('label', { class: 'field' }, h('span', { text: '工作方式' }), mode)),
-        h('div', { class: 'row2' }, h('div', { class: 'field' }, h('span', { text: '模型' }), model, modelHint), effortRow),
+        h('div', { class: 'row2' }, h('div', { class: 'field' }, h('span', {}, h('label', { for: 'roleModelSel', text: '模型' })), model, modelHint), effortRow),
         coverRow,
         mainRow,
         note,
@@ -988,6 +1082,11 @@
     loadCatalog,
     hasCatalog: () => !!catalog,
     engineModels,
+    firstModel,
+    modelOptions,
+    followInfo,
+    followText,
+    modelUnused: modelUnusedFor,
     hasEffort: hasEffortFor,
     effortList: effortListFor,
     defaultEffort: defaultEffortFor,

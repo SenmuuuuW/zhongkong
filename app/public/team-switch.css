@@ -388,9 +388,21 @@
   gap: 4px;
   margin-bottom: 10px;
 }
+/* 模型那一格：名字和下拉框包在一个 label 里，下面再跟「出了新款自动换上」 */
+.ts-field-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .ts-lbl {
   font-size: 12px;
   font-weight: 500;
+  color: var(--ink2);
+}
+/* 用不到职位上模型的兼任职位：下拉框的位置只写一句在哪里切换（同职位弹窗） */
+.ts-model-hint {
+  padding: 5px 0;
+  font-size: 12.5px;
   color: var(--ink2);
 }
 .ts-field select {
