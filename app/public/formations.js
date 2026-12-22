@@ -11,14 +11,14 @@
   const INFO = {
     单挑: ['一个 AI 从头做到尾。', '适合：不难的活，先用它。'],
     写审改: ['一个写，一个审，再改一次。', '适合：错不起的活。'],
-    循环: ['做完就查，不行再改。'],
+    循环: ['做完就查，不行再改。', '适合：能自动判对错的活。'],
     蜂群: ['拆开一起做。'],
     赛马: ['几家各做一份，留最好的。'],
     攻防: ['一个写，一个专门挑错。'],
     图纸: ['先画清楚，你点头再动手。'],
   };
-  const PART = { ...PART_SHORT, fix: '改' };
-  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer' };
+  const PART = { ...PART_SHORT, fix: '改', again: '再改' };
+  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer' };
 
   // ---------- 读数据 ----------
   // 节奏和任务面板里看一局一样（runs.js 的 load）：跟着页面的刷新走，不另起定时器。有局在跑时隔 5 秒读一次；
@@ -147,7 +147,7 @@
       const told = run?.seats?.[s.seat]?.engine;
       let by = { engine: who.r?.engine };
       if (s.engine) by = s;
-      else if (part === 'fix' && wrote) by = wrote;
+      else if (['fix', 'again'].includes(part) && wrote) by = wrote;
       else if (told) by = { engine: told };
       else if (now && (!run || now.role === who.r?.id)) by = { engine: now.engine, cover: !!who.r && who.r.engine !== now.engine };
       const r = roleOnEngine(who.r || { id: '' }, by.engine);
@@ -263,7 +263,9 @@
     if (run.status === 'done') return `共 ${cast.length} 步`;
     const at = cast.find((p) => p.state !== 'done' && p.state !== 'skipped');
     if (run.status === 'running') return at ? `第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，正在收尾';
-    return at ? `停在第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
+    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」
+    const last = cast.filter((p) => !['', 'planned', 'skipped'].includes(p.state)).at(-1) || at;
+    return at ? `停在第 ${last.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
   }
   function whereEl(run, cast, known) {
     const title = words(run.taskTitle);

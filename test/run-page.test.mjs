@@ -256,7 +256,7 @@ test('开局：别的对话正在做的先问一声，带上 take 才接手；�
 test('开不成时把命令的原话换成一句能看懂的，认不出来的给一句兜底', async (t) => {
   const f = await page(t);
   for (const [said, want] of [
-    ['「循环」要有登记过的验收命令。先用 zk-check --allow <名字> -- <命令> 登记，再带上 --check <名字>。\n用法：\n  zk run <单挑|写审改>', '「循环」要有登记过的验收命令。'],
+    ['「写审改」要有审查的职位。先用 zk role list 看有哪些，再带上 --reviewer <职位>。\n用法：\n  zk run <单挑|写审改>', '「写审改」要有审查的职位。'],
     ['另一个对话正在往这个目录合并，等了 30 秒还没完，稍后再派。', '有别的对话正在往这个项目里合改动，等了一会儿还没轮到，过一会儿再试。'],
     [`建工作树失败：fatal: '${f.project}' is locked`, '没能给这一局建好副本，没有开局。过一会儿再试，还是不行就跟项目经理说一声。'],
     [`Error: 目录不存在：${f.project}\n    at run (file://${f.home}/lib/zk.mjs:1:2)`, '目录不存在。'],
@@ -268,6 +268,23 @@ test('开不成时把命令的原话换成一句能看懂的，认不出来的�
     const r = await f.start();
     assert.deepEqual([r.code, r.error, r.canTake], [409, want, undefined]);
   }
+});
+
+test('循环：没登记验收命令、没打开自动验收就开不了，说清该怎么办；弄好了走得完', async (t) => {
+  const f = await page(t);
+  const want = '「循环」每一轮写完都要自动跑验收命令，这个项目还没弄好。跟项目经理说一声「给这个项目登记验收命令，打开自动验收」，弄好再来。';
+  const refused = async () => {
+    const r = await f.start({ formation: '循环' });
+    assert.deepEqual([r.code, r.error, f.R.readRuns()], [409, want, []]);
+  };
+  await refused();
+  f.allow('测试', '0');
+  await refused();
+  f.auto('on');
+  const { id, error } = await f.start({ formation: '循环' });
+  assert.ok(id, error);
+  const run = await f.settled(id);
+  assert.deepEqual([run.status, run.checks, run.steps.map((s) => s.state)], ['done', ['测试'], ['done', 'skipped', 'skipped', 'skipped']]);
 });
 
 test('审查的职位换过了照样用得上；一个都没有时，只有要审的开不了', async (t) => {

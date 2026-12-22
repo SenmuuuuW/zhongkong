@@ -320,7 +320,7 @@ test('「派一次活，自己走完」：默认关，页面改了 zk run 认、
 
   const on = await request('/api/config', 'POST', { 'formations.enabled': true });
   assert.deepEqual([on.code, on.body.changed], [200, ['formations.enabled']]);
-  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改', '循环']]);
   assert.deepEqual(file(), { formations: { enabled: true } });
   assert.doesNotMatch(f.zk(['run']), /关着/);
 
@@ -330,7 +330,7 @@ test('「派一次活，自己走完」：默认关，页面改了 zk run 认、
   assert.deepEqual(await seen(), [{ enabled: false }, []]);
   assert.deepEqual(file(), { failover: { warnAt: 60 } });
   f.zk(['run', 'on']);
-  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改', '循环']]);
 
   // config.json 里开着的，两边也都关得掉
   f.config({ formations: { enabled: true } });
