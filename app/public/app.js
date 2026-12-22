@@ -2640,7 +2640,7 @@ async function renderJobDetail() {
   logBox.scrollTop = logBox.scrollHeight;
   if (active) detailTimer = setTimeout(renderJobDetail, 1500);
 }
-// 改动真的放到窗口里了返回 true（「阵型」页靠它算「看过了」）；没读到、没等读完就关了或者又去看别的了，返回 false
+// 返回看到的是哪份内容（副本的指纹，「阵型」页收下时要带上）；没读到、没等读完就关了或者又去看别的了，返回空的
 let diffTurn = 0;
 async function showDiff(j) {
   const mine = ++diffTurn;
@@ -2650,8 +2650,8 @@ async function showDiff(j) {
   body.textContent = '读取中…';
   $('diffDlg').showModal();
   try {
-    const { diff } = await api(`/api/jobs/${enc(j.id)}/diff`);
-    if (left()) return false;
+    const { diff, tree } = await api(`/api/jobs/${enc(j.id)}/diff`);
+    if (left()) return '';
     fill(
       body,
       diff.split('\n').map((l) => {
@@ -2662,10 +2662,10 @@ async function showDiff(j) {
         return h('div', { class: cls, text: l || ' ' });
       }),
     );
-    return true;
+    return tree || '';
   } catch (e) {
     if (!left()) body.textContent = e.message;
-    return false;
+    return '';
   }
 }
 

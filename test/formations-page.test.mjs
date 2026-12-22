@@ -99,7 +99,7 @@ test('接口：在跑和走完的局带上项目、任务名、每一步实际�
   f.job(live, 'cc-2', { mode: 'review', step: 2, seat: 'reviewer', role: { id: 'reviewer', name: '审查官' }, status: 'running', ended: null });
   const done = f.run({ taskId: second, started: '2026-01-02T00:00:00.000Z', steps: [{ step: 1, seat: 'writer', jobId: 'cx-9', state: 'done' }] });
   f.job(done, 'cx-9', { kind: 'codex', usage: { input: 100, cached: 40, output: 10 } });
-  f.R.updateRun(done.id, { status: 'done', ended: '2026-01-02T01:00:00.000Z', receipt: { look: ['动了测试文件'], text: `验收单全文 ${worktree}` } });
+  f.R.updateRun(done.id, { status: 'done', ended: '2026-01-02T01:00:00.000Z', receipt: { look: ['动了测试文件'], checks: { passed: 1, total: 1 }, text: `验收单全文 ${worktree}` } });
 
   const body = await f.get();
   assert.deepEqual(body.runs.map((r) => [r.id, r.project, r.formation, r.status, r.taskTitle]), [
@@ -110,7 +110,7 @@ test('接口：在跑和走完的局带上项目、任务名、每一步实际�
   assert.deepEqual(a.steps.map((s) => [s.step, s.state, s.last, s.engine, s.cover]),
     [[1, 'done', 'gm-1', 'gemini', true], [2, 'running', 'cc-2', 'claude', false], [3, 'planned', null, null, false]]);
   assert.deepEqual([a.cost.running, a.receipt], [1, null]);
-  assert.deepEqual([b.cost.fresh, b.cost.cached, b.receipt], [70, 40, { look: ['动了测试文件'] }]);
+  assert.deepEqual([b.cost.fresh, b.cost.cached, b.receipt], [70, 40, { look: ['动了测试文件'], checks: { passed: 1, total: 1 } }]);
   const text = JSON.stringify(body);
   for (const secret of ['派活单全文', '验收单全文', 'secret-session', '987654321', JSON.stringify(f.root).slice(1, -1)]) assert.equal(text.includes(secret), false, secret);
 });

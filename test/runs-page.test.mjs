@@ -504,6 +504,13 @@ test('四种状态：头上写阵型、状态、多久了、花了多少；停�
   const off = await show({ ...RUN, status: 'stopped', reason: '你叫停的' });
   assert.match(off.head, /^写审改 已停止 /);
   assert.equal(off.textOf(off.el.querySelector('.run-why')), '原因： 你叫停的');
+
+  // 哪一步的话和这一局的原因一模一样，就不再写一遍；不一样的照写
+  const notes = async (note) => {
+    const { el, textOf } = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note }] });
+    return el.querySelectorAll('.run-note').map(textOf);
+  };
+  assert.deepEqual([await notes('你叫停的'), await notes('额度用完')], [[], ['第 2 步没做成：额度用完']]);
 });
 
 test('五种步骤状态：从左到右一步一格，记号形状各不同；跳过和没做成的写原因；点一格打开那项外派任务', async () => {
@@ -848,7 +855,7 @@ test('内容里有 <script> 时按文字显示', async () => {
     assert.equal(h.textOf(h.box()).split(evil).length - 1, count);
     assert.equal(h.box().querySelectorAll('script').length, 0);
   };
-  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: evil }] }, 4);
+  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: `没审 ${evil}` }] }, 4);
   await check({ ...DONE, receipt: { look: [evil], text: evil } }, 2);
   // 假页面不会解析标签，所以再看一眼源码：没有把字当网页塞进去的写法，也没有自己另起定时器
   assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, 'runs.js'), 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|setInterval|setTimeout/);

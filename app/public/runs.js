@@ -104,16 +104,18 @@
   const stepNo = (s, i) => s.step ?? i + 1;
   const stepsOf = (run) => (Array.isArray(run.steps) ? run.steps : []).filter(Boolean);
   // 停在半路、被停掉的写原因
+  const whyText = (run) => (run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '');
   function whyEl(run) {
-    const why = run.status === 'blocked' || run.status === 'stopped' ? words(run.reason) : '';
+    const why = whyText(run);
     return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
   }
-  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来
+  // 格子下面的几行小字：跳过、没做成的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
+  // 和上面写的「原因」一模一样的不再写一遍
   function noteEls(run) {
     const going = num(run.cost?.running);
     const bare = num(run.cost?.unmetered);
     return [
-      ...stepsOf(run).map((s, i) => (words(s.note)
+      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run)
         ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 步${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[s.state].text : ''}：${words(s.note)}` })
         : null)),
       going ? h('div', { class: 'cost-note', text: `还有 ${going} 项在跑，做完再算用量` }) : null,

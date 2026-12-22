@@ -1,12 +1,13 @@
 'use strict';
 // 「阵型」页上动手的两块，formations.js 里只留调用：
-// 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了、停在半路的看改动，收下或者不要；在跑的、处理完的能「再开一局」。
+// 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了的看改动，收下或者不要；停在半路的看改动、不要；
+//    在跑的、处理完的、没留下改动的能「再开一局」。停在哪一步、为什么由舞台写，这里只写能做什么。
 // 2. 「开打」弹窗：挑任务、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
 // 后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
 // host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，pin 把台上定在这一局，show 把某一局放上台
 window.formationOpen = (host) => {
-  const { RUN_ST, words, markEl, stepNo, stepsOf, seatOf } = window.runsView;
+  const { RUN_ST, words, markEl, stepsOf, seatOf } = window.runsView;
 
   // ---------- 舞台下面那一条 ----------
   // 动过手的局各记一份，先信它：正在读的那份可能是动手之前的。
@@ -14,7 +15,7 @@ window.formationOpen = (host) => {
   // stopped 停的时候后台说的话，outcome 收下了还是不要了，said 那时后台说的话，look 后台说还要看哪几处
   const did = new Map();
   let at = ''; // 台上是哪一局
-  let seen = false; // 它的改动点开看过没有。换一局、离开这一页、刷新页面，都要重新看
+  let seen = ''; // 看过它的哪份改动（副本的指纹），没看过是空的。换一局、离开这一页、刷新页面，都要重新看
   let asking = false; // 正在问「确定吗」
   let bar = null;
   const STOPPING = '正在停，收好尾就停下';
@@ -29,8 +30,10 @@ window.formationOpen = (host) => {
     const who = seatOf(run, s.seat);
     return jobById(s.last) || { id: s.last, kind: s.engine, mode: 'write', role: { id: who.r?.id || who.name, name: who.name } };
   });
-  // 一点改动都没留下：没派出去过，排着队就被停了，或者写完一看什么都没改。看不准的当有
-  function leftNothing(jobs) {
+  // 一点改动都没留下：没派出去过，排着队就被停了，或者写完一看什么都没改。看不准的当有。
+  // 循环停下来时副本里换回了最好的那一轮，最后写的那张单说没改动也不算数
+  function leftNothing(run, jobs) {
+    if (stepsOf(run).some((s) => s.best)) return false;
     const told = jobs.filter((j) => Array.isArray(j.changes)).at(-1);
     return told ? !told.changes.length : jobs.every((j) => j.status === 'stopped' && !j.pid);
   }
@@ -76,9 +79,12 @@ window.formationOpen = (host) => {
     if (run.status === 'done') {
       const list = (told || run.receipt?.look || ['验收单没算出来']).map(words).filter(Boolean);
       const must = list.length > 0 && !seen;
+      // 点名的验收命令都过了，先告诉用户。后台说后来又变过的不算：过的是变之前的那份
+      const { passed, total } = run.receipt?.checks || {};
+      const ask = !told && total > 0 && passed === total ? '自动验收过了。收之前，这几处还要你看一眼：' : '收之前，这几处要你看一眼：';
       return {
         id, job: job?.id, error, list, mark: must ? 'warn' : 'ok',
-        say: !list.length ? '验收都过了，可以直接收下' : must ? '收之前，这几处要你看一眼：' : '改动看过了，这几处没问题就收下：',
+        say: !list.length ? '验收都过了，可以直接收下' : must ? ask : '改动看过了，这几处没问题就收下：',
         btns: [
           { ...lookBtn, cls: must ? 'primary' : '' },
           {
@@ -89,18 +95,11 @@ window.formationOpen = (host) => {
         ],
       };
     }
-    // 停在最后走过的那一步，还没开始的不算：循环常停在「这一轮做完了，验收没过」。循环的一步叫一轮，几轮都是同一个人，不写是谁
-    const steps = stepsOf(run);
-    const round = run.formation === '循环';
-    const open = steps.findIndex((s) => s.state !== 'done' && s.state !== 'skipped');
-    const i = Math.max(steps.findLastIndex((s) => s.state !== 'planned' && s.state !== 'skipped'), 0);
-    const who = round || open < 0 ? '' : seatOf(run, steps[i]?.seat).name;
-    const where = open < 0 && !round ? '几步都走完了，停在收尾' : `停在第 ${stepNo(steps[i] || {}, i)} ${round ? '轮' : '步'}${who ? `（${who}）` : ''}`;
-    const why = words(run.reason);
-    const bare = leftNothing(jobs);
+    // 停在半路、被停掉的
+    const bare = leftNothing(run, jobs);
     return {
-      id, job: job?.id, error, say: where + (why ? `：${why}` : ''),
-      more: `${bare ? '没留下改动。' : ''}想接着做，跟${pmName()}说一声。`, btns: bare ? [] : [lookBtn, dropBtn],
+      id, job: job?.id, error, say: bare ? '没走完，也没留下改动。' : '没走完，写好的还留着。',
+      more: `想接着做，跟${pmName()}说一声。`, btns: bare ? again : [lookBtn, dropBtn],
     };
   }
 
@@ -130,7 +129,7 @@ window.formationOpen = (host) => {
     const id = stage.run?.id || '';
     if (at !== id) {
       at = id;
-      seen = false;
+      seen = '';
     }
     const v = viewOf(stage);
     el.hidden = !v.say;
@@ -171,35 +170,38 @@ window.formationOpen = (host) => {
       const { look: must, outcome } = e.data || {};
       told = e.message;
       bad = !outcome;
-      if (must && at === id) seen = false; // 后台说还要看，就重新看
+      if (must && at === id) seen = ''; // 后台说还要看，就重新看
       note(id, { busy: '', ...(outcome ? { outcome, said: told } : { error: told, during: run.status, ...(must ? { look: must } : {}) }) });
     }
     if (told && (page !== 'formations' || at !== id)) toast(told, bad, 6000); // 已经去看别的了，用提示条说一声
     host.reload();
     refresh();
   }
+  // 问的时候写上是哪一局：点下去的时候台上可能刚好换了一局
+  const which = (run) => (words(run.taskTitle) ? `任务：${firstLine(run.taskTitle, 40)}` : `项目：${words(run.project)}`);
   async function stop(run) {
-    if (!(await sure(run.id, 'stop', '停下这一局？', '已经写好的会留着，这一局不会接着走。', '停下'))) return;
+    if (!(await sure(run.id, 'stop', '停下这一局？', `${which(run)}\n已经写好的会留着，这一局不会接着走。`, '停下'))) return;
     act(run, 'stop', undefined, (told) => ({ stopped: told || STOPPING }));
   }
-  const adopt = (run) => act(run, 'adopt', seen ? { seen: true } : {}, (told) => ({ outcome: 'adopted', said: told }));
+  // 看过的带上看的是哪份：后来又变过的，后台会让重新看
+  const adopt = (run) => act(run, 'adopt', seen ? { seen } : {}, (told) => ({ outcome: 'adopted', said: told }));
   async function discard(run) {
-    if (!(await sure(run.id, 'discard', '不要这一局的改动？', '改动会丢掉，找不回来，任务还在。', '不要了', true))) return;
+    if (!(await sure(run.id, 'discard', '不要这一局的改动？', `${which(run)}\n改动会丢掉，找不回来，任务还在。`, '不要了', true))) return;
     act(run, 'discard', undefined, (told) => ({ outcome: 'discarded', said: told }));
   }
   async function look(run, job) {
     host.pin(run);
     const shown = showDiff(job);
     $('diffDlg').addEventListener('close', () => back('look'), { once: true });
-    if (!(await shown) || at !== run.id) return; // 没读到、没等读完就关了，不算看过
-    seen = true;
+    const tree = await shown;
+    if (!tree || at !== run.id) return; // 没读到、没等读完就关了，不算看过
+    seen = tree;
     note(run.id, { error: '' });
   }
 
   // ---------- 「开打」弹窗 ----------
   // 能挑的是能选「怎么做」的任务（canPickHow，和任务面板同一个规则），还没开工的排前面
   const ORDER = ['todo', 'blocked', 'doing', 'review'];
-  const NO_REVIEWER = '职位表里没有审查的职位，去「团队」页加一个再来。';
   const dlg = $('formationDlg');
   let now = null; // 开着的是哪一次。关掉再开就不是同一次，晚到的结果不认
   // 按 Esc 和点「取消」一样，派活单改过要先问。输入法里按的不算
@@ -236,7 +238,6 @@ window.formationOpen = (host) => {
     const still = (mine) => now === me && mine === turn;
     const sending = () => !!busy && sent === turn;
     const edited = () => !!draft && !sending() && brief.value !== filled; // 正在发的字已经交上去了，不算
-    const can = () => !!draft?.ok && (!review || !!draft.reviewer);
 
     const empty = (text, ...more) => h('p', { class: 'fm-empty' }, text, ...more);
     const retry = (run) => h('button', { class: 'link', type: 'button', text: '重试', onclick: () => run() });
@@ -254,7 +255,8 @@ window.formationOpen = (host) => {
     const extra = h('div', { class: 'fs-body' });
     const more = h(
       'details',
-      { class: 'fold-sect fm-more' },
+      // 它在弹窗最下面，展开了要滚到看得见
+      { class: 'fold-sect fm-more', ontoggle: () => more.open && extra.scrollIntoView?.({ block: 'nearest' }) },
       h('summary', { class: 'fold-h' }, h('span', { text: '更多：验收命令、最多花多少' }), icon('chev', 'i fold-chev')),
       extra,
     );
@@ -271,6 +273,12 @@ window.formationOpen = (host) => {
     }
     // 做完了怎样：弹窗还开着，底下的提示条看不见，就写在弹窗里
     const report = (text, bad, ms) => (now === me ? tell(text, bad) : toast(text, bad, ms));
+    // 没做成：已经换去看别的了，说清是哪一件（what）。403 是中控重开过，这一页用不了了，框里的字要先拿出来
+    function explain(e, mine, what) {
+      const text = !still(mine) ? `${what}：${e.message}`
+        : e.status === 403 ? '中控刚重开过。先把派活单复制出来，再刷新这一页。' : e.message;
+      report(text, true, 6000);
+    }
     function shut() {
       now = null;
       dlg.close();
@@ -282,7 +290,7 @@ window.formationOpen = (host) => {
         b.classList.toggle('on', tasks[i] === task);
         b.setAttribute('aria-pressed', String(tasks[i] === task));
       });
-      for (const [b, kind, text, doing, ok] of [[go, 'open', '开打', '正在开…', can()], [keep, 'save', '只记着，先不开', '正在记…', !!task]]) {
+      for (const [b, kind, text, doing, ok] of [[go, 'open', '开打', '正在开…', !!draft?.ok], [keep, 'save', '只记着，先不开', '正在记…', !!task]]) {
         const on = busy === kind && sending();
         b.textContent = on ? doing : text;
         b.disabled = busy ? !on : !ok;
@@ -316,9 +324,8 @@ window.formationOpen = (host) => {
       const { writer, reviewer, checks, maxTokens } = draft || {};
       wait.hidden = !task || !!draft;
       work.hidden = !draft;
-      const no = !draft ? '' : draft.ok && !can() ? NO_REVIEWER : words(draft.why);
-      why.hidden = !no;
-      why.textContent = no;
+      why.textContent = words(draft?.why);
+      why.hidden = !why.textContent;
       fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(readDraft)) : empty('正在准备派活单…'));
       if (draft) {
         const seats = [writer && `${writer.name}来写`, review ? reviewer && `${reviewer.name}来审` : '没有人审'];
@@ -371,7 +378,7 @@ window.formationOpen = (host) => {
       tell('');
       drawDraft();
       try {
-        const d = await api(`/api/runs/draft?project=${enc(project)}&task=${enc(task.id)}`);
+        const d = await api(`/api/runs/draft?project=${enc(project)}&task=${enc(task.id)}&formation=${enc(name)}`);
         if (!still(mine)) return;
         draft = d;
         brief.value = d.brief ?? '';
@@ -426,7 +433,7 @@ window.formationOpen = (host) => {
         report(`「${title}」定好了：${name}`, false);
         refresh();
       } catch (e) {
-        report(still(mine) ? e.message : `「${title}」没记上：${e.message}`, true, 6000);
+        explain(e, mine, `「${title}」没记上`);
       }
       busy = '';
       sync();
@@ -448,7 +455,7 @@ window.formationOpen = (host) => {
       }
     }
     async function start() {
-      if (busy || !can()) return;
+      if (busy || !draft?.ok) return;
       const max = cap();
       if (max !== null && !(max > 0)) {
         more.open = true;
@@ -480,7 +487,7 @@ window.formationOpen = (host) => {
           shut();
           host.show(running, name);
           report(e.message, false, 6000);
-        } else report(still(mine) ? e.message : `「${title}」没开成：${e.message}`, true, 6000);
+        } else explain(e, mine, `「${title}」没开成`);
       }
       busy = '';
       sync();
