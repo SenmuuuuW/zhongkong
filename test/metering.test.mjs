@@ -1,4 +1,5 @@
-// 外派用量记全：Claude Code 按会话累计算，Antigravity 加上各层分身，旧账分批补；报表、任务图、一局的花费、开会席位都用同一个算法
+// 外派用量记全：Claude Code 按会话累计算，没有结果行的从对话记录里数，Antigravity 加上各层分身，旧账分批补；
+// 报表、任务图、一局的花费、开会席位都用同一个算法
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,10 +13,10 @@ const load = (f, name) => import(pathToFileURL(path.join(f.home, 'lib', name + '
 
 async function setup(t) {
   const f = await fixture(t);
-  // 分身和 Codex 的记录在用户目录里，换成临时目录，不读真的
-  for (const [key, value] of Object.entries({ HOME: f.root, USERPROFILE: f.root, CODEX_HOME: path.join(f.root, '.codex') })) {
+  // 对话记录、分身和 Codex 的记录在用户目录里，换成临时目录，不读真的
+  for (const [key, value] of Object.entries({ HOME: f.root, USERPROFILE: f.root, CLAUDE_CONFIG_DIR: null, CODEX_HOME: path.join(f.root, '.codex') })) {
     const old = process.env[key];
-    process.env[key] = value;
+    if (value == null) delete process.env[key]; else process.env[key] = value;
     t.after(() => { if (old == null) delete process.env[key]; else process.env[key] = old; });
   }
   f.C.saveTasks('甲', { project: '甲', next: 2, tasks: [{ id: 't1', title: '记账', who: 'pm', status: 'todo', after: [], note: '', jobs: [] }] }, 'user');
@@ -36,6 +37,16 @@ function used(f, id) {
   return [u.in, u.cached, u.out, u.think];
 }
 const sum = (list) => list.reduce((a, b) => a.map((n, i) => n + b[i]));
+// 任务面板上每一单花了多少
+const tokens = ({ parts }) => Object.fromEntries(parts.filter((p) => p.jobId).map((p) => [p.jobId, p.tokens]));
+// 让一个文件或文件夹读起来像正被占用，restore() 放开
+function occupy(t, name, target) {
+  const real = fs[name];
+  return t.mock.method(fs, name, (file, ...args) => {
+    if (file === target) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return real(file, ...args);
+  }).mock;
+}
 
 // ---------- Claude Code 的日志，数字都按 [输入, 写缓存, 读缓存, 输出] 写 ----------
 
@@ -173,6 +184,210 @@ test('Claude Code：累计减完比 usage 还少就用 usage，不出负数；�
   assert.deepEqual(list.map((_, i) => used(f, 'cc-' + i)), list.map(([, , expected]) => expected));
 });
 
+// ---------- Claude Code 没有结果行的单：日志里每条消息的输出只有开头那一下，全的在对话记录里 ----------
+
+const CWD = '/Users/me/General/甲/.zk-worktrees/cc-a', FOLDER = '-Users-me-General----zk-worktrees-cc-a';
+const projects = (f, ...names) => path.join(f.root, '.claude', 'projects', ...names);
+// 一个会话的对话记录：主将一份，分身一个一份。时间写成字符串，和真的一样
+function transcript(f, session, rows, agents = {}, folder = FOLDER) {
+  const write = (list, ...names) => {
+    const file = projects(f, folder, ...names);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, lines(...list.map((r) => Number.isFinite(r.timestamp) ? { ...r, timestamp: iso(r.timestamp) } : r)) + '\n');
+  };
+  write(rows, session + '.jsonl');
+  for (const [id, list] of Object.entries(agents)) write(list, session, 'subagents', `agent-${id}.jsonl`);
+}
+// 记下碰过 projects 里的哪些文件和文件夹
+function watchProjects(t, f) {
+  const touched = [];
+  for (const name of ['existsSync', 'statSync', 'readdirSync', 'readFileSync', 'openSync']) {
+    const real = fs[name];
+    t.mock.method(fs, name, (file, ...args) => {
+      if (String(file).startsWith(projects(f))) touched.push([name, file]);
+      return real(file, ...args);
+    });
+  }
+  return touched;
+}
+
+test('Claude Code 正在跑：按对话记录算全，和做完以后结果行里的一样；一局的花费跑到一半看到的也是全的', async (t) => {
+  const f = await setup(t);
+  // 合计照一张真跑过的单，拆成四条消息：[对话记录里的数, 日志里的输出]
+  const real = [[[10, 9000, 0, 1200], 5], [[6, 3000, 9000, 2400], 6], [[6, 2520, 12000, 3000], 6], [[6, 1000, 17038, 656], 5]];
+  const run = 'run-0602-090000-ab12', more = { sessionId: S, cwd: CWD, run };
+  const log = real.map(([[input, write, read], start], i) => say(at(2, 9, i + 1), 'r' + i, [input, write, read, start]));
+  job(f, 'cc-live', 'claude', [at(2, 9)], more, ...log);
+  assert.deepEqual(used(f, 'cc-live'), [15548, 38038, 22, 0], '对话记录还没写到，先按日志里的');
+
+  transcript(f, S, real.map(([numbers], i) => say(at(2, 9, i + 1), 'r' + i, numbers)));
+  const all = [15548, 38038, 7256, 0];
+  assert.deepEqual(used(f, 'cc-live'), all);
+  const cost = f.L.runCost(run);
+  assert.deepEqual([cost.fresh, cost.cached, cost.running], [15548 + 7256, 38038, 1]);
+
+  const total = [28, 15520, 38038, 7256];
+  job(f, 'cc-live', 'claude', [at(2, 9), at(2, 9, 10)], more, ...log, result(total, 0, { opus: total }));
+  assert.deepEqual(used(f, 'cc-live'), all);
+});
+
+test('Claude Code 正在跑：分身的也从对话记录里数，两边都有的消息只算一次，只有一边有的也算', async (t) => {
+  const f = await setup(t);
+  job(f, 'cc-live', 'claude', [at(2, 9)], { sessionId: S, cwd: CWD }, say(at(2, 9, 1), 'm1', [10, 5, 100, 2]),
+    say(at(2, 9, 2), 's1', [20, 0, 50, 1], { parent: 'tool-1' }), say(at(2, 9, 5), 'last', [3, 0, 30, 4]));
+  // 一条消息分几行写，最后一行的输出才是全的。last 还没写到这里，s2 只有这里有
+  transcript(f, S, [say(at(2, 9, 1), 'm1', [10, 5, 100, 2]), say(at(2, 9, 1), 'm1', [10, 5, 100, 40])],
+    { one: [say(at(2, 9, 2), 's1', [20, 0, 50, 60])], two: [say(at(2, 9, 3), 's2', [7, 0, 8, 9])] });
+  assert.deepEqual(used(f, 'cc-live'), [45, 188, 113, 0]);
+  assert.deepEqual(metering(f, 'cc-live').rows.map((r) => [r.t, r.output]).sort((a, b) => a[0] - b[0]),
+    [[at(2, 9, 1), 40], [at(2, 9, 2), 60], [at(2, 9, 3), 9], [at(2, 9, 5), 4]]);
+  assert.deepEqual(f.H.jobStats(f.C.getJob('cc-live')).usage, { input: 45, cached: 188, output: 113, thinking: 0 }, '存进工单的是同一个数');
+});
+
+test('Claude Code 正在跑：自动压缩对话的那几次调用也算，只算这一单的那段时间；没答上来的、坏的行不算', async (t) => {
+  const f = await setup(t);
+  // 发出去一行没有用量，收回来一行有；对话记录里没有这几次
+  const call = (timestamp, requestId, numbers) => ({ type: 'attachment', timestamp: iso(timestamp), attachment: { type: 'model_call', source: 'compact',
+    ...(numbers === undefined ? { sent: { model: 'opus' } } : { came: { requestId, ...(numbers ? { usage: usage(numbers) } : { status: 429 }) } }) } });
+  job(f, 'cc-a', 'claude', [at(2, 9), at(2, 9, 10)], { sessionId: S, cwd: CWD, status: 'stopped' }, say(at(2, 9, 1), 'a1', [10, 0, 100, 1]));
+  job(f, 'cc-b', 'claude', [at(2, 10)], { ...resume('cc-a', S), cwd: CWD }, say(at(2, 10, 1), 'b1', [20, 0, 200, 1]));
+  transcript(f, S, [say(at(2, 9, 1), 'a1', [10, 0, 100, 40]), say(at(2, 10, 1), 'b1', [20, 0, 200, 50])]);
+  const file = projects(f, FOLDER, S, 'subagents', 'model-calls', 'calls.jsonl.record');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, lines(call(at(2, 9, 2)), call(at(2, 9, 3), 'req-1', [700, 5, 30000, 900]), call(at(2, 9, 4), 'req-2', null), '不是 JSON',
+    call(at(2, 9, 30), 'req-x', [9, 9, 9, 9]), call(at(2, 10, 2), 'req-3', [800, 0, 40000, 1000]), call(at(2, 10, 2), 'req-3', [800, 0, 40000, 1000])) + '\n');
+  assert.deepEqual([used(f, 'cc-a'), used(f, 'cc-b')], [[715, 30100, 940, 0], [820, 40200, 1050, 0]]);
+  assert.equal(metering(f, 'cc-b').highAt, null, '压缩那次不当成上下文快满了');
+  // 做完了：累计里本来就有，减掉前一单的，和跑到一半数出来的一样
+  job(f, 'cc-b', 'claude', [at(2, 10), at(2, 10, 10)], { ...resume('cc-a', S), cwd: CWD }, say(at(2, 10, 1), 'b1', [20, 0, 200, 1]),
+    result([20, 0, 200, 50], 0, { opus: [1530, 5, 70300, 1990] }));
+  assert.deepEqual([used(f, 'cc-a'), used(f, 'cc-b')], [[715, 30100, 940, 0], [820, 40200, 1050, 0]]);
+});
+
+// threeRounds 中间那单被停时日志里的消息，和三单共用的那份对话记录
+const STOPPED = [say(at(2, 10, 1), 'b1', [30, 10, 900, 2]), say(at(2, 10, 2), 'b2', [8, 2, 400, 1])];
+const FULL = [say(at(2, 9, 1), 'a1', [60, 20, 600, 30]), say(at(2, 10, 1), 'b1', [30, 10, 900, 20]),
+  say(at(2, 10, 2), 'b2', [8, 2, 400, 15]), say(at(2, 11, 1), 'c1', [20, 5, 800, 18])];
+
+test('Claude Code 被停、断掉的单：按对话记录算全，接着做的下一单扣得对，几单加起来等于最后的累计，各处是同一个数', async (t) => {
+  const f = await setup(t);
+  threeRounds(f, STOPPED);
+  const short = [[100, 1000, 50, 5], [50, 1300, 3, 0], [69, 1700, 81, 3]], full = [[100, 1000, 50, 5], [50, 1300, 35, 0], [69, 1700, 49, 3]];
+  assert.deepEqual(rounds(f), short, '没有对话记录，只有日志里的');
+  transcript(f, S, FULL);
+  for (const status of ['stopped', 'failed', 'lost']) {
+    f.C.saveJob({ ...f.C.getJob('cc-b'), status });
+    assert.deepEqual(rounds(f), full, status);
+  }
+  assert.deepEqual(sum(full).slice(0, 3), [219, 4000, 134]);
+
+  const expected = { 'cc-a': 150, 'cc-b': 85, 'cc-c': 118 };
+  assert.deepEqual(tokens(f.P.readTaskParts('甲', 't1')), expected, '没入账');
+  await f.L.syncLedger({ now: at(3, 8) });
+  assert.deepEqual(tokens(f.P.readTaskParts('甲', 't1')), expected, '入了账');
+  assert.deepEqual([f.L.readTaskLedger('甲').tasks.t1.total, f.FD.computeReport('daily', at(2)).numbers.total], [353, 353]);
+
+  fs.rmSync(projects(f), { recursive: true });
+  assert.deepEqual(rounds(f), short, '对话记录被清掉了，又只有日志里的');
+  f.C.saveJob({ ...f.C.getJob('cc-b'), usage: { input: 50, cached: 1300, output: 35 } });
+  assert.deepEqual(rounds(f), full, '停下时存进工单的更全，用存的');
+});
+
+test('Claude Code 接着做的几单共用一份对话记录：各算各的那段时间，在跑的算到现在，崩了过后才补上结束时间的不多算', async (t) => {
+  const f = await setup(t);
+  const one = (hour, minute, id, output) => say(at(2, hour, minute), id, [10, 0, 100, output]);
+  // x1 在两单之间，哪一单都不算
+  transcript(f, S, [one(9, 1, 'a1', 40), one(9, 45, 'x1', 999), one(10, 1, 'b1', 50), one(11, 1, 'c1', 60), one(11, 2, 'c2', 70)],
+    { one: [one(9, 2, 'a2', 5), one(11, 3, 'c3', 6)] });
+  job(f, 'cc-a', 'claude', [at(2, 9), at(2, 9, 10)], { sessionId: S, cwd: CWD, status: 'stopped' }, one(9, 1, 'a1', 1));
+  job(f, 'cc-b', 'claude', [at(2, 10), at(2, 10, 10)], { ...resume('cc-a', S), cwd: CWD, status: 'stopped' }, one(10, 1, 'b1', 1));
+  job(f, 'cc-c', 'claude', [at(2, 11)], { ...resume('cc-b', S), cwd: CWD }, one(11, 1, 'c1', 1));
+  const expected = [[20, 200, 45, 0], [10, 100, 50, 0], [30, 300, 136, 0]];
+  assert.deepEqual(rounds(f), expected);
+
+  const stopped = f.C.getJob('cc-b');
+  for (const ended of [undefined, iso(at(2, 12))]) {
+    f.C.saveJob({ ...stopped, status: ended ? 'lost' : 'running', ended });
+    assert.deepEqual(rounds(f), expected, `cc-b 的结束时间：${ended}`);
+  }
+  f.C.saveJob(stopped);
+  // 最后一单做完：累计里减掉前两单，和跑到一半时数出来的一样
+  job(f, 'cc-c', 'claude', [at(2, 11), at(2, 11, 10)], { ...resume('cc-b', S), cwd: CWD }, one(11, 1, 'c1', 1),
+    result([20, 0, 200, 130], 0, { opus: [60, 0, 600, 231] }));
+  assert.deepEqual(rounds(f), expected);
+});
+
+test('Claude Code 的对话记录没有、坏了、只写了半行、位置上是个文件夹、会话号带路径：不报错，读不到的照日志里的算', async (t) => {
+  const f = await setup(t);
+  const live = (id, sessionId) => {
+    job(f, id, 'claude', [at(2, 9)], { sessionId, cwd: CWD }, say(at(2, 9, 1), 'm1', [10, 0, 100, 2]), say(at(2, 9, 2), 'm2', [20, 0, 200, 3]));
+    return used(f, id);
+  };
+  const plain = [30, 300, 5, 0], wrong = say(at(2, 9, 3), 'wrong', [90000, 0, 90000, 90000]);
+  assert.deepEqual(live('cc-none', 'claude-none'), plain);
+  transcript(f, 'claude-half', ['不是 JSON', { ...wrong, timestamp: '不是时间' }, { ...wrong, timestamp: undefined }, { ...wrong, message: null },
+    say(at(2, 9, 1), 'm1', [10, 0, 100, 40]), JSON.stringify(say(at(2, 9, 2), 'm2', [20, 0, 200, 60])).slice(0, -8)]);
+  assert.deepEqual(live('cc-half', 'claude-half'), [30, 300, 43, 0]);
+  fs.mkdirSync(projects(f, FOLDER, 'claude-folder.jsonl'));
+  assert.deepEqual(live('cc-folder', 'claude-folder'), plain);
+  // 真有这个文件，也不许拼着路径过去读
+  transcript(f, 'outside', [wrong], {}, '.');
+  for (const [i, sessionId] of ['../outside', projects(f, 'outside'), '..', ''].entries()) {
+    assert.deepEqual(live('cc-odd-' + i, sessionId), plain, sessionId);
+  }
+});
+
+test('Claude Code 有结果行的：数字和原来一样，不去读对话记录', async (t) => {
+  const f = await setup(t);
+  threeRounds(f);
+  // 没有 modelUsage 的旧记录也是
+  job(f, 'cc-old', 'claude', [at(2, 12), at(2, 12, 10)], { sessionId: 'claude-old', cwd: CWD }, say(at(2, 12, 1), 'o1', [10, 0, 5, 4]), result([15, 0, 5, 9], 3));
+  const wrong = (hour, id) => say(at(2, hour, 1), id, [90000, 0, 90000, 90000]);
+  transcript(f, S, [wrong(9, 'a1'), wrong(10, 'b1'), wrong(11, 'c1')], { one: [wrong(9, 's1'), wrong(11, 's2')] });
+  transcript(f, 'claude-old', [wrong(12, 'o1')]);
+  const touched = watchProjects(t, f);
+  assert.deepEqual([...rounds(f), used(f, 'cc-old')], [[100, 1000, 50, 5], [65, 1500, 42, 4], [54, 1500, 42, 3], [15, 5, 9, 3]]);
+  assert.deepEqual(['cc-a', 'cc-b', 'cc-c', 'cc-old'].map((id) => f.H.jobStats(f.C.getJob(id)).usage.output), [50, 42, 42, 9]);
+  assert.deepEqual(touched, []);
+});
+
+test('Claude Code 的对话记录在哪：按工作目录直接找，对不上才往下翻一层并记住，没找到的一分钟内不再翻；没变的文件不重读', async (t) => {
+  const f = await setup(t);
+  const message = (output, id = 'm1') => say(at(2, 9, 1), id, [10, 0, 100, output]);
+  const live = (id, sessionId, cwd) => job(f, id, 'claude', [at(2, 9)], { sessionId, cwd }, message(2));
+  const out = (id) => used(f, id)[2];
+  live('cc-mac', 'claude-mac', CWD);
+  live('cc-win', 'claude-win', 'C:\\Users\\Alice\\General\\甲');
+  live('cc-link', 'claude-link', '/tmp/link');
+  live('cc-none', 'claude-none', CWD);
+  transcript(f, 'claude-mac', [message(40)]);
+  transcript(f, 'claude-win', [message(40)], {}, 'C--Users-Alice-General--');
+  transcript(f, 'claude-link', [message(40)], {}, '-private-tmp-real');
+
+  const touched = watchProjects(t, f);
+  const times = (name, ...names) => touched.filter(([n, file]) => n === name && file === projects(f, ...names)).length;
+  assert.deepEqual([out('cc-mac'), out('cc-win'), out('cc-mac')], [40, 40, 40]);
+  assert.deepEqual([times('readdirSync'), times('readFileSync', FOLDER, 'claude-mac.jsonl')], [0, 1]);
+  assert.deepEqual([out('cc-link'), out('cc-link'), times('readdirSync')], [40, 40, 1]);
+  assert.deepEqual([out('cc-none'), out('cc-none'), times('readdirSync')], [2, 2, 2]);
+
+  fs.appendFileSync(projects(f, FOLDER, 'claude-mac.jsonl'), lines(message(5, 'm2')) + '\n');
+  assert.equal(out('cc-mac'), 45, '文件变了就重读');
+
+  transcript(f, 'claude-none', [message(40)], {}, '-somewhere-else');
+  assert.equal(out('cc-none'), 2);
+  const now = Date.now(), clock = t.mock.method(Date, 'now', () => now + 61000).mock;
+  assert.equal(out('cc-none'), 40, '过了一分钟再找');
+  clock.restore();
+
+  // 设了 CLAUDE_CONFIG_DIR，Claude Code 就把对话记录放到那里
+  process.env.CLAUDE_CONFIG_DIR = path.join(f.root, 'other');
+  const dir = path.join(f.root, 'other', 'projects', FOLDER);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'claude-mac.jsonl'), lines(message(70)) + '\n');
+  assert.equal(out('cc-mac'), 70);
+});
+
 // ---------- Antigravity 的日志和分身的记录，数字都按 [输入, 读缓存, 输出] 写 ----------
 
 const MAIN = 'agy-main-session';
@@ -282,12 +497,11 @@ test('任务图、账本、报表、一局的花费是同一个数，不读日�
   const run = 'run-0602-090000-ab12';
   for (const { id } of f.C.readJobs()) f.C.saveJob({ ...f.C.getJob(id), run, usage: f.H.jobStats(f.C.getJob(id)).usage });
   const expected = { 'cc-a': 150, 'cc-b': 107, 'cc-c': 96, 'gm-one': 3728 };
-  const tokens = ({ parts }) => Object.fromEntries(parts.filter((p) => p.jobId).map((p) => [p.jobId, p.tokens]));
   assert.deepEqual(tokens(f.P.readProjectParts('甲').tasks.t1), expected, '没入账，用工单里存的');
   assert.deepEqual(tokens(f.P.readTaskParts('甲', 't1')), expected, '没入账，读日志');
 
   await f.L.syncLedger({ now: at(3, 8) });
-  assert.deepEqual([...f.L.readAllRawEntries().entries.values()].map((e) => e.v), [2, 2, 2, 2]);
+  assert.deepEqual([...f.L.readAllRawEntries().entries.values()].map((e) => e.v), [2, 3, 3, 3]);
   const task = f.P.readTaskParts('甲', 't1');
   assert.deepEqual(tokens(task), expected, '入了账');
   assert.deepEqual([task.cost.total, task.cost.cached, task.cost.engines], [4081, 4713, { claude: 353, codex: 0, gemini: 3728 }]);
@@ -306,6 +520,18 @@ test('任务图、账本、报表、一局的花费是同一个数，不读日�
   assert.deepEqual([half.fresh, half.cached, half.running], [4081, 4713, 1]);
 });
 
+// 已经按第 v 版算法记过的账，数字写 [输入, 缓存读取, 输出]。当时记的对话号，工单上现在没有
+function record(f, v, numbers) {
+  fs.mkdirSync(f.L.LEDGER_DIR, { recursive: true });
+  fs.writeFileSync(f.L.ledgerMonthFile('2025-06'), lines(...Object.entries(numbers).map(([id, [input, cached, out]]) => {
+    const { kind, ended } = f.C.getJob(id);
+    return { v, id: 'job:' + id, src: 'job', t: Date.parse(ended), project: '甲', session: 'main-1', turn: null, engine: kind, model: null,
+      in: input, cached, out, think: 0, refs: [{ project: '甲', task: 't1' }] };
+  })) + '\n');
+}
+// 账上现在的数：单号 → [版本, 输入, 缓存读取, 输出, 思考]
+const recorded = (f) => Object.fromEntries([...f.L.readAllRawEntries().entries].map(([id, e]) => [id.slice(4), [e.v, e.in, e.cached, e.out, e.think]]));
+
 // 六单都按旧算法记过账。cx-old 是 Codex 的；cc-gone 的日志和工单里都没有用量了。
 // 从新到旧是 gm-one、cx-old、cc-c、cc-b、cc-a、cc-gone
 function oldLedger(f) {
@@ -314,21 +540,14 @@ function oldLedger(f) {
   job(f, 'cx-old', 'codex', [at(2, 12), at(2, 12, 10)], {},
     { type: 'turn.completed', usage: { input_tokens: 60, cached_input_tokens: 10, output_tokens: 9 } });
   job(f, 'cc-gone', 'claude', [at(2, 8), at(2, 8, 10)], {});
-  const old = { 'gm-one': [100, 10, 20], 'cx-old': [30, 10, 5], 'cc-c': [25, 800, 18], 'cc-b': [40, 900, 25], 'cc-a': [80, 600, 30], 'cc-gone': [9, 8, 7] };
-  fs.mkdirSync(f.L.LEDGER_DIR, { recursive: true });
-  // 当时记的对话号，工单上现在没有
-  fs.writeFileSync(f.L.ledgerMonthFile('2025-06'), lines(...Object.entries(old).map(([id, [input, cached, out]]) => {
-    const { kind, ended } = f.C.getJob(id);
-    return { v: 1, id: 'job:' + id, src: 'job', t: Date.parse(ended), project: '甲', session: 'main-1', turn: null, engine: kind, model: null,
-      in: input, cached, out, think: 0, refs: [{ project: '甲', task: 't1' }] };
-  })) + '\n');
+  record(f, 1, { 'gm-one': [100, 10, 20], 'cx-old': [30, 10, 5], 'cc-c': [25, 800, 18], 'cc-b': [40, 900, 25], 'cc-a': [80, 600, 30], 'cc-gone': [9, 8, 7] });
 }
 const NEW_TOTAL = 4132; // 补完以后 t1 一共多少：3728 + 35 + 96 + 107 + 150 + 16
 
 test('旧账分批补：每次补一点，从新到旧，数字对，补过的不再重算；Codex 的不动', async (t) => {
   const f = await setup(t);
   oldLedger(f);
-  const entries = () => Object.fromEntries([...f.L.readAllRawEntries().entries].map(([id, e]) => [id.slice(4), [e.v, e.in, e.cached, e.out, e.think]]));
+  const entries = () => recorded(f);
   const sync = async (more) => {
     const { appended, backfillLeft } = await f.L.syncLedger({ now: at(3, 8), ...more });
     return [appended, backfillLeft];
@@ -340,8 +559,8 @@ test('旧账分批补：每次补一点，从新到旧，数字对，补过的�
   assert.deepEqual(first['cc-c'], [1, 25, 800, 18, 0]);
   for (const left of [3, 2, 1, 0]) assert.deepEqual(await sync({ backfillBytes: 1 }), [1, left]);
   const done = {
-    'gm-one': [2, 3607, 713, 121, 5], 'cx-old': [1, 30, 10, 5, 0], 'cc-c': [2, 54, 1500, 42, 3],
-    'cc-b': [2, 65, 1500, 42, 4], 'cc-a': [2, 100, 1000, 50, 5], 'cc-gone': [2, 9, 8, 7, 0],
+    'gm-one': [2, 3607, 713, 121, 5], 'cx-old': [1, 30, 10, 5, 0], 'cc-c': [3, 54, 1500, 42, 3],
+    'cc-b': [3, 65, 1500, 42, 4], 'cc-a': [3, 100, 1000, 50, 5], 'cc-gone': [3, 9, 8, 7, 0],
   };
   assert.deepEqual(entries(), done);
   const { total, cached, unmetered } = f.L.readTaskLedger('甲').tasks.t1;
@@ -367,7 +586,7 @@ test('旧账补到一半被关掉：进度没写上、账只写了半行，下�
   assert.deepEqual([r.appended, r.backfillLeft, r.errors], [4, 0, []]);
   assert.equal(f.L.readTaskLedger('甲').tasks.t1.total, NEW_TOTAL);
   const rows = fs.readFileSync(raw, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  assert.deepEqual(rows.filter((row) => row.v === 2).map((row) => row.id).sort(),
+  assert.deepEqual(rows.filter((row) => row.v > 1).map((row) => row.id).sort(),
     ['cc-a', 'cc-b', 'cc-c', 'cc-gone', 'gm-one'].map((id) => 'job:' + id));
 });
 
@@ -399,7 +618,7 @@ test('旧账补到上一单的日志、分身的记录正被占用的单：算�
   const versions = () => Object.fromEntries([...f.L.readAllRawEntries().entries].map(([id, e]) => [id.slice(4), e.v]));
   const first = await f.L.syncLedger({ now: at(3, 8) });
   assert.deepEqual([first.appended, first.backfillLeft], [2, 3]);
-  assert.deepEqual(versions(), { 'gm-one': 1, 'cx-old': 1, 'cc-c': 1, 'cc-b': 1, 'cc-a': 2, 'cc-gone': 2 });
+  assert.deepEqual(versions(), { 'gm-one': 1, 'cx-old': 1, 'cc-c': 1, 'cc-b': 1, 'cc-a': 3, 'cc-gone': 3 });
   stub.mock.restore();
   // 读不到的那次没被记住，马上就能补
   const next = await f.L.syncLedger({ now: at(3, 8, 5) });
@@ -423,6 +642,45 @@ test('上一单的日志、工单文件正被占用：刚做完的这一单也�
   }
   await f.L.syncLedger({ now });
   assert.deepEqual(row(entry()), [54, 1500, 42, 3]);
+});
+
+test('刚停的 Claude Code 单，对话记录正被占用：先不记，读得到了再记全的', async (t) => {
+  const f = await setup(t), now = at(2, 9, 12);
+  // 依次占用主将的那份、分身的那份、放分身的文件夹；最后一项是这时候读得到多少
+  const places = [['readFileSync', (s) => [s + '.jsonl'], [30, 150, 62, 0]], ['readFileSync', (s) => [s, 'subagents', 'agent-one.jsonl'], [10, 100, 40, 0]],
+    ['readdirSync', (s) => [s, 'subagents'], [10, 100, 40, 0]]];
+  for (const [i, [name, place, partial]] of places.entries()) {
+    const id = 'cc-' + i, session = 'claude-busy-' + i;
+    transcript(f, session, [say(at(2, 9, 1), 'm' + i, [10, 0, 100, 40])], { one: [say(at(2, 9, 2), 's' + i, [20, 0, 50, 60])] });
+    job(f, id, 'claude', [at(2, 9), at(2, 9, 10)], { sessionId: session, cwd: CWD, status: 'stopped' }, say(at(2, 9, 1), 'm' + i, [10, 0, 100, 2]));
+    const lock = occupy(t, name, projects(f, FOLDER, ...place(session)));
+    assert.deepEqual(used(f, id), partial, place(session).join('/'));
+    await f.L.syncLedger({ now });
+    assert.equal(recorded(f)[id], undefined, place(session).join('/'));
+    lock.restore();
+    await f.L.syncLedger({ now });
+    assert.deepEqual(recorded(f)[id], [3, 30, 150, 100, 0]);
+  }
+});
+
+test('按第 2 版记过的旧账再补一次：被停的那单补成全的，接着它做的那单跟着改，日志没了的留旧数；对话记录正被占用就下次再补', async (t) => {
+  const f = await setup(t);
+  threeRounds(f, STOPPED);
+  transcript(f, S, FULL);
+  job(f, 'cc-gone', 'claude', [at(2, 8), at(2, 8, 10)], { sessionId: 'claude-session-0' });
+  record(f, 2, { 'cc-c': [69, 1700, 81], 'cc-b': [50, 1300, 3], 'cc-a': [100, 1000, 50], 'cc-gone': [9, 8, 7] });
+  const sync = async (minute) => {
+    const { appended, backfillLeft } = await f.L.syncLedger({ now: at(3, 8, minute) });
+    return [appended, backfillLeft];
+  };
+  const lock = occupy(t, 'readFileSync', projects(f, FOLDER, S + '.jsonl'));
+  assert.deepEqual(await sync(0), [2, 2]);
+  const done = { 'cc-c': [2, 69, 1700, 81, 0], 'cc-b': [2, 50, 1300, 3, 0], 'cc-a': [3, 100, 1000, 50, 5], 'cc-gone': [3, 9, 8, 7, 0] };
+  assert.deepEqual(recorded(f), done);
+  lock.restore();
+  assert.deepEqual(await sync(5), [2, 0]);
+  assert.deepEqual(recorded(f), { ...done, 'cc-c': [3, 69, 1700, 49, 3], 'cc-b': [3, 50, 1300, 35, 0] });
+  assert.deepEqual(await sync(10), [0, 0], '补过的不再补');
 });
 
 test('旧账补到日志没了、工单里也没存用量的 Antigravity 单：只查得到分身的，留着旧数，不拿它顶掉主将的', async (t) => {
