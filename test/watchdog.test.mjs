@@ -10,14 +10,14 @@ const FAKE_CODEX = [
   'const args = process.argv.slice(2);',
   "console.error(JSON.stringify({ type: 'thread.started', thread_id: 'fake-session' }));",
   "if (args.includes('resume')) { fs.writeFileSync(args[args.indexOf('-o') + 1], '重来后交回的结果'); process.exit(0); }",
-  'setTimeout(() => {}, 6000);',
+  'setTimeout(() => {}, 30000);',
 ].join('\n');
 
 async function stallFixture(t) {
   const f = await fixture(t);
   const fake = path.join(f.home, 'fake-codex.mjs');
   writeCommand(fake, FAKE_CODEX);
-  f.config({ watchdog: { jobSilentMin: 0.03 }, codex: { command: fake } });
+  f.config({ watchdog: { jobSilentMin: 0.1 }, codex: { command: fake } });
   const dispatch = (task) => f.zk(['role', 'checker', f.project, task]).match(/工单号：(\S+)/)[1];
   return { ...f, dispatch };
 }
