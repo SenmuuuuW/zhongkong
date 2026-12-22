@@ -372,18 +372,29 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
 };
 
-// runs：/api/runs 这次回哪几局，null 是没有这个接口（404），中途改 state.runs 就换。asked 记下问过的地址，clock 是页面上的钟
+// runs：/api/runs 这次回哪几局，null 是没有这个接口（404），中途改 state.runs 就换；给函数就按地址回，能晚点再回。
+// asked 记下问过的地址，clock 是页面上的钟。点「保存」改的是 state.tasks，saved 记下发了什么
 function runsHarness(runs, files = FILES) {
   const asked = [];
-  const state = { runs };
+  const saved = [];
+  const copy = (v) => JSON.parse(JSON.stringify(v));
+  const state = { runs, tasks: [copy(TASK)] };
   const h = createHarness({
     files,
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, opts = {}) => {
       const u = decodeURIComponent(String(url));
+      if (opts.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        saved.push([u, body]);
+        Object.assign(state.tasks.find((t) => u.endsWith('/' + t.id)), body);
+        return okJson({});
+      }
+      if (u === '/api/projects/甲/tasks') return okJson({ type: 'code', tasks: copy(state.tasks) });
       if (!u.startsWith('/api/runs')) return okJson({ events: [], context: [], tasks: [] });
       asked.push(u);
-      if (!state.runs) return { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
-      return okJson({ enabled: true, runs: JSON.parse(JSON.stringify(state.runs)) });
+      const list = typeof state.runs === 'function' ? await state.runs(u) : state.runs;
+      if (!list) return { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
+      return okJson({ enabled: true, runs: copy(list) });
     },
   });
   h.run(`
@@ -403,6 +414,7 @@ function runsHarness(runs, files = FILES) {
   const panel = h.$('flowPanel');
   return Object.assign(h, {
     asked,
+    saved,
     state,
     panel,
     box: () => panel.querySelector('.run'),
@@ -644,6 +656,169 @@ test('正在改任务的字时，这一块照常更新，输入框不被重画',
   assert.match(h.textOf(h.box()), /走完了.*可以直接采纳/);
   assert.strictEqual(h.panel.querySelector('textarea'), desc);
   assert.equal(desc.value, '改了一半');
+});
+
+test('切换任务、切换项目：晚到的旧请求不会把上一件的局画到现在这件上', async () => {
+  // 每个请求都先挂着，reply 放行哪个哪个才回来
+  const start = async () => {
+    const waiting = new Map();
+    const h = runsHarness((u) => new Promise((done) => waiting.set(u, done)));
+    h.run("T.tasks.push({ ...T.tasks[0], id: 't10', title: '任务10' })");
+    await h.open();
+    return Object.assign(h, {
+      reply: async (project, task, formation) => {
+        waiting.get(`/api/runs?project=${project}&task=${task}`)([{ ...RUN, id: `run-${project}-${task}`, formation }]);
+        await settle();
+      },
+      focus: async (id) => {
+        h.run(`views.flow.focus('${id}')`);
+        await settle();
+      },
+      // 面板上画着哪件任务的哪一局；藏着是 null
+      shown: () => {
+        assert.equal(h.panel.querySelectorAll('.run').length, 1);
+        return h.box().hidden ? null : [h.box().dataset.project, h.box().dataset.runs, h.textOf(h.box().querySelector('.run-name'))].join(' ');
+      },
+    });
+  };
+
+  const h = await start();
+  await h.focus('t10');
+  await h.reply('甲', 't9', '上一件的');
+  assert.equal(h.shown(), null, '现在这件的还没读回来：先空着，不拿上一件的顶');
+  await h.reply('甲', 't10', '这一件的');
+  assert.equal(h.shown(), '甲 t10 这一件的');
+  await h.focus('t9');
+  assert.equal(h.shown(), '甲 t9 上一件的', '晚到的那份记在它自己名下，切回去看得到');
+
+  // 现在这件的先回来，旧的后到
+  const later = await start();
+  await later.focus('t10');
+  await later.reply('甲', 't10', '这一件的');
+  await later.reply('甲', 't9', '上一件的');
+  assert.equal(later.shown(), '甲 t10 这一件的');
+
+  // 换项目：两个项目都有 t9，只有任务号一样
+  for (const oldFirst of [true, false]) {
+    const p = await start();
+    p.run(`
+      S.projects.push({ name: '乙', state: 'idle', dir: '/tmp/b' });
+      current = '乙';
+      T = { project: '乙', type: 'code', tasks: [${JSON.stringify(TASK)}] };
+    `);
+    await p.run('views.flow.update()');
+    assert.equal(p.panel.hidden, true, '换了项目，面板先关上');
+    await p.focus('t9');
+    if (oldFirst) {
+      await p.reply('甲', 't9', '甲的');
+      assert.equal(p.shown(), null);
+      await p.reply('乙', 't9', '乙的');
+    } else {
+      await p.reply('乙', 't9', '乙的');
+      await p.reply('甲', 't9', '甲的');
+    }
+    assert.equal(p.shown(), '乙 t9 乙的');
+    await p.tick(6000);
+    assert.equal(p.shown(), '乙 t9 乙的');
+  }
+});
+
+// ---------- 任务面板的「怎么做」 ----------
+// formations：后台说能选哪几种，总开关关着是空的；null 当旧后台，没有这一项
+async function howHarness(task = {}, formations = ['单挑', '写审改']) {
+  const h = runsHarness([]);
+  Object.assign(h.state.tasks[0], task);
+  h.run(`S.formations = ${JSON.stringify(formations)}; Object.assign(T.tasks[0], ${JSON.stringify(task)});`);
+  await h.open();
+  const how = () => h.panel.querySelector('.how-pick');
+  const btns = () => how().querySelectorAll('button');
+  return Object.assign(h, {
+    how,
+    btns,
+    shown: () => !!how() && !how().parentNode.hidden,
+    on: () => {
+      const list = btns().filter((b) => b.getAttribute('aria-pressed') === 'true');
+      assert.deepEqual(btns().filter((b) => b.classList.contains('on')), list, '看得见的选中和读屏读到的一样');
+      return list.map((b) => h.textOf(b.querySelector('b'))).join();
+    },
+    press: (box, name) => h.panel.querySelector(box).children.find((b) => h.textOf(b).includes(name)).fire('click'),
+    save: async () => {
+      h.panel.querySelectorAll('button').find((b) => b.textContent === '保存').fire('click');
+      await settle();
+    },
+  });
+}
+
+test('怎么做：在「负责人」下面，三种各带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
+  const h = await howHarness();
+  assert.equal(h.shown(), true);
+  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个人写完，自动验收', '写审改 写完有人审，有必须改的改一次']);
+  assert.equal(h.on(), '项目经理定');
+  assert.ok(h.btns().every((b) => b.tagName === 'BUTTON' && b.getAttribute('type') === 'button'), '是按钮，键盘能选');
+  const at = (sel) => h.panel.children.indexOf(h.panel.querySelector(sel).parentNode);
+  assert.deepEqual([at('.how-pick'), at('.st-pick')], [at('.who-pick') + 1, at('.who-pick') + 2]);
+  assert.equal((await howHarness({ formation: '写审改' })).on(), '写审改');
+
+  const plain = await howHarness({}, []);
+  for (const off of [[], null]) {
+    const x = await howHarness({ formation: '写审改' }, off);
+    assert.equal(x.how(), null);
+    assert.equal(x.textOf(x.panel), plain.textOf(plain.panel));
+    assert.doesNotMatch(x.textOf(x.panel), /怎么做/);
+    await x.save();
+    assert.equal('formation' in x.saved[0][1], false, '看不见的不跟着存');
+  }
+});
+
+test('怎么做：负责人不是写代码的职位、任务已完成时不出现；在面板里改负责人和状态，跟着出现或藏起', async () => {
+  for (const task of [{ who: 'pm' }, { who: 'reviewer' }, { who: 'user' }, { status: 'done' }]) assert.equal((await howHarness(task)).shown(), false, JSON.stringify(task));
+  assert.equal((await howHarness({ who: 'codex' })).shown(), true, '老任务的负责人写的是工具名，按职位算');
+
+  const h = await howHarness({ formation: '单挑' });
+  for (const [box, name, shown] of [['.who-pick', '审查官', false], ['.who-pick', '后端大师', true], ['.st-pick', '已完成', false], ['.st-pick', '进行中', true]]) {
+    h.press(box, name);
+    assert.equal(h.shown(), shown, name);
+  }
+  assert.equal(h.on(), '单挑', '藏过再出来，选的还在');
+  h.press('.who-pick', '审查官');
+  await h.save();
+  assert.equal(h.saved[0][1].who, 'reviewer');
+  assert.equal('formation' in h.saved[0][1], false);
+});
+
+test('怎么做：点保存才存，没保存的刷新不冲掉；存了以后刷新还在；选回项目经理定就是清掉；开关一关整栏消失', async () => {
+  const h = await howHarness();
+  const btn = h.btns()[2];
+  btn.focus();
+  h.press('.how-pick', '写审改');
+  assert.equal(h.on(), '写审改');
+  assert.equal(h.doc.activeElement, btn, '键盘焦点留在刚按的按钮上');
+  btn.blur();
+  h.touch();
+  await h.tick(6000);
+  assert.strictEqual(h.btns()[2], btn, '没保存的改动还在，面板不重画');
+  assert.equal(h.on(), '写审改');
+  assert.deepEqual(h.saved, [], '点了不马上存');
+
+  await h.save();
+  assert.deepEqual([h.saved.length, h.saved[0][0], h.saved[0][1].formation], [1, '/api/projects/甲/tasks/t9', '写审改']);
+  assert.notStrictEqual(h.btns()[2], btn, '存好了，按后台给的重画');
+  assert.equal(h.on(), '写审改');
+  h.touch();
+  await h.tick(6000);
+  assert.equal(h.on(), '写审改');
+
+  h.press('.how-pick', '项目经理定');
+  await h.save();
+  assert.equal(h.saved[1][1].formation, '');
+  assert.equal(h.on(), '项目经理定');
+
+  await h.save();
+  assert.equal('formation' in h.saved[2][1], false, '没动过就不提交，不盖掉别的窗口刚选的');
+
+  h.run('S.formations = []');
+  await h.tick(6000);
+  assert.equal(h.how(), null);
 });
 
 test('内容里有 <script> 时按文字显示', async () => {

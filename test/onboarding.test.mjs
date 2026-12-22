@@ -1411,8 +1411,22 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   await flush();
   assert.deepEqual(saved, [{ 'guard.enabled': false }]);
 
+  // 「派一次活，自己走完」也是：后台有这一项才出现，能开关并保存
+  assert.doesNotMatch(text, /派一次活/);
+  const runs = await open({ ...cfg, formations: { enabled: false } });
+  const runPrefs = runs.$('settingsPrefs');
+  assert.match(runs.textOf(runPrefs), /派一次活，自己走完/);
+  assert.match(runs.textOf(runPrefs), /打开后可以给任务选单挑或写审改：老王派一次，写、审、改、验收自己走完，最后给你一页验收单。/);
+  const sw = runPrefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === 'formations.enabled');
+  assert.equal(sw.checked, false);
+  sw.checked = true;
+  sw.fire('change');
+  runPrefs.querySelector('.st-form').fire('submit');
+  await flush();
+  assert.deepEqual(saved[1], { 'formations.enabled': true });
+
   const old = await open(sampleCfg);
-  assert.doesNotMatch(old.textOf(old.$('settingsPrefs')), /没验过不许合并|高危命令/);
+  assert.doesNotMatch(old.textOf(old.$('settingsPrefs')), /没验过不许合并|高危命令|派一次活/);
   assert.equal(old.run('views.settings.dirty()'), false);
 });
 

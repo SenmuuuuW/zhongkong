@@ -253,6 +253,7 @@ test('POST /api/config 校验不合法的值和换人顺序回 400 并写清原�
     [{ 'notify.mac': 'yes' }, 'notify.mac', /开关值/],
     [{ 'notify.claudeDone': 'yes' }, 'notify.claudeDone', /项目经理每轮说完通知.*开关值/],
     [{ 'sidebar.enabled': 1 }, 'sidebar.enabled', /开关值/],
+    [{ 'formations.enabled': 'yes' }, 'formations.enabled', /派一次活，自己走完.*开关值/],
     [{ 'notify.quiet.from': '25:00' }, 'notify.quiet.from', /HH:MM/],
     [{ 'notify.quiet.from': '8:00' }, 'notify.quiet.from', /HH:MM/],
     [{ 'notify.quiet.to': '22:60' }, 'notify.quiet.to', /HH:MM/],
@@ -276,6 +277,7 @@ test('POST /api/config 校验不合法的值和换人顺序回 400 并写清原�
     [{ port: 9999 }, 'port', /不支持/],
     [{ 'claude.model': 'claude-other' }, 'claude.model', /不支持/],
     [{ 'watchdog.freezeIdleMin': 5 }, 'watchdog.freezeIdleMin', /不支持/],
+    [{ 'formations.maxTokens': 5 }, 'formations.maxTokens', /不支持/],
     [{ unknownSetting: true }, 'unknownSetting', /不支持/],
     [{ 'notify.mac': true, notify: { mac: false } }, 'notify.mac', /重复传入/],
   ];
@@ -305,6 +307,39 @@ test('POST /api/config 校验不合法的值和换人顺序回 400 并写清原�
     assert.equal(fs.readFileSync(settingsPath, 'utf8'), text);
   }
   assert.equal(fs.readFileSync(cfgPath, 'utf8'), originalConfig);
+});
+
+test('「派一次活，自己走完」：默认关，页面改了 zk run 认、zk run on|off 改了页面认；/api/state 跟着给任务能选的做法', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const request = await api(f);
+  const seen = async () => [(await request('/api/config')).body.config.formations, (await request('/api/state')).body.formations];
+  const file = () => C.readJSON(C.SETTINGS_FILE, {});
+  assert.deepEqual(await seen(), [{ enabled: false }, []]);
+  assert.match(f.zk(['run']), /这个功能现在关着/);
+
+  const on = await request('/api/config', 'POST', { 'formations.enabled': true });
+  assert.deepEqual([on.code, on.body.changed], [200, ['formations.enabled']]);
+  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+  assert.deepEqual(file(), { formations: { enabled: true } });
+  assert.doesNotMatch(f.zk(['run']), /关着/);
+
+  // 命令行关掉，别的设置不动；再从命令行打开
+  await request('/api/config', 'POST', { 'failover.warnAt': 60 });
+  f.zk(['run', 'off']);
+  assert.deepEqual(await seen(), [{ enabled: false }, []]);
+  assert.deepEqual(file(), { failover: { warnAt: 60 } });
+  f.zk(['run', 'on']);
+  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+
+  // config.json 里开着的，两边也都关得掉
+  f.config({ formations: { enabled: true } });
+  f.zk(['run', 'off']);
+  assert.deepEqual((await seen())[0], { enabled: false });
+  await request('/api/config', 'POST', { 'formations.enabled': true });
+  assert.equal(C.loadConfig().formations.enabled, true);
+  await request('/api/config', 'POST', { 'formations.enabled': false });
+  assert.match(f.zk(['run']), /这个功能现在关着/);
 });
 
 test('lib/global-hook.mjs 的 lightConfig 与全局钩子执行均读取 state/settings.json 的 projects.ignore', async (t) => {

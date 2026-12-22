@@ -21,7 +21,7 @@ import { followModels } from '../lib/model-follow.mjs';
 import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
-import { pageRuns, resumeRuns } from '../lib/formation-run.mjs';
+import { FORMATIONS, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
 import { avatarEntryMeta } from '../lib/avatar-meta.mjs';
 import { buildSidebar } from '../lib/sidebar.mjs';
@@ -222,6 +222,8 @@ function snapshotState() {
     teamPlans: listPlans(),
     covers: covers(),
     warnAt: cfg.failover?.warnAt ?? 85,
+    // 任务上「怎么做」能选哪几种；总开关关着是空的，页面就不出这一栏
+    formations: cfg.formations?.enabled === true ? Object.keys(FORMATIONS) : [],
     modelLabels: modelLabels(),
     models: {
       claude: cfg.claude.model,
@@ -949,7 +951,7 @@ async function handleApi(req, res, url) {
           if (target === 'batch') return send(res, 200, C.addTaskBatch(p.name, body));
           if (target === 'freeze') return send(res, 200, { ids: C.setTasksFrozen(p.name, body.ids, body.frozen) });
           const patch = {};
-          for (const k of ['title', 'who', 'status', 'desc', 'note', 'after']) if (body[k] !== undefined) patch[k] = body[k];
+          for (const k of ['title', 'who', 'status', 'desc', 'note', 'formation', 'after']) if (body[k] !== undefined) patch[k] = body[k];
           return send(res, 200, C.updateTask(p.name, target, patch, 'user'));
         }
         if (method === 'POST' && parts.length === 6 && sub === 'delete') {
