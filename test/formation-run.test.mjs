@@ -1,5 +1,5 @@
-// 推进器从头走到尾：两个阵型、中途换人和断网、停、花费上限、任务状态和通知（lib/formation-run.mjs）。
-// 断了再拉起在 formation-resume.test.mjs，安全、开关、验收单和接口在 formation-rules.test.mjs
+// 推进器从头走到尾：单挑和写审改、中途换人和断网、停、花费上限、任务状态和通知（lib/formation-run.mjs）。
+// 断了再拉起在 formation-resume.test.mjs，安全、开关、验收单和接口在 formation-rules.test.mjs，循环在 formation-loop*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
