@@ -164,7 +164,8 @@ test('三家接力、交棒、轮次上限、增量、图片、席位可见范�
 });
 
 test('打断旧轮、跳过、发言超时与只请经理收口', async (t) => {
-  const { open, plan, calls } = await setup(t, { timeoutSeconds:0.5 });
+  // 给够时间：电脑忙的时候起一个假命令就要大半秒，太短会把好好发言的也算成超时
+  const { open, plan, calls } = await setup(t, { timeoutSeconds:1.5 });
   const room = open({ seats:['content','backend','pm'] });
   plan({ content:speech('旧内容'), backend:speech('新消息') }, { content:5000 });
   room.startRound('say', { text:'旧轮', mentions:['content'] });

@@ -254,6 +254,7 @@ test('POST /api/config 校验不合法的值和换人顺序回 400 并写清原�
     [{ 'notify.claudeDone': 'yes' }, 'notify.claudeDone', /项目经理每轮说完通知.*开关值/],
     [{ 'sidebar.enabled': 1 }, 'sidebar.enabled', /开关值/],
     [{ 'formations.enabled': 'yes' }, 'formations.enabled', /派一次活，自己走完.*开关值/],
+    ...[1, 6, 0, -3, 2.5, '3', '很多', null, [3]].map((clones) => [{ 'formations.clones': clones }, 'formations.clones', /^「蜂群同时带几个分身」必须是 2 到 5 之间的整数（个）$/]),
     [{ 'notify.quiet.from': '25:00' }, 'notify.quiet.from', /HH:MM/],
     [{ 'notify.quiet.from': '8:00' }, 'notify.quiet.from', /HH:MM/],
     [{ 'notify.quiet.to': '22:60' }, 'notify.quiet.to', /HH:MM/],
@@ -315,31 +316,49 @@ test('「派一次活，自己走完」：默认关，页面改了 zk run 认、
   const request = await api(f);
   const seen = async () => [(await request('/api/config')).body.config.formations, (await request('/api/state')).body.formations];
   const file = () => C.readJSON(C.SETTINGS_FILE, {});
-  assert.deepEqual(await seen(), [{ enabled: false }, []]);
+  const clones = 3; // 蜂群同时带几个分身，默认的
+  assert.deepEqual(await seen(), [{ enabled: false, clones }, []]);
   assert.match(f.zk(['run']), /这个功能现在关着/);
 
   const on = await request('/api/config', 'POST', { 'formations.enabled': true });
   assert.deepEqual([on.code, on.body.changed], [200, ['formations.enabled']]);
-  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+  assert.deepEqual(await seen(), [{ enabled: true, clones }, ['单挑', '写审改', '循环', '蜂群']]);
   assert.deepEqual(file(), { formations: { enabled: true } });
   assert.doesNotMatch(f.zk(['run']), /关着/);
 
   // 命令行关掉，别的设置不动；再从命令行打开
   await request('/api/config', 'POST', { 'failover.warnAt': 60 });
   f.zk(['run', 'off']);
-  assert.deepEqual(await seen(), [{ enabled: false }, []]);
+  assert.deepEqual(await seen(), [{ enabled: false, clones }, []]);
   assert.deepEqual(file(), { failover: { warnAt: 60 } });
   f.zk(['run', 'on']);
-  assert.deepEqual(await seen(), [{ enabled: true }, ['单挑', '写审改']]);
+  assert.deepEqual(await seen(), [{ enabled: true, clones }, ['单挑', '写审改', '循环', '蜂群']]);
 
   // config.json 里开着的，两边也都关得掉
   f.config({ formations: { enabled: true } });
   f.zk(['run', 'off']);
-  assert.deepEqual((await seen())[0], { enabled: false });
+  assert.deepEqual((await seen())[0], { enabled: false, clones });
   await request('/api/config', 'POST', { 'formations.enabled': true });
   assert.equal(C.loadConfig().formations.enabled, true);
   await request('/api/config', 'POST', { 'formations.enabled': false });
   assert.match(f.zk(['run']), /这个功能现在关着/);
+});
+
+test('蜂群同时带几个分身：页面能改成 2 到 5；config.json 里手写错了的当没写，按 3 个', async (t) => {
+  const f = await fixture(t);
+  const { cloneLimit } = await import(pathToFileURL(path.join(f.home, 'lib/runs.mjs')));
+  const request = await api(f);
+  assert.equal(cloneLimit(), 3);
+  for (const n of [2, 5, 4]) {
+    const { code, body } = await request('/api/config', 'POST', { 'formations.clones': n });
+    assert.deepEqual([code, body.config.formations.clones, cloneLimit()], [200, n, n]);
+  }
+  await request('/api/config', 'POST', { 'formations.clones': 3 });
+  assert.deepEqual(f.C.readJSON(f.C.SETTINGS_FILE), {}, '改回默认就不留记录');
+  for (const clones of [1, 6, 2.5, '4', '很多', null]) {
+    f.config({ formations: { clones } });
+    assert.equal(cloneLimit(), 3, String(clones));
+  }
 });
 
 test('lib/global-hook.mjs 的 lightConfig 与全局钩子执行均读取 state/settings.json 的 projects.ignore', async (t) => {

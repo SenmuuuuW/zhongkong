@@ -1,0 +1,148 @@
+/* 「阵型」页舞台上的两种画法（formation-stage.js）：循环是一个圈加一排柱子，蜂群是主将带着一群分身。颜色、圆角都用 style.css 开头的变量，深浅色跟着走；
+   站着的人、光环、状态和排成一行时是同一套（formations.css 的 .fm-who、.fm-fig、.fm-st），标签用 .st-chip、.tag，转圈用 .spin，这里只管圈、验收卡、柱子、小卡和连线。
+   cqw 都按 .fm-page 的宽度算 */
+
+/* 一个人多宽。窄的时候比排成一行时再小一点：两张并排，中间还放得下箭头 */
+.fs-loop, .fs-swarm { --fm-w: min(216px, max(22cqw, min(96px, 31cqw))); margin: 22px 0 4px; }
+/* 只给读屏的一句话 */
+.fs-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fs-hint { margin: 20px 0 0; text-align: center; text-wrap: balance; font-size: 13px; line-height: 1.6; color: var(--ink2); }
+
+/* ---------- 循环：一个圈 ---------- */
+/* 写的人 → 交卷 → 验收，没过的从底下绕回来。两边下面的字不一样多，.fs-drop 会自己伸长，把线接到字的正下方 */
+.fs-loop { --way: clamp(48px, 17cqw, 150px); }
+.fs-road { display: grid; grid-template-columns: var(--fm-w) var(--way) var(--fm-w); justify-content: center; }
+.fs-side { flex-direction: column; align-items: center; }
+.fs-go { position: relative; display: grid; align-content: start; }
+.fs-go > .fm-arrow { width: auto; margin: calc(var(--fm-w) * 0.51) 10px 0; }
+.fs-go > span, .fs-back > span { font-weight: 600; color: var(--ink2); }
+.fs-go > span { position: absolute; left: 0; right: 0; top: calc(var(--fm-w) * 0.51 - 25px); text-align: center; }
+.fs-drop, .fs-back { position: relative; color: var(--ink3); }
+.fs-drop { flex: 1 0 14px; width: 2px; margin-top: 9px; background: currentColor; }
+.fs-drop.is-in::after { content: ""; position: absolute; left: -3.5px; top: 0; box-sizing: border-box; width: 9px; height: 9px; border: solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); }
+.fs-back { grid-column: 1 / -1; height: 20px; margin: 0 calc(var(--fm-w) / 2 - 1px); border: solid currentColor; border-width: 0 2px 2px; border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
+.fs-back > span { position: absolute; left: 50%; bottom: -1px; transform: translate(-50%, 50%); padding: 0 9px; background: var(--sunk); white-space: nowrap; }
+/* 走到哪一段就亮哪一段：正在验收亮去的那条，没过、在改亮回来的那条，全过了去的那条变绿、回来的淡下去 */
+.fs-road.is-go > .fs-go > *, .fs-road.is-back :is(.fs-drop, .fs-back, .fs-back > span) { color: var(--st-doing); }
+.fs-road.is-ok > .fs-go > * { color: var(--st-done); }
+.fs-road.is-ok :is(.fs-drop, .fs-back) { opacity: 0.45; }
+
+/* 验收卡：和旁边的人一样大，底色也是 .portrait 那一套，颜色看 --tint */
+.fs-gate { --tint: var(--accent); display: grid; place-items: center; }
+.fs-gate.is-idle { --tint: var(--ink3); }
+.fs-gate.is-ok { --tint: var(--st-done); }
+.fs-gate.is-bad { --tint: var(--st-blocked); }
+.fs-gate.is-stop { --tint: var(--st-review); }
+.fs-gate > * { grid-area: 1 / 1; }
+.fs-dial { width: 78%; height: auto; }
+.fs-dial.is-busy { will-change: transform; animation: spin 2.4s steps(24) infinite; }
+.fs-dial circle { fill: none; stroke-width: 7px; }
+.fs-rail { stroke: color-mix(in srgb, var(--tint) 17%, transparent); }
+.fs-arc { stroke: var(--tint); stroke-linecap: round; stroke-dasharray: var(--arc) 100; }
+.fs-arc.is-new { animation: fs-sweep 0.6s ease-out; }
+@keyframes fs-sweep { from { stroke-dasharray: var(--from) 100; } }
+/* 圈里的数跟着卡的大小和字数（--len）缩，「968 / 975」也装得下 */
+.fs-num { font-size: min(40px, calc(var(--fm-w) * 1.1 / var(--len))); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
+.fs-num.is-word { font-size: clamp(13px, calc(var(--fm-w) * 0.135), 26px); letter-spacing: 0; }
+.fs-gate.is-ok .fs-num { color: var(--st-done); }
+.fs-gate.is-bad .fs-num { color: var(--st-blocked); }
+.fs-line { font-size: 12.5px; line-height: 1.55; color: var(--sc, var(--ink2)); }
+.fs-line:is(.st-doing, .st-done, .st-review, .st-blocked) { font-weight: 600; }
+
+/* ---------- 循环：一轮一根柱子 ---------- */
+/* 一排和上面的圈一样宽（--n 是几轮，--col 是一轮多宽）。字和标签的行高都一样，柱子的脚才对得齐 */
+.fs-rounds {
+  --gap: clamp(6px, 2cqw, 18px);
+  --col: calc((var(--fm-w) * 2 + var(--way) - (var(--n) - 1) * var(--gap)) / var(--n));
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--col));
+  justify-content: center;
+  gap: 0 var(--gap);
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fs-round { --tone: color-mix(in srgb, var(--accent) 40%, var(--card)); position: relative; display: grid; min-width: 0; }
+.fs-col { display: grid; grid-template: 1fr auto auto auto / minmax(0, 1fr); justify-items: center; min-width: 0; white-space: nowrap; }
+.fs-marks { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; min-height: 26px; padding-bottom: 6px; }
+.fs-marks .st-chip { padding: 1px 8px; font-weight: 600; }
+.fs-bar { position: relative; display: grid; place-items: center; width: min(100%, 78px); height: clamp(84px, 15cqw, 132px); border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+/* 一条都没过的也留一截底，和没走到的分得开 */
+.fs-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--part) * 100%); min-height: 6px; border-radius: var(--r-ctl) var(--r-ctl) 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 78%, var(--card)), var(--tone)); }
+.fs-fill.is-new { animation: fs-grow 0.5s ease-out; }
+@keyframes fs-grow { from { height: calc(var(--from) * 100%); } }
+.fs-bar .spin { width: 20px; height: 20px; border-width: 2.4px; }
+.fs-n, .fs-score { min-height: 20px; line-height: 20px; }
+.fs-n { margin-top: 7px; font-size: 12px; color: var(--ink2); }
+.fs-score { font-size: min(14.5px, calc(var(--col) / (var(--len) * 0.54))); font-weight: 650; color: var(--ink); }
+.fs-score.is-word { font-size: 12px; font-weight: 400; color: var(--ink2); }
+
+.fs-round.is-best { --tone: var(--accent); }
+.fs-round.is-best .fs-score { color: var(--accent); }
+.fs-round.is-ok { --tone: var(--st-done); }
+.fs-round.is-ok .fs-score { color: var(--st-done); }
+.fs-round.is-barred { --tone: color-mix(in srgb, var(--st-blocked) 72%, var(--card)); }
+.fs-round:is(.is-barred, .is-failed) .fs-score { color: var(--st-blocked); }
+.fs-round.is-live .fs-bar { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px color-mix(in srgb, var(--st-doing) 70%, transparent); }
+.fs-round.is-live .fs-score { font-weight: 600; color: var(--st-doing); }
+.fs-round.is-empty .fs-bar { border: 1.5px dashed color-mix(in srgb, var(--ink3) 60%, transparent); background: none; box-shadow: none; }
+.fs-round.is-undone :is(.fs-bar, .fs-n, .fs-score) { opacity: 0.42; }
+.fs-round.is-skipped :is(.fs-bar, .fs-n, .fs-score) { opacity: 0.6; }
+
+/* ---------- 蜂群 ---------- */
+.fs-swarm { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; }
+.fs-lead { padding-bottom: 6px; }
+.fs-lead .fm-who { width: calc(var(--fm-w) * 1.2); }
+.fs-lead .tag.main { margin-top: 10px; }
+.fs-lead .fm-name { font-size: 17px; font-weight: 700; }
+/* 线从这里分出去 */
+.fs-hub { display: flex; align-items: center; gap: 7px; margin-top: 6px; padding: 3px 13px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); font-weight: 600; color: var(--ink); }
+
+/* 连线垫在小卡底下，位置由 formation-stage.js 量出来。颜色混的是舞台的底色，不用半透明：几条线叠在一起也不会变深 */
+.fs-wires { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.fs-wire, .fs-clone { --wire: color-mix(in srgb, var(--ink3) 50%, var(--sunk)); }
+.fs-wire { fill: none; stroke: var(--wire); stroke-width: 1.5px; }
+.fs-wire.is-ghost { stroke-dasharray: 4 5; }
+:is(.fs-wire, .fs-clone).is-running { --wire: var(--st-doing); }
+:is(.fs-wire, .fs-clone).is-done { --wire: color-mix(in srgb, var(--st-done) 65%, var(--sunk)); }
+:is(.fs-wire, .fs-clone).is-failed { --wire: var(--st-blocked); }
+.fs-wire.is-running { stroke-width: 2.5px; }
+
+/* 一行几张由 formation-stage.js 按张数算好三种（--wide、--mid、--slim），这里按舞台多宽挑一种。最后一行不满时居中。
+   整排最宽就是这几张的宽度，舞台再宽也不会多挤进一张 */
+.fs-clones { --cols: var(--wide); --gap: 10px; --card-w: 172px; display: flex; flex-wrap: wrap; justify-content: center; gap: 18px var(--gap); width: 100%; max-width: calc(var(--cols) * var(--card-w) + (var(--cols) - 1) * var(--gap)); margin: 42px 0 0; padding: 0; list-style: none; }
+.fs-clone { position: relative; display: grid; flex: 0 1 calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px); min-width: 0; max-width: var(--card-w); }
+.fs-clone.is-new { animation: member-in 180ms ease-out; }
+.fs-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 11px 8px 9px; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); text-align: center; }
+/* 线接到卡上的那个点 */
+.fs-card::before { content: ""; position: absolute; left: 50%; top: -3.5px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--wire); }
+.fs-mini { width: clamp(44px, 8cqw, 64px); margin-bottom: 4px; border-radius: var(--r-ctl); }
+.fs-mini .fig { opacity: 0.78; filter: saturate(0.7); }
+.fs-card > b { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.fs-doing { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; min-width: 0; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: var(--ink2); }
+.fs-card .fm-st { margin-top: auto; padding-top: 3px; font-size: 12px; white-space: nowrap; }
+.fs-clone.is-running .fs-card { box-shadow: 0 0 0 1.5px var(--st-doing), 0 0 0 5px var(--accent-soft); }
+.fs-clone.is-failed .fs-card { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--st-blocked) 65%, transparent); }
+.fs-clone.is-running .fm-st { font-weight: 600; color: var(--st-doing); }
+.fs-clone.is-failed .fm-st { font-weight: 600; color: var(--st-blocked); }
+.fs-clone.is-ghost .fs-card { border: 1.5px dashed color-mix(in srgb, var(--ink3) 60%, transparent); background: none; box-shadow: none; }
+.fs-clone.is-ghost .fs-card::before { display: none; }
+.fs-clone.is-ghost .fs-mini { margin-bottom: 0; }
+.fs-clone.is-ghost .fig { opacity: 0.35; filter: grayscale(1); }
+.fs-more { flex: 1 0 100%; text-align: center; font-weight: 600; color: var(--ink2); }
+
+/* 超过 6 个：换成矮一点的横卡，左边小像，右边名字和一行在做什么 */
+.fs-clones.is-many { --card-w: 236px; gap: 16px var(--gap); }
+.is-many .fs-card { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 6px 9px 6px 6px; text-align: left; }
+.is-many .fs-mini { grid-row: 1 / 3; width: 32px; margin: 0; }
+.is-many .fs-doing { grid-column: 2 / -1; display: block; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; }
+.is-many .is-failed .fs-doing { color: var(--st-blocked); }
+
+@container fm (max-width: 660px) {
+  .fs-clones { --cols: var(--mid); }
+}
+@container fm (max-width: 480px) {
+  .fs-clones { --cols: var(--slim); --gap: 8px; }
+  .is-many .fs-card { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 0 6px; padding: 6px 7px 6px 5px; }
+  .is-many .fs-mini { width: 26px; }
+}

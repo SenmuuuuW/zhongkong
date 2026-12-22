@@ -19,6 +19,7 @@
     'failover.writeOrder',
     'pause.threshold',
     'formations.enabled',
+    'formations.clones',
     'projects.ignore',
     'research.webFetchDomains',
     'watchdog.mainSilentMin',
@@ -207,7 +208,7 @@
     );
   }
 
-  function minutesRow(field, label, hint, { min = 1, max = 1440, first = false } = {}) {
+  function numRow(field, label, hint, { min = 1, max = 1440, unit = '分钟', first = false } = {}) {
     const cur = getPath(draft, field);
     const num = h('input', {
       type: 'number',
@@ -228,7 +229,7 @@
       'div',
       { class: 'st-row' + (first ? ' first' : '') },
       h('div', { class: 'st-info' }, h('span', { class: 'st-label', text: label }), h('span', { class: 'st-hint', text: hint })),
-      h('div', { class: 'st-num-wrap' }, num, h('span', { class: 'st-unit', text: '分钟' })),
+      h('div', { class: 'st-num-wrap' }, num, h('span', { class: 'st-unit', text: unit })),
     );
   }
 
@@ -581,10 +582,13 @@
           pctRow('failover.warnAt', '快用完预警线', '5 小时额度用到这个比例时提前提醒留交接、安排顶班；设成 0 为关闭。', { first: true }),
           pctRow('pause.threshold', '暂停派活线', '5 小时或 7 天额度达到这个比例时暂停给这家派新活；设成 0 为关闭。'),
           switchRow('failover.enabled', '额度用完自动换人', '某一家额度用完或被限流时，自动换下一家接着做（写代码会沿用同一个隔离副本）。'),
-          minutesRow('failover.cooldownMin', '额度用完暂停时长', '报错里没写多久恢复时，默认暂停派给这一家多久（5～600 分钟）。', { min: 5, max: 600 }),
+          numRow('failover.cooldownMin', '额度用完暂停时长', '报错里没写多久恢复时，默认暂停派给这一家多久（5～600 分钟）。', { min: 5, max: 600 }),
           // 后台还没有这一项时不出现
           typeof getPath(orig, 'formations.enabled') === 'boolean'
-            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后可以给任务选单挑或写审改：${pmName()}派一次，写、审、改、验收自己走完，最后给你一页验收单。`)
+            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好单挑、写审改、循环或蜂群，由${pmName()}来派。`)
+            : null,
+          typeof getPath(orig, 'formations.clones') === 'number'
+            ? numRow('formations.clones', '蜂群同时带几个分身', '选了蜂群，主将最多同时开几个分身一起写（2～5 个）。带得越多，额度用得越快。', { min: 2, max: 5, unit: '个' })
             : null,
         ),
         h(
@@ -621,9 +625,9 @@
             h('h4', { text: '提醒间隔' }),
             h('p', { class: 'st-sec-desc', text: '长时间没有动静或一直在等操作时，超过多少分钟发一次提醒。' }),
           ),
-          minutesRow('watchdog.mainSilentMin', '项目经理无动静提醒', '项目经理干活中途超过这么久没动静，提醒你它可能已卡住。', { first: true }),
-          minutesRow('watchdog.jobSilentMin', '外派任务无动静提醒', '外派任务超过这么久没输出，自动停止并重试，仍不行再提醒。'),
-          minutesRow('watchdog.permissionRemindMin', '等待批准再提醒', `项目经理${inMainApp('里')}等你批准超过这么久，再提醒一次。`),
+          numRow('watchdog.mainSilentMin', '项目经理无动静提醒', '项目经理干活中途超过这么久没动静，提醒你它可能已卡住。', { first: true }),
+          numRow('watchdog.jobSilentMin', '外派任务无动静提醒', '外派任务超过这么久没输出，自动停止并重试，仍不行再提醒。'),
+          numRow('watchdog.permissionRemindMin', '等待批准再提醒', `项目经理${inMainApp('里')}等你批准超过这么久，再提醒一次。`),
         ),
         buildReadOnlyModels(),
         window.onboarding?.settingsSection?.(leave) || null,

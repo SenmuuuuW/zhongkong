@@ -106,6 +106,8 @@ test('Mac 参数逐字回归：三家在 buildCommand、seatCommand、meeting、
     // 改文件的工具不在放行名单里：写进去就能改副本以外的文件
     '--allowedTools', 'Read', 'Glob', 'Grep',
     '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit',
+    // 不读 settings.local.json：中控在那里面放行了中控目录
+    '--setting-sources', 'user,project',
   ]);
 
   // 3. Antigravity 原生 ask（buildCommand）与写代码（seatCommand）

@@ -682,6 +682,7 @@ test('三家 × 七种外派方式逐一检查真实命令参数和模型，三�
     assert.equal(claude.args.includes('acceptEdits'), write);
     const allowed = claude.args.slice(claude.args.indexOf('--allowedTools') + 1, claude.args.indexOf('--disallowedTools'));
     assert.deepEqual(allowed.filter((a) => ['Edit', 'Write', 'MultiEdit'].includes(a)), [], '放行名单里有改文件的工具，就能改到副本外面');
+    assert.equal(claude.args.includes('--setting-sources') && argOf(claude, '--setting-sources'), write && 'user,project', '写代码的不读 settings.local.json，那里面放行了中控目录');
     assert.ok(claude.args.includes('Bash'));
     assert.deepEqual(claude.args.filter((a) => a.startsWith('WebFetch(')),
       write || review ? [] : cfg.research.webFetchDomains.map((host) => `WebFetch(domain:${host})`));

@@ -24,8 +24,8 @@ html[data-platform="win"] ::-webkit-scrollbar-thumb:hover { background-color: co
    有没有滚动条内容都不挪，左右边距和 Mac 上一样。下面的数是各处原来的右边距，原处改了这里要跟着改 */
 html[data-platform="win"] :is(
   .side-scroll, .hud-scroll, .job-sheet .sb, .flow-panel, .mon-panel,
-  .ov-scroll, .view-scroll, .roles-scroll, .rp-scroll, .dec-scroll, .hs-body, .hd-body, .st-body,
-  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg
+  .ov-scroll, .view-scroll, .roles-scroll, .fm-scroll, .rp-scroll, .dec-scroll, .hs-body, .hd-body, .st-body,
+  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg, .fm-dlg-body
 ) { scrollbar-gutter: stable; }
 html[data-platform="win"] .side-scroll { margin-right: calc(0px - var(--bar)); padding-right: 0; }
 html[data-platform="win"] .hud-scroll,
@@ -36,6 +36,7 @@ html[data-platform="win"] .flow-panel,
 html[data-platform="win"] .dec-scroll { padding-right: calc(16px - var(--bar)); }
 html[data-platform="win"] .ov-scroll,
 html[data-platform="win"] .view-scroll,
+html[data-platform="win"] .fm-scroll,
 html[data-platform="win"] .rp-scroll { padding-right: calc(18px - var(--bar)); }
 html[data-platform="win"] .roles-scroll,
 html[data-platform="win"] .meet-lobby { padding-right: calc(26px - var(--bar)); }
@@ -43,7 +44,8 @@ html[data-platform="win"] .hs-body { padding-right: calc(12px - var(--bar)); }
 html[data-platform="win"] .st-body,
 html[data-platform="win"] .meet-screen,
 html[data-platform="win"] #roleDlg .dlg,
-html[data-platform="win"] .meet-dlg .dlg { padding-right: calc(22px - var(--bar)); }
+html[data-platform="win"] .meet-dlg .dlg,
+html[data-platform="win"] .fm-dlg-body { padding-right: calc(22px - var(--bar)); }
 html[data-platform="win"] .member-pop,
 html[data-platform="win"] .ts-pop { padding-right: calc(15px - var(--bar)); }
 /* 窄的时候原来就换了边距的两处（meeting.css、report.css） */
@@ -74,7 +76,7 @@ html[data-platform="win"].is-app .job-sheet { padding-top: calc(var(--wco-h) - 1
 html[data-platform="win"].is-app dialog.glass-dlg,
 html[data-platform="win"].is-app .st-dlg { max-height: var(--dlg-max); }
 html[data-platform="win"].is-app .plan-dlg .dlg { max-height: min(86vh, var(--dlg-max)); }
-html[data-platform="win"].is-app .meet-dlg .dlg { max-height: min(88vh, var(--dlg-max)); }
+html[data-platform="win"].is-app :is(.meet-dlg, .fm-dlg) .dlg { max-height: min(88vh, var(--dlg-max)); }
 html[data-platform="win"].is-app .member-pop,
 html[data-platform="win"].is-app .ts-pop { max-height: calc(100vh - 16px - var(--wco-h)); }
 

@@ -504,6 +504,19 @@ test('四种状态：头上写阵型、状态、多久了、花了多少；停�
   const off = await show({ ...RUN, status: 'stopped', reason: '你叫停的' });
   assert.match(off.head, /^写审改 已停止 /);
   assert.equal(off.textOf(off.el.querySelector('.run-why')), '原因： 你叫停的');
+
+  // 哪一步的话和这一局的原因一模一样，就不再写一遍；不一样的照写
+  const notes = async (note) => {
+    const { el, textOf } = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note }] });
+    return el.querySelectorAll('.run-note').map(textOf);
+  };
+  assert.deepEqual([await notes('你叫停的'), await notes('额度用完')], [[], ['第 2 步停下了：额度用完']]);
+
+  // 后台把停掉的那一步也记成 failed：是停下了，不写没做成，也不标红
+  const cut = await show({ ...RUN, status: 'stopped', reason: '你叫停的', steps: [RUN.steps[0], { ...RUN.steps[1], state: 'failed', note: '你叫停的' }] });
+  const cell = cut.el.querySelectorAll('.run-step')[1];
+  assert.match(cut.textOf(cell), /^第 2 步 审查官 停下了/);
+  assert.deepEqual([cell.className, cell.querySelector('.run-st').children[0].className], ['run-step is-stopped', 'pl-mk is-skip']);
 });
 
 test('五种步骤状态：从左到右一步一格，记号形状各不同；跳过和没做成的写原因；点一格打开那项外派任务', async () => {
@@ -534,6 +547,46 @@ test('五种步骤状态：从左到右一步一格，记号形状各不同；�
   assert.equal(h.run('opened.join()'), 'cc-1b,gm-2,cc-5', '换过人的看最后那一项');
 });
 
+test('循环：一步叫一轮，格子里写过了几条，标出最好的、撤掉的、不算数的；没验过的不写', async () => {
+  const round = (step, state, more) => ({ step, seat: 'writer', jobId: state === 'skipped' ? null : `cx-${step}`, state, ...more });
+  const score = (passed, total) => ({ checks: { passed: Number(passed === total), total: 1 }, tests: { passed, total } });
+  const show = async (run, steps) => {
+    const h = runsHarness([{ ...run, formation: '循环', steps }]);
+    await h.open();
+    const all = (sel) => h.box().querySelectorAll(sel);
+    return { ...h, all, texts: (sel) => all(sel).map(h.textOf) };
+  };
+  const why = '动了原有的测试：改了 test/a.test.mjs';
+  const going = await show(RUN, [
+    round(1, 'done', { ...score(5, 8), best: true }), round(2, 'done', { ...score(3, 8), undone: true }),
+    round(3, 'done', { ...score(8, 8), barred: why }), round(4, 'running'),
+  ]);
+  assert.equal(going.all('.run-steps')[0].getAttribute('aria-label'), '每一轮');
+  assert.deepEqual(going.texts('.run-step'), [
+    '第 1 轮 后端大师 做完了 5 / 8 最好 用量 70 万', '第 2 轮 后端大师 做完了 3 / 8 撤掉了', '第 3 轮 后端大师 做完了 8 / 8 不算数', '第 4 轮 后端大师 正在做',
+  ]);
+  assert.deepEqual(going.all('.run-score .st-chip').map((el) => [el.className, el.getAttribute('title')]),
+    [['st-chip st-doing', null], ['st-chip st-todo', null], ['st-chip st-blocked', why]], '不算数的原因鼠标放上去看');
+
+  const over = { note: '第 2 轮就过了' };
+  const done = await show(DONE, [round(1, 'done', score(3, 8)), round(2, 'done', { ...score(8, 8), best: true }), round(3, 'skipped', over), round(4, 'skipped', over)]);
+  assert.deepEqual(done.texts('.run-step').slice(1), ['第 2 轮 后端大师 做完了 8 / 8 最好', '第 3 轮 后端大师 跳过', '第 4 轮 后端大师 跳过']);
+  assert.equal(done.all('.run-score .st-chip')[0].className, 'st-chip st-done', '全过了的变绿');
+  assert.deepEqual(done.texts('.run-note'), [], '后面几轮为什么不用做看得出来，下面不再写');
+});
+
+test('蜂群：格子里写带了几个分身、做完几个；没列全的只写带了几个，还没开出来的不写', async () => {
+  const cell = async (more) => {
+    const h = runsHarness([{ ...RUN, formation: '蜂群', steps: [{ step: 1, seat: 'writer', jobId: 'cx-1', state: 'running', ...more }] }]);
+    await h.open();
+    return h.box().querySelectorAll('.run-step').map(h.textOf);
+  };
+  const clones = ['done', 'done', 'running'].map((state, i) => ({ name: `第 ${i + 1} 块`, state }));
+  assert.deepEqual(await cell({ clones }), ['第 1 步 后端大师 正在做 带了 3 个分身，做完 2 个 用量 70 万']);
+  assert.deepEqual(await cell({ clones, clonesMore: 5 }), ['第 1 步 后端大师 正在做 带了 8 个分身 用量 70 万']);
+  assert.deepEqual(await cell({}), ['第 1 步 后端大师 正在做 用量 70 万']);
+});
+
 test('花了多少：不到 1%、还没有数、没有用量记录', async () => {
   const head = async (cost, maxTokens = 3000000) => {
     const h = runsHarness([{ ...DONE, cost, maxTokens }]);
@@ -554,10 +607,10 @@ test('字段缺了就不显示那一项，不报错，也不写 undefined', asyn
     return { ...h, el: h.box() };
   };
   const bare = await show({ id: 'a' });
-  assert.equal(bare.textOf(bare.el), '这一局');
+  assert.equal(bare.textOf(bare.el), '这一局 去阵型页看');
 
   const odd = await show({ id: 'a', formation: '单挑', status: 'odd', started: '不是时间', seats: null, steps: [null, {}, { step: 2, seat: 'x', state: 'odd' }], cost: {}, receipt: null });
-  assert.equal(odd.textOf(odd.el), '单挑 第 1 步 第 2 步', '认不出的状态不写');
+  assert.equal(odd.textOf(odd.el), '单挑 第 1 步 第 2 步 去阵型页看', '认不出的状态不写');
 
   assert.equal((await show({ id: 'a', status: 'blocked' })).el.querySelector('.run-why'), null);
   assert.equal((await show({ id: 'a', status: 'done' })).el.querySelector('.run-receipt'), null);
@@ -604,6 +657,24 @@ test('好几局：默认看最近一局，能切过去；切过去后刷新、�
   const one = runsHarness([RUN]);
   await one.open();
   assert.equal(one.box().querySelector('.run-pick'), null, '只有一局不出现切换');
+});
+
+test('去阵型页看：把正在看的这一局交给「阵型」页，补上项目、任务名和每一步实际是哪一家', async () => {
+  const h = runsHarness([{ ...DONE, id: 'run-2' }, { ...RUN, id: 'run-1', status: 'stopped', outcome: 'discarded' }]);
+  await h.open();
+  h.run(`
+    S.jobs = [{ id: 'cc-1222-160000-aaaa', kind: 'claude', coveringFor: 'codex' }, { id: 'gm-1222-161000-bbbb', kind: 'gemini' }];
+    globalThis.staged = [];
+    views.formations = { show: (run) => staged.push(run) };
+  `);
+  const go = () => h.box().querySelector('.run-go').fire('click');
+  go();
+  h.box().querySelectorAll('.run-pick button')[1].fire('click');
+  go();
+  const staged = JSON.parse(h.run('JSON.stringify(staged)'));
+  assert.deepEqual(staged.map((r) => [r.id, r.status, r.outcome ?? null, r.project, r.taskTitle]),
+    [['run-2', 'done', null, '甲', '任务9'], ['run-1', 'stopped', 'discarded', '甲', '任务9']]);
+  assert.deepEqual(staged[0].steps.map((s) => [s.step, s.engine, s.cover]), [[1, 'claude', true], [2, 'gemini', false], [3, null, false]]);
 });
 
 test('刷新：跟着页面的节奏、在跑时隔 5 秒才再读；没变不重画；变了也留住展开的全文、滚动位置和键盘焦点', async () => {
@@ -749,10 +820,10 @@ async function howHarness(task = {}, formations = ['单挑', '写审改']) {
   });
 }
 
-test('怎么做：在「负责人」下面，三种各带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
-  const h = await howHarness();
+test('怎么做：在「负责人」下面，每一种都带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
+  const h = await howHarness({}, ['单挑', '写审改', '循环', '蜂群']);
   assert.equal(h.shown(), true);
-  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个人写完，自动验收', '写审改 写完有人审，有必须改的改一次']);
+  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个 AI 从头做到尾', '写审改 写完有人审，有必须改的改一次', '循环 验收没过就换个新对话接着改，最多 4 轮', '蜂群 主将带着几个分身，拆成几块同时写']);
   assert.equal(h.on(), '项目经理定');
   assert.ok(h.btns().every((b) => b.tagName === 'BUTTON' && b.getAttribute('type') === 'button'), '是按钮，键盘能选');
   const at = (sel) => h.panel.children.indexOf(h.panel.querySelector(sel).parentNode);
@@ -830,7 +901,7 @@ test('内容里有 <script> 时按文字显示', async () => {
     assert.equal(h.textOf(h.box()).split(evil).length - 1, count);
     assert.equal(h.box().querySelectorAll('script').length, 0);
   };
-  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: evil }] }, 4);
+  await check({ ...RUN, status: 'blocked', formation: evil, reason: evil, seats: { reviewer: { role: evil } }, steps: [{ step: 1, seat: 'reviewer', state: 'skipped', note: `没审 ${evil}` }] }, 4);
   await check({ ...DONE, receipt: { look: [evil], text: evil } }, 2);
   // 假页面不会解析标签，所以再看一眼源码：没有把字当网页塞进去的写法，也没有自己另起定时器
   assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, 'runs.js'), 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|setInterval|setTimeout/);

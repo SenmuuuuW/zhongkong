@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="/flow.css" />
   <link rel="stylesheet" href="/monitor.css" />
   <link rel="stylesheet" href="/runs.css" />
+  <link rel="stylesheet" href="/formations.css" />
+  <link rel="stylesheet" href="/formation-stage.css" />
+  <link rel="stylesheet" href="/formation-record.css" />
   <link rel="stylesheet" href="/history.css" />
   <link rel="stylesheet" href="/meeting.css" />
   <link rel="stylesheet" href="/report.css" />
@@ -30,12 +33,13 @@
 <body>
   <div class="app">
     <!-- 左边：玻璃侧栏 -->
-    <!-- 左栏三块：上面 4 个全局页；中间项目（标题行带搜索、新建）；底部固定「记录」「设置」 -->
+    <!-- 左栏三块：上面 5 个全局页；中间项目（标题行带搜索、新建）；底部固定「记录」「设置」 -->
     <nav class="side glass" aria-label="导航">
       <div class="drag-strip"></div>
       <div class="side-actions">
         <button class="side-item on" id="overviewBtn" type="button"><svg class="i"><use href="#i-overview" /></svg><span>总览</span><span class="count" id="inboxCount" hidden>0</span></button>
         <button class="side-item" id="rolesBtn" type="button"><svg class="i"><use href="#i-badge" /></svg><span>团队</span></button>
+        <button class="side-item" id="formationsBtn" type="button" title="阵型：选怎么打，挑件任务就开打，走完你来收" aria-label="阵型"><svg class="i"><use href="#i-formation" /></svg><span>阵型</span></button>
         <button class="side-item" id="meetingBtn" type="button" title="发起或进入紧急会议"><svg class="i"><use href="#i-meet" /></svg><span>会议室</span><span class="meet-dot" id="meetingDot" hidden></span></button>
         <button class="side-item" id="reportBtn" type="button"><svg class="i"><use href="#i-chart" /></svg><span>用量报表</span></button>
       </div>
@@ -128,6 +132,14 @@
         <div class="roles-scroll"><div class="badge-grid" id="badgeGrid"></div><div class="skill-lib" id="skillLib" hidden></div></div>
       </section>
 
+      <!-- 阵型（formations.js）：选怎么打、看谁上场、最近几局、战绩（里面的成绩单在 formation-record.js）；开打、停下、收下在 formation-open.js -->
+      <section class="card fm-page" id="formationsView" hidden>
+        <header class="card-head">
+          <div class="head-title"><h1>阵型</h1><span class="sub">先选怎么打，挑件任务就开打，走完你来收。</span></div>
+        </header>
+        <div class="fm-scroll" id="fmBody"></div>
+      </section>
+
       <!-- 记录：决定记录（decisions.js，page 是 decisions）和执行记录、事件日志、技能记录（history.js，page 是 history）合成一页 -->
       <section class="card rec-page" id="recordsView" hidden>
         <header class="card-head">
@@ -200,7 +212,7 @@
           <div class="hud-title"><span>成员</span><span class="hud-note"><span id="teamNote"></span><button class="link team-edit" id="teamEditBtn" type="button" title="拖动成员调整顺序，或者建分组把成员放进去">整理</button></span></div>
           <ul class="team" id="team"></ul>
         </section>
-        <!-- 全局页（总览、团队、会议室、用量报表、记录）按全部项目算、只看「全部」，项目信息和对话容量隐藏；项目页只算这个项目 -->
+        <!-- 全局页（总览、团队、阵型、会议室、用量报表、记录）按全部项目算、只看「全部」，项目信息和对话容量隐藏；项目页只算这个项目 -->
         <section class="hud-sec">
           <div class="hud-title"><span>外派记录</span>
             <div class="seg tiny" id="scopeSeg"><button type="button" data-scope="project" class="on">本项目</button><button type="button" data-scope="all">全部</button></div>
@@ -296,6 +308,8 @@
 
   <dialog id="mainSwitchDlg" class="glass-dlg msw-dlg" aria-labelledby="mswDlgTitle"></dialog>
 
+  <dialog id="formationDlg" class="glass-dlg fm-dlg" aria-labelledby="fmDlgTitle"></dialog>
+
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12.8 12.8 16.5 16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
@@ -313,6 +327,7 @@
     <symbol id="i-chart" viewBox="0 0 20 20"><path d="M3.6 16.4h12.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M6.2 13.4v-3.6M10 13.4V5.6M13.8 13.4V8.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
     <symbol id="i-chip"viewBox="0 0 20 20"><rect x="5.5" y="5.5" width="9" height="9" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 3v2.5M12 3v2.5M8 14.5V17M12 14.5V17M3 8h2.5M3 12h2.5M14.5 8H17M14.5 12H17" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
     <symbol id="i-decide" viewBox="0 0 20 20"><rect x="4.2" y="3.2" width="11.6" height="13.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.2 7.2h5.6M7.2 10.2h3.4M7.2 13.2l1.6 1.5 3.6-3.6" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-formation" viewBox="0 0 20 20"><circle cx="10" cy="5.2" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5" cy="14.6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="14.6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.9 7.2 6.1 12.5M11.1 7.2l2.8 5.3M7.3 14.6h5.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
     <symbol id="i-overview" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
   </svg>
 
@@ -338,6 +353,10 @@
   <script src="/main-switch.js"></script>
   <script src="/overview.js"></script>
   <script src="/report.js"></script>
+  <script src="/formation-stage.js"></script>
+  <script src="/formation-record.js"></script>
+  <script src="/formation-open.js"></script>
+  <script src="/formations.js"></script>
   <script src="/meeting.js"></script>
   <script src="/settings.js"></script>
 </body>

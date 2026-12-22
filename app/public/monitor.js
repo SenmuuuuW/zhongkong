@@ -496,6 +496,8 @@ const isClaudeWho = (who) => who !== 'user' && roleForWho(who)?.mode === 'self';
 const HELPER_ROLES = new Set(['temp', 'secretary', 'chief-secretary']);
 const isHelperWho = (who) => HELPER_ROLES.has(roleForWho(who)?.id);
 const isMainHat = (who) => isClaudeWho(who) && !isHelperWho(who);
+// 这件任务能不能选「怎么做」：写代码的活、还没完成。任务面板（flow.js）和「阵型」页的「开打」弹窗（formation-open.js）共用
+const canPickHow = (who, status) => status !== 'done' && roleForWho(who)?.mode === 'write';
 // 主控这会儿在做的那件事：主控自己名下进行中的、最近动过的那个；没有就看小时工、秘书名下的（主控兼任它们时也是在这个对话里做）
 function pickDoing(tasks) {
   const latest = (pick) => tasks.filter((t) => t.status === 'doing' && pick(t.who)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0];

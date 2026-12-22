@@ -19,6 +19,11 @@ button.run-step:hover { box-shadow: inset 0 0 0 1px var(--line2); }
 .run-n .av { width: 15px; height: 15px; }
 .run-who { max-width: 100%; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .run-st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* 循环的一轮过了几条，后面跟着「最好」「撤掉了」；格子窄，放不下时标签换到下一行 */
+.run-score { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; }
+.run-score b { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.run-score .st-chip { padding: 0 6px; font-size: 11px; }
+.run-clones { overflow-wrap: anywhere; }
 /* 正在做的那一格最显眼：有底色、字加粗，和任务卡清单里正在做的那一行一样 */
 .run-step.is-running { background: var(--accent-soft); }
 .run-step.is-running .run-st { font-weight: 600; color: var(--st-doing); }
@@ -36,6 +41,9 @@ button.run-step:hover { box-shadow: inset 0 0 0 1px var(--line2); }
 .run-text { margin: 4px -6px 0; }
 .run-text > .fold-body { padding: 4px 6px 0; }
 .run-text .ck-out { max-height: 320px; }
+
+/* 去阵型页看：开打、收下都在那边 */
+.run-go { display: block; margin-top: 8px; }
 
 /* 面板窄到放不下三格时改成从上到下，一步一行 */
 @container run (max-width: 240px) {

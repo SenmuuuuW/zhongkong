@@ -107,10 +107,11 @@ export async function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), '.history-test-'));
   t.after(() => removeTree(root));
   const home = path.join(root, '_zk');
-  for (const f of ['lib/platform.mjs', 'lib/auto-project.mjs','lib/core.mjs','lib/voices.mjs','lib/history.mjs','lib/zk.mjs','lib/runs.mjs','lib/run-checks.mjs','lib/formation-run.mjs','lib/zk-check.mjs','lib/guard.mjs','lib/guard-hook.mjs','bin/zk-check','bin/zk-check.cmd','bin/zk-check.ps1','lib/feed.mjs','lib/project-stage.mjs','lib/avatar-meta.mjs','lib/sidebar.mjs','lib/meeting.mjs','lib/meeting-brief.mjs','lib/peers.mjs','lib/freeze.mjs','lib/task-plan.mjs','lib/finance.mjs','lib/finance-data.mjs','lib/finance-text.mjs','lib/ledger.mjs','lib/task-parts.mjs','lib/native-skills.mjs','lib/net-retry.mjs', 'lib/relay.mjs','lib/models.mjs','lib/model-follow.mjs','lib/usage.mjs','lib/pause.mjs','lib/decisions.mjs','lib/secretary.mjs','lib/global-hook.mjs','lib/global-hooks.mjs','lib/agent-hooks.mjs','lib/team-switch.mjs','lib/main-switch.mjs','lib/health.mjs', 'lib/setup.mjs','lib/setup-install.mjs','rules/MEETING.md','rules/CLAUDE-BG.md','rules/CLAUDE-WRITE.md','rules/CODEX.md','rules/GEMINI.md','rules/review-schema.json','templates/CLAUDE.md']) {
+  for (const f of ['lib/platform.mjs', 'lib/auto-project.mjs','lib/core.mjs','lib/voices.mjs','lib/history.mjs','lib/zk.mjs','lib/runs.mjs','lib/run-checks.mjs','lib/formation-run.mjs','lib/run-page.mjs','lib/replay.mjs','lib/formation-record.mjs','lib/zk-check.mjs','lib/guard.mjs','lib/guard-hook.mjs','bin/zk-check','bin/zk-check.cmd','bin/zk-check.ps1','lib/feed.mjs','lib/project-stage.mjs','lib/avatar-meta.mjs','lib/sidebar.mjs','lib/meeting.mjs','lib/meeting-brief.mjs','lib/peers.mjs','lib/freeze.mjs','lib/task-plan.mjs','lib/finance.mjs','lib/finance-data.mjs','lib/finance-text.mjs','lib/ledger.mjs','lib/task-parts.mjs','lib/native-skills.mjs','lib/net-retry.mjs', 'lib/relay.mjs','lib/models.mjs','lib/model-follow.mjs','lib/usage.mjs','lib/pause.mjs','lib/decisions.mjs','lib/secretary.mjs','lib/global-hook.mjs','lib/global-hooks.mjs','lib/agent-hooks.mjs','lib/team-switch.mjs','lib/main-switch.mjs','lib/health.mjs', 'lib/setup.mjs','lib/setup-install.mjs','rules/MEETING.md','rules/CLAUDE-BG.md','rules/CLAUDE-WRITE.md','rules/CODEX.md','rules/GEMINI.md','rules/review-schema.json','templates/CLAUDE.md']) {
     fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true });
     fs.copyFileSync(path.join(repo, f), path.join(home, f));
   }
+  fs.copyFileSync(path.join(repo, 'lib/rounds.mjs'), path.join(home, 'lib/rounds.mjs')); // 循环阵型用的，lib/formation-run.mjs 引用
   const roleDocs = path.join(repo, 'rules/roles');
   if (fs.existsSync(roleDocs)) copyDir(roleDocs, path.join(home, 'rules/roles'));
   const sampleDir = path.join(repo, 'templates/样板');
@@ -167,9 +168,9 @@ export async function api(f) {
   const { server } = await import(pathToFileURL(path.join(f.home, 'app/server.mjs')));
   const host = '127.0.0.1:' + (process.env.ZK_PORT || f.C.loadConfig().port);
   let token;
-  async function request(url, method = 'GET', data, { withToken = true } = {}) {
+  async function request(url, method = 'GET', data, { withToken = true, origin = 'http://' + host } = {}) {
     const req = Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []);
-    Object.assign(req, { url, method, headers: { host, origin: 'http://' + host, ...(withToken ? { 'x-zk-token': token } : {}) } });
+    Object.assign(req, { url, method, headers: { host, origin, ...(withToken ? { 'x-zk-token': token } : {}) } });
     const res = new EventEmitter();
     res.output = '';
     res.writeHead = (code) => Object.assign(res, { code });

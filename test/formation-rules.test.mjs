@@ -57,6 +57,17 @@ test('安全：没登记的命令、别的项目登记的、没打开自动验�
   }
 });
 
+test('验收单里写清是哪几条测试没过，最多写三条；认不出名字的才贴输出的最后几行', async (t) => {
+  const f = await setup(t);
+  const print = (...lines) => `console.log(${JSON.stringify(lines.join('\n'))}); process.exitCode = 1`;
+  f.allow('自带的', print(...['甲', '乙', '丙', '丁'].map((name, i) => `not ok ${i + 1} - ${name}`), '# tests 9', '# fail 5', '# cancelled 0', "      operator: 'strictEqual'", '  }'));
+  f.allow('jest', print('  ✕ 能删 (12 ms)', 'Tests: 1 failed'));
+  f.auto();
+  const id = f.open('单挑', ['--check', '自带的,jest']);
+  const text = f.zk(['wait', id]);
+  assert.match(text, /没过  自带的（退出码 1）\n {6}没过：甲\n {6}没过：乙\n {6}没过：丙，另外还有 2 条\n {2}没过  jest（退出码 1）\n {6}没过：能删\n/);
+});
+
 test('验收命令没过、超时、改了文件都算没过，不重试，验收单附最后几行', async (t) => {
   const f = await setup(t);
   f.allow('会挂', "require('fs').appendFileSync('../../挂.log', 'x'); for (let i = 1; i <= 9; i++) console.log('第 ' + i + ' 行'); process.exitCode = 3");
@@ -118,10 +129,26 @@ test('任务上选了怎么做：命令写的不一样时照命令走、提醒�
   assert.doesNotMatch(run('写审改'), /任务图上选的是/);
 });
 
+test('没点名谁来写：任务的负责人写代码就派给负责人，不写代码才用后端大师；点了名的照点的', async (t) => {
+  const f = await setup(t);
+  // 返回这一局谁来写、走完以后任务的负责人是谁
+  const play = (who, ...args) => {
+    f.C.updateTask('甲', 't1', { who }, 'user');
+    const id = f.open('单挑', args);
+    f.zk(['wait', id]);
+    const { status, seats } = f.R.getRun(id);
+    assert.equal(status, 'done');
+    return [seats.writer.role, f.task().who];
+  };
+  assert.deepEqual(play('frontend'), ['frontend', 'frontend']);
+  assert.deepEqual(play('editor'), ['backend', 'backend']);
+  assert.deepEqual(play('frontend', '--who', 'backend'), ['backend', 'backend']);
+});
+
 test('开局的参数写错都说清楚，不留局和副本', async (t) => {
   const f = await setup(t);
   for (const [args, message] of [
-    [['run', '循环', f.project, '-'], /没有「循环」这个阵型/],
+    [['run', '轮流', f.project, '-'], /没有「轮流」这个阵型/],
     [['run', '单挑', f.project], /用法/],
     [['run', '单挑', f.project, '-', '--who', '没有的人'], /没有「没有的人」这个职位/],
     [['run', '单挑', f.project, '-', '--who', 'reviewer'], /不是写代码的职位/],
@@ -173,7 +200,7 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
   for (const [more, why] of [
     [{ files: { 'src/a.txt': '改', 'src/a.test.mjs': '新' } }, '动了测试文件'],
     [{ files: { 'src/a.txt': '改', 'b.txt': '外' } }, '改了范围以外的文件'],
-    [{ scope: [] }, '派活时没写明能改哪些文件'],
+    [{ scope: [] }, '没限定能改哪些文件，看看有没有改多了'],
     [{ task: '做个小功能\n\n# 验收标准\n- 页面上看得到' }, '有标准没法用命令验'],
     [{ state: 'failed' }, '有验收命令没过或没跑'],
     [{ state: 'none' }, '有验收命令没过或没跑'],
@@ -185,6 +212,11 @@ test('验收单：每种「必须看改动」都写明是哪条，内容再多�
     assert.deepEqual(r.look, [why]);
     assert.doesNotMatch(why, /--|[a-z]/i, '原因给用户看，写大白话，不写命令行参数');
     assert.ok(r.text.includes(`结论：必须看改动（${why}）`), r.text);
+  }
+
+  // 点名的验收命令过了几条，页面靠它先告诉用户验没验过
+  for (const [more, checks] of [[{}, { passed: 1, total: 1 }], [{ state: 'failed' }, { passed: 0, total: 1 }], [{ checks: [] }, { passed: 0, total: 0 }]]) {
+    assert.deepEqual(receipt(more).checks, checks);
   }
 
   // 测试文件分新加、改、删；范围外的列出来
@@ -241,7 +273,7 @@ test('GET /api/runs：没走到的步也列出来，在跑的那步带现在这�
   job('cc-new', { substituteFor: 'cc-mid' });
 
   const { runs: [seen] } = await get('?project=甲&task=t1');
-  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'steps', 'cost', 'receipt'].sort());
+  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'steps', 'cost', 'receipt', 'outcome'].sort());
   assert.deepEqual([seen.id, seen.formation, seen.status, seen.reason, seen.taskId, seen.ended, seen.maxTokens, seen.checks, seen.receipt],
     [run.id, '写审改', 'running', null, 't1', null, 3000000, ['测试'], null]);
   assert.deepEqual(seen.seats, { writer: { role: '写手', engine: 'claude' }, reviewer: { role: '已删掉的职位' } });
