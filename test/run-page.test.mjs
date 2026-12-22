@@ -34,10 +34,19 @@ async function page(t, opts) {
     for (const text of [body.error, body.message, ...(body.notes || [])]) if (text !== undefined) clean(text);
     return { code, ...body };
   };
-  return { ...f, request, post,
+  // 「看改动」：写的人最后那张单改了什么，tree 是看到的是哪份
+  const look = async (id) => {
+    const step = f.R.getRun(id).steps.filter((s) => s.seat === 'writer' && s.jobId).at(-1);
+    const { code, body } = await request(`/api/jobs/${step.last || step.jobId}/diff`);
+    if (body.error) clean(body.error);
+    return { code, ...body };
+  };
+  return { ...f, request, post, look,
     start: (more) => post('', { project: '甲', task: 't1', formation: '单挑', brief: '做个小功能', ...more }),
-    async draft(project = '甲', task = 't1', formation = '') {
-      const { code, body } = await request(`/api/runs/draft?project=${encodeURIComponent(project)}&task=${task}${formation && `&formation=${encodeURIComponent(formation)}`}`);
+    // 和在页面上点一样：看过改动，再收下看到的那份
+    adopt: async (id) => post(`/${id}/adopt`, { seen: (await look(id)).tree }),
+    async draft(project = '甲', task = 't1', formation = '单挑') {
+      const { code, body } = await request(`/api/runs/draft?project=${encodeURIComponent(project)}&task=${task}&formation=${encodeURIComponent(formation)}`);
       assert.equal(code, 200);
       noPath(JSON.stringify(body));
       if (body.why) clean(body.why);
@@ -246,7 +255,7 @@ test('开局：别的对话正在做的先问一声，带上 take 才接手；�
   assert.deepEqual(taken.notes, [
     '主编不写代码，这一局由后端大师来写。',
     '任务上选的是「写审改」，这次用的是「单挑」。',
-    '项目目录有未提交的改动，副本是从最近一次提交建的，看不到这些改动。',
+    '项目里有改了还没提交的东西，这一局看不到它们。',
     '这个项目没打开自动验收，走完不会自己跑命令。',
   ]);
   const run = await f.settled(taken.id);
@@ -270,10 +279,13 @@ test('开不成时把命令的原话换成一句能看懂的，认不出来的�
   }
 });
 
-test('循环：没登记验收命令、没打开自动验收就开不了，说清该怎么办；弄好了走得完', async (t) => {
+test('循环：没登记验收命令、没打开自动验收就开不了，草稿里先说清该怎么办，别的阵型照样能开；弄好了走得完', async (t) => {
   const f = await page(t);
   const want = '「循环」每一轮写完都要自动跑验收命令，这个项目还没弄好。跟项目经理说一声「给这个项目登记验收命令，打开自动验收」，弄好再来。';
+  const loop = () => f.draft('甲', 't1', '循环');
   const refused = async () => {
+    const [d, solo] = [await loop(), await f.draft()];
+    assert.deepEqual([d.ok, d.why, solo.ok], [false, want, true]);
     const r = await f.start({ formation: '循环' });
     assert.deepEqual([r.code, r.error, f.R.readRuns()], [409, want, []]);
   };
@@ -281,6 +293,7 @@ test('循环：没登记验收命令、没打开自动验收就开不了，说�
   f.allow('测试', '0');
   await refused();
   f.auto('on');
+  assert.equal((await loop()).ok, true);
   const { id, error } = await f.start({ formation: '循环' });
   assert.ok(id, error);
   const run = await f.settled(id);
@@ -298,14 +311,14 @@ test('蜂群：草稿和开局都由 Claude Code 来写，说一声；它额度�
     return [d.ok, d.why, d.formation, d.writer.id, d.writer.engine];
   };
   C.updateTask('甲', 't1', { desc: '登录页和注册页' }, 'user');
-  assert.deepEqual(await seen('蜂群'), [true, say, '蜂群', 'backend', 'claude'], '任务上没选，在页面上换成蜂群');
+  assert.deepEqual(await seen('蜂群'), [true, say, '单挑', 'backend', 'claude'], '任务上没选，在页面上换成蜂群');
   C.updateTask('甲', 't1', { formation: '蜂群' }, 'user');
-  assert.deepEqual(await seen(), [true, say, '蜂群', 'backend', 'claude']);
-  assert.deepEqual(await seen('单挑'), [true, '', '单挑', 'backend', 'codex'], '换成别的做法，还是原来那家');
-  assert.deepEqual(await seen('乱来'), [true, say, '蜂群', 'backend', 'claude'], '认不出的当没给');
+  assert.deepEqual(await seen('蜂群'), [true, say, '蜂群', 'backend', 'claude']);
+  assert.deepEqual(await seen('单挑'), [true, '', '蜂群', 'backend', 'codex'], '换成别的做法，还是原来那家');
+  assert.deepEqual(await seen('乱来'), [true, '', '蜂群', 'backend', 'codex'], '认不出的不看这一条');
 
   const refused = async (why) => {
-    const d = await draft();
+    const d = await draft('蜂群');
     assert.deepEqual([d.ok, d.running], [false, null]);
     assert.match(d.why, why);
     const r = await f.start({ formation: '蜂群' });
@@ -339,9 +352,11 @@ test('审查的职位换过了照样用得上；一个都没有时，只有要�
 
   C.addTask('甲', { title: '第二件', who: 'backend' });
   C.updateRoles((roles) => roles.filter((r) => r.mode !== 'review'));
-  assert.equal((await f.draft('甲', 't2')).reviewer, null);
+  const want = '职位表里没有审查的职位，去「团队」页加一个再来。';
+  const [d, single] = [await f.draft('甲', 't2', '写审改'), await f.draft('甲', 't2')];
+  assert.deepEqual([d.ok, d.why, d.reviewer, single.ok], [false, want, null, true]);
   const none = await f.start({ task: 't2', formation: '写审改' });
-  assert.deepEqual([none.code, none.error], [409, '职位表里没有审查的职位，去「团队」页加一个再来。']);
+  assert.deepEqual([none.code, none.error], [409, want]);
   const solo = await f.start({ task: 't2' });
   assert.equal(solo.code, 200, solo.error);
   await f.settled(solo.id);
@@ -411,18 +426,20 @@ test('收下：没看过的先让看；看过的合进项目、记一笔人工�
   const { C, R } = f;
   const { id, job } = await f.start();
   const { worktree, receipt } = await f.settled(id);
-  const before = await f.post(`/${id}/adopt`, { seen: 'yes', message: '加上 b.txt' });
+  // 只说看过、不说看的是哪份，不算看过
+  const before = await f.post(`/${id}/adopt`, { seen: true, message: '加上 b.txt' });
   assert.deepEqual([before.code, before.look], [409, receipt.look]);
   assert.ok(before.look.includes('没有自动验收'), before.look.join('、'));
   assert.equal((await f.post(`/${id}/adopt`, { seen: true, message: ['改'] })).code, 400);
   assert.deepEqual([C.getJob(job).checks, fs.existsSync(path.join(f.project, 'b.txt')), await f.outcomes()], [[], false, [null]]);
 
   // 说明里夹着参数、换行、本机路径：不能绕过验收，也不进提交说明。连点两下只收一次
-  const say = { seen: true, message: `--unchecked=随便\n改 ${path.join(f.project, 'b.txt')}` };
+  const say = { seen: (await f.look(id)).tree, message: `--unchecked=随便\n改 ${path.join(f.project, 'b.txt')}` };
   const both = await Promise.all([1, 2].map(() => f.post(`/${id}/adopt`, say)));
   assert.deepEqual(both.map((r) => r.code).sort(), [200, 409], both.map((r) => r.error || r.message).join('\n'));
   assert.deepEqual([f.text('b.txt'), f.task().status, fs.existsSync(worktree), await f.outcomes()], ['写好了', 'done', false, ['adopted']]);
   assert.equal(f.git(f.project, 'log', '-1', '--format=%s'), '合并 unchecked=随便 改 b.txt');
+  assert.deepEqual(await f.look(id), { code: 200, diff: '（该改动已采纳并合并，可在项目版本记录中查看）' }, '处理过的不再读副本，也不给指纹');
   const { checks, unchecked } = C.getJob(job);
   assert.deepEqual([checks.map((c) => [c.kind, c.note]), unchecked], [[['seen', '用户在页面上看过改动后收下']], undefined]);
   for (const action of ['adopt', 'discard']) {
@@ -437,7 +454,7 @@ test('收下：没看过的先让看；看过的合进项目、记一笔人工�
   const same = await f.start({ task: 't2' });
   assert.equal(same.code, 200, same.error);
   await f.settled(same.id);
-  const kept = await f.post(`/${same.id}/adopt`, { seen: true });
+  const kept = await f.adopt(same.id);
   assert.equal(kept.code, 200, kept.error);
   assert.match(kept.message, /没有改动.*标成了完成/);
   assert.deepEqual([C.loadTasks('甲').tasks.find((x) => x.id === 't2').status, R.readRuns().length], ['done', 2]);
@@ -447,7 +464,7 @@ test('收下：写审改认改过以后的那张，说明不写就用任务标�
   const f = await page(t, { mustFix: 1 });
   const { id } = await f.start({ formation: '写审改' });
   await f.settled(id);
-  const done = await f.post(`/${id}/adopt`, { seen: true });
+  const done = await f.adopt(id);
   assert.equal(done.code, 200, done.error);
   assert.deepEqual([f.text('b.txt'), f.text('fixed.txt'), f.git(f.project, 'log', '-1', '--format=%s')], ['写好了', '写好了', '合并 做个小功能']);
 
@@ -467,7 +484,7 @@ test('收下：写审改认改过以后的那张，说明不写就用任务标�
   fs.writeFileSync(path.join(changed.worktree, 'b.txt'), '后来改的');
   const look = await g.post(`/${changed.id}/adopt`);
   assert.deepEqual([look.code, look.look], [409, ['改动后来又变过']]);
-  const seen = await g.post(`/${changed.id}/adopt`, { seen: true });
+  const seen = await g.adopt(changed.id);
   assert.equal(seen.code, 200, seen.error);
   assert.equal(g.text('b.txt'), '后来改的');
 
@@ -503,8 +520,9 @@ test('收下和不要抢着来：后轮到的看见已经处理过就停手，�
 
   // 真的同时来：只有一边成，记下来的和项目里的对得上
   C.updateJob(job, { outcome: undefined });
+  const { tree } = await f.look(id);
   const cli = typing(f, ['discard', job]);
-  const web = await f.post(`/${id}/adopt`, { seen: true });
+  const web = await f.post(`/${id}/adopt`, { seen: tree });
   assert.deepEqual([web.code === 200, await cli.done === 0].filter(Boolean).length, 1, `${web.error}\n${cli.said()}`);
   assert.deepEqual([C.getJob(job).outcome, fs.existsSync(path.join(f.project, 'b.txt')), fs.existsSync(worktree)],
     web.code === 200 ? ['adopted', true, false] : ['discarded', false, false]);
@@ -519,7 +537,7 @@ test('收下上一局时新的一局还在跑：改动照合，任务先不标�
   fs.rmSync(path.join(f.home, 'go'));
   const next = await f.start();
   assert.equal(next.code, 200, next.error);
-  const kept = await f.post(`/${old.id}/adopt`, { seen: true });
+  const kept = await f.adopt(old.id);
   assert.deepEqual([kept.code, kept.message, f.task().status, f.text('b.txt')], [200, '改动已经合进项目。这件任务还有新的一局在跑，先不标完成。', 'doing', '写好了']);
   release(f);
   await f.settled(next.id);
@@ -528,20 +546,24 @@ test('收下上一局时新的一局还在跑：改动照合，任务先不标�
   const data = C.loadTasks('甲');
   Object.assign(data.tasks.find((x) => x.id === 't1'), { jobs: [], status: 'todo' });
   C.writeJSON(C.tasksFile('甲'), data);
-  const other = await f.post(`/${next.id}/adopt`, { seen: true });
+  const other = await f.adopt(next.id);
   assert.deepEqual([other.code, f.task().status], [200, 'todo'], other.error);
   assert.equal(other.message.includes('任务'), false);
 });
 
-test('收下时撞上别的改动：说清是哪个文件、怎么办，项目不动，这一局还能再收或者不要', async (t) => {
+test('收下时撞上别的改动：说清是哪个文件、怎么办，项目不动；改动照样看得到，这一局还能再收或者不要', async (t) => {
   const f = await page(t);
   const { id } = await f.start();
   const { worktree } = await f.settled(id);
+  const first = await f.look(id);
+  assert.match(first.diff, /^\+写好了$/m);
   const adopt = async (want) => {
-    const r = await f.post(`/${id}/adopt`, { seen: true });
+    const r = await f.adopt(id);
     assert.equal(r.code, 409);
     assert.match(r.error, want);
     assert.deepEqual([f.text('b.txt'), f.task().status, fs.existsSync(worktree), await f.outcomes()], ['别人写的', 'review', true, [null]]);
+    // 没收成的那次已经把改动提交在副本的分支上了：再看还是那些，别人后来写的不算进来
+    assert.deepEqual(await f.look(id), first);
   };
   fs.writeFileSync(path.join(f.project, 'b.txt'), '别人写的');
   await adopt(/项目里 b\.txt 有还没提交的改动/);
@@ -550,6 +572,70 @@ test('收下时撞上别的改动：说清是哪个文件、怎么办，项目�
   await adopt(/^b\.txt 和项目里后来的改动撞上了.*项目没动.*跟项目经理说一声/);
   assert.equal(f.git(f.project, 'status', '--porcelain'), '', '合到一半的要退干净');
   assert.equal((await f.post(`/${id}/discard`)).code, 200);
+});
+
+test('看过以后副本里又变了：不让收，不记人工核对，项目不动；重新看过就能收', async (t) => {
+  const f = await page(t);
+  const { id, job } = await f.start();
+  const { worktree } = await f.settled(id);
+  const { tree } = await f.look(id);
+  fs.writeFileSync(path.join(worktree, 'c.txt'), '看过以后加的');
+  const late = await f.post(`/${id}/adopt`, { seen: tree });
+  assert.deepEqual([late.code, late.look, late.error], [409, ['改动后来又变过'], '改动后来又变过，先看一眼改动再收。']);
+  assert.deepEqual([f.C.getJob(job).checks, fs.existsSync(path.join(f.project, 'b.txt')), f.task().status], [[], false, 'review']);
+
+  assert.match((await f.look(id)).diff, /^\+看过以后加的$/m);
+  const done = await f.adopt(id);
+  assert.equal(done.code, 200, done.error);
+  assert.deepEqual([f.text('b.txt'), f.text('c.txt')], ['写好了', '看过以后加的']);
+});
+
+test('「没验过不许合并」关着也一样：点了收下、还在排队时副本又变了，合进去的只能是看过的那份', async (t) => {
+  const f = await page(t);
+  const { id, job } = await f.start();
+  const { worktree } = await f.settled(id);
+  f.C.writeJSON(f.C.SETTINGS_FILE, { ...f.C.readJSON(f.C.SETTINGS_FILE, {}), adopt: { requireCheck: false } });
+  const { tree } = await f.look(id);
+  fs.writeFileSync(path.join(worktree, 'c.txt'), '看过以后加的');
+  assert.match(f.fails(['adopt', job, '做个小功能', '--seen-tree', tree]), /^看过以后副本内容又变了/m);
+  assert.deepEqual([fs.existsSync(path.join(f.project, 'b.txt')), !!f.C.getJob(job).outcome], [false, false]);
+  fs.rmSync(path.join(worktree, 'c.txt'));
+  f.zk(['adopt', job, '做个小功能', '--seen-tree', tree]);
+  assert.deepEqual([f.text('b.txt'), f.C.getJob(job).outcome], ['写好了', 'adopted']);
+});
+
+test('撞上的改动在副本里解决了：看到的只有这一局自己的，别人合进项目的不算；收下的就是看到的', async (t) => {
+  const f = await page(t);
+  const { id } = await f.start();
+  const { worktree } = await f.settled(id);
+  for (const name of ['b.txt', 'c.txt']) fs.writeFileSync(path.join(f.project, name), '别人写的');
+  f.git(f.project, 'add', '-A');
+  f.git(f.project, 'commit', '-qm', '别人加了两个文件');
+  const { tree } = await f.look(id);
+  assert.equal((await f.post(`/${id}/adopt`, { seen: tree })).code, 409);
+
+  // 项目经理在副本里合进项目的新版本，停在冲突上，改好了还没提交
+  assert.throws(() => f.git(worktree, 'merge', 'main'));
+  fs.writeFileSync(path.join(worktree, 'b.txt'), '两边都要');
+  assert.deepEqual((await f.post(`/${id}/adopt`, { seen: tree })).look, ['改动后来又变过']);
+  const { diff } = await f.look(id);
+  assert.match(diff, /^-别人写的$[^]*^\+两边都要$/m);
+  assert.equal(diff.includes('c.txt'), false, diff);
+  const done = await f.adopt(id);
+  assert.equal(done.code, 200, done.error);
+  assert.deepEqual([f.text('b.txt'), f.text('c.txt')], ['两边都要', '别人写的']);
+});
+
+test('改动没读出来：当错误说，不能说成没有改动', async (t) => {
+  const f = await page(t);
+  const { id } = await f.start();
+  const { worktree } = await f.settled(id);
+  const link = path.join(worktree, '.git'); // Windows 上它是隐藏的，只能打开现成的来改，不能重新建
+  const good = fs.readFileSync(link, 'utf8');
+  fs.truncateSync(link);
+  assert.deepEqual(await f.look(id), { code: 500, error: '没读到改动。过一会儿再试，还是不行就跟项目经理说一声。' });
+  fs.writeFileSync(link, good, { flag: 'r+' });
+  assert.match((await f.look(id)).diff, /^\+写好了$/m);
 });
 
 test('不要：副本清掉，项目和任务状态都不动；再点说已经不要了', async (t) => {

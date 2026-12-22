@@ -34,6 +34,7 @@ import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/se
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
 import { runsApi, withOutcome } from '../lib/run-page.mjs';
+import { pageRecord } from '../lib/formation-record.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(APP, 'public');
@@ -337,17 +338,26 @@ export function dispatchReport(role, id, prompt) {
   return runZk(['role', role, financeDir, '-'], { cwd: financeDir, input: prompt, env: { ...process.env, ZK_FINANCE_JOB: id } });
 }
 
+// 「看改动」：{ diff, tree }。副本还在、还没处理的才有 tree，读不出来就抛错
 function jobDiff(job) {
-  if (job.mode === 'review' && job.diffFile) return C.readText(job.diffFile, '（找不到改动记录文件）');
-  if (job.worktree && fs.existsSync(job.worktree)) {
-    const tracked = C.git(job.worktree, ['diff', 'HEAD']).out;
-    const untracked = C.git(job.worktree, ['ls-files', '--others', '--exclude-standard']).out.split(/\r?\n/).filter(Boolean);
-    let extra = '';
-    for (const f of untracked.slice(0, 50)) extra += '\n' + C.git(job.worktree, ['diff', '--no-index', '--', '/dev/null', f]).out;
-    return (tracked + extra).trim() || '（没有改动）';
-  }
-  if (job.outcome === 'adopted') return '（该改动已采纳并合并，可在项目版本记录中查看）';
-  return '（没有可看的改动）';
+  if (job.mode === 'review' && job.diffFile) return { diff: C.readText(job.diffFile, '（找不到改动记录文件）') };
+  if (!job.outcome && job.worktree && fs.existsSync(job.worktree)) return copyDiff(job);
+  return { diff: job.outcome === 'adopted' ? '（该改动已采纳并合并，可在项目版本记录中查看）' : '（没有可看的改动）' };
+}
+
+// 副本里的改动，和收下以后会合进项目的一样：已经提交在副本分支上的（收下过、没合进去的）、还没提交的、新加的文件都在里面。
+// tree 是看到的那份内容的指纹，收下时拿它核对后来有没有又变过。改动直接拿指纹那份内容去比，两样才一定对得上
+function copyDiff(job) {
+  const git = (...args) => C.git(job.worktree, args);
+  const tree = C.checkTree(job.worktree);
+  // 从副本和项目现在的版本分开的地方算起，别人后来合进项目的不算进来。副本正合着项目的新版本（在解决冲突）时，那边的也算已经有了
+  const main = C.git(job.repo, ['rev-parse', '-q', '--verify', 'HEAD']).out;
+  const merging = git('rev-parse', '-q', '--verify', 'MERGE_HEAD').out;
+  const base = git('merge-base', main, 'HEAD', ...(merging ? [merging] : [])).out || job.start;
+  if (!base) throw new Error('找不到副本是从哪个版本开始改的');
+  const diff = git('-c', 'core.quotepath=false', 'diff', base, tree);
+  if (!diff.ok) throw new Error(diff.err || '读改动失败');
+  return { diff: diff.out || '（没有改动）', tree };
 }
 
 const HOME = userHome();
@@ -656,7 +666,12 @@ async function handleApi(req, res, url) {
 
   // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
-    return send(res, 200, pageFormations());
+    return send(res, 200, withOutcome(pageFormations()));
+  }
+
+  // 「阵型」页的成绩单：拿旧活考过的最近 10 批
+  if (method === 'GET' && parts[1] === 'formations' && parts[2] === 'record' && parts.length === 3) {
+    return send(res, 200, pageRecord());
   }
 
   if (method === 'GET' && parts[1] === 'sidebar' && parts.length === 2) {
@@ -990,7 +1005,15 @@ async function handleApi(req, res, url) {
       const from = Number(url.searchParams.get('from') || 0);
       return send(res, 200, C.readFrom(C.jobLog(job.id), from));
     }
-    if (method === 'GET' && action === 'diff') return send(res, 200, { diff: jobDiff(job) });
+    if (method === 'GET' && action === 'diff') {
+      try {
+        return send(res, 200, jobDiff(job));
+      } catch (e) {
+        // 没读到要当错误说，不能写成「没有改动」：页面会以为看过了
+        console.error(`没读出 ${job.id} 的改动`, e.message);
+        return send(res, 500, { error: `没读到改动。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
+      }
+    }
     if (method === 'POST' && action === 'stop') return send(res, 200, await runStop(job.id));
     if (method === 'POST' && action === 'resume') {
       const text = String(body.text || '').trim();

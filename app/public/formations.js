@@ -1,6 +1,7 @@
 'use strict';
-// 「阵型」页：先选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、舞台、最近几局、用在任务上、战绩。
-// 这里只看，不开局；唯一会存的是「用在任务上」：把选中的阵型写进任务的 formation，和任务面板里的「怎么做」是同一个字段、同一个接口。
+// 「阵型」页：先选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、舞台、能动手的那一条、最近几局、战绩
+// （拿旧活考过的，战绩里先放成绩单，在 formation-record.js）。
+// 开打、停下、看改动、收下、不要，还有「开打」弹窗都在 formation-open.js（acts），这里只告诉它台上是哪一局。
 // 数据来自后台的 /api/formations。哪些阵型能选以它给的名单为准，INFO 只管每一种怎么说：后台加了新的，这里自动变成能选。
 // 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。任务名、项目名、原因都是别处写来的字，一律当纯文字放。
 
@@ -32,10 +33,12 @@
     Object.keys(S.cooldowns || {}),
     Object.entries(S.covers || {}).map(([id, x]) => [id, x?.engine]),
     Object.entries(S.pauses || {}).map(([e, x]) => [e, x?.window, !!x?.paused]),
-    (S.jobs || []).map((j) => [j.id, j.status]),
+    (S.jobs || []).map((j) => [j.id, j.status, j.outcome]),
   ]);
 
   function load(force = false) {
+    // 成绩单自己读自己的：没读到不影响上面几块
+    window.formationRecord?.load(changeKey(), force, render);
     if (c.reading || document.hidden || partsCooling(KEY)) return;
     const key = changeKey();
     if (!force && c.at && !c.error) {
@@ -45,6 +48,7 @@
     }
     c.at = Date.now();
     c.key = key;
+    const due = waiting;
     c.reading = api('/api/formations')
       .then((d) => {
         c.data = {
@@ -54,6 +58,7 @@
           runs: d.runs.filter((r) => r?.id),
           totals: d.totals || {},
         };
+        if (waiting === due) waiting = null; // 开好以后才去读的，有没有它都不用再等
         c.error = '';
         partsFailures.delete(KEY);
       })
@@ -65,8 +70,15 @@
       .then(() => {
         c.at = Date.now();
         c.reading = null;
+        if (!c.key) reload();
         render();
       });
+  }
+  // 刚动过手（开了、停了、收下了），马上再读一次。正在读的那份可能是动手之前的：把 key 清掉，读完接着再读
+  function reload() {
+    partsFailures.delete(KEY);
+    c.key = null;
+    load(true);
   }
   function retry() {
     partsFailures.delete(KEY);
@@ -78,30 +90,46 @@
   // ---------- 台上放哪一局 ----------
   // chosen 是点过的阵型，picked 是点过的那一局。进这一页时都是空的：有局在跑就直接看到它，不用点。
   // watched 是刚才台上正在跑的那一局：走完了先留在台上，让人看到结果
+  // waiting 是刚开好、还没读回来的那一局的编号；guest 是从任务面板带过来看的那一局，太早的不在最近几局里
   let chosen = null;
   let picked = null;
   let watched = null;
+  let waiting = null;
+  let guest = null;
 
   function onStage() {
     const { runs, formations } = c.data;
     const mine = (r) => !chosen || r.formation === chosen;
-    const run = runs.find((r) => r.id === picked)
-      || runs.find((r) => r.status === 'running' && mine(r))
-      || runs.find((r) => r.id === watched && mine(r))
-      || null;
+    const own = runs.find((r) => r.id === picked) || (guest?.id === picked ? guest : null);
+    const wait = !own && !!waiting && waiting === picked;
+    const run = own || (wait ? null
+      : runs.find((r) => r.status === 'running' && mine(r))
+        || runs.find((r) => r.id === watched && mine(r))
+        || null);
     // 刚进这一页、还在重读时，手上的是上次的，不算「刚才正在跑」
     if (run?.status === 'running' && !c.reading) watched = run.id;
-    return { run, name: run ? words(run.formation) : chosen || formations[0]?.name || '' };
+    return { run, wait, name: run ? words(run.formation) : chosen || formations[0]?.name || '' };
   }
   function chooseFormation(name) {
     chosen = name;
     picked = watched = null;
     render();
   }
-  function chooseRun(r) {
+  // 台上定在这一局，别的局开跑也不换
+  function pin(r) {
     chosen = r.formation;
     picked = r.id;
     watched = null;
+  }
+  // 把刚开好的、本来就在跑的那一局放上台：手上还没有它，就先等着读回来
+  function show(id, formation) {
+    const run = c.data?.runs.find((r) => r.id === id);
+    if (!run) waiting = id;
+    reload();
+    chooseRun(run || { id, formation });
+  }
+  function chooseRun(r) {
+    pin(r);
     render();
     // 点的那一行在舞台下面，台上换了人要看得到
     box.stage.scrollIntoView?.({ block: 'nearest' });
@@ -153,12 +181,12 @@
       state: h('div', { class: 'fm-state', role: 'status' }),
       tip: h('div', { class: 'warn fm-tip' },
         h('b', { text: '自动走完还没打开' }),
-        h('span', { text: '阵型可以先看，打开以后才能用在任务上。' }),
+        h('span', { text: '阵型可以先看，打开以后才能开打。' }),
         h('button', { class: 'btn small', type: 'button', text: '去设置打开', onclick: goSettings })),
       pick: sec('选阵型', cards),
       stage: h('section', { class: 'fm-stage', 'aria-label': '舞台' }),
+      acts: h('section', { class: 'fm-acts', 'aria-label': '开打和收下' }),
       recent: sec('最近几局', list),
-      use: h('section', { class: 'fm-use', 'aria-label': '用在任务上' }),
       score: sec('战绩', score),
     };
     fill($('fmBody'), Object.values(box));
@@ -178,14 +206,14 @@
     mount();
     const d = c.data;
     drawState();
-    for (const k of ['pick', 'stage', 'recent', 'use', 'score']) box[k].hidden = !d;
+    for (const k of ['pick', 'stage', 'acts', 'recent', 'score']) box[k].hidden = !d;
     box.tip.hidden = !d || d.enabled;
     if (!d) return;
-    const { name, run } = onStage();
+    const { name, run, wait } = onStage();
     drawCards(name);
     drawStage(name, run);
+    acts.draw(box.acts, { run, name, wait, enabled: d.enabled, parts: d.formations.find((f) => f.name === name)?.steps || null });
     drawList(run);
-    drawUse(name);
     drawScore();
   }
 
@@ -302,8 +330,8 @@
       started: Number.isFinite(Date.parse(r.started ?? '')) ? r.started : null, on: r.id === run?.id,
     }));
     const none = enabled
-      ? `还没有开过局。点下面的「用在任务上」挑一件活，再跟${pmName()}说开工，就会照着走。`
-      : '还没有开过局。先打开「派一次活，自己走完」，再把阵型用在任务上。';
+      ? '还没有开过局。点上面的「开打」挑一件任务，走完你来收。'
+      : '还没有开过局。先打开「派一次活，自己走完」，再来开打。';
     put(box.list, [rows, none], () => (rows.length
       ? rows.map((r, i) => h(
         'button',
@@ -318,31 +346,19 @@
       : [h('p', { class: 'fm-empty', text: none })]));
   }
 
-  function drawUse(name) {
-    const { enabled, formations } = c.data;
-    const open = formations.some((f) => f.name === name);
-    const why = !enabled
-      ? '要先在设置里打开「派一次活，自己走完」，才能用在任务上。'
-      : open
-        ? `挑一件任务，以后派这件活就按「${name}」来。这里不开局，不花额度。`
-        : `「${name}」还没开放，不能用在任务上。`;
-    put(box.use, [name, enabled && open, why], () => [
-      h('button', { class: 'btn primary', type: 'button', 'data-fold': 'use', 'aria-describedby': 'fmUseWhy', disabled: !(enabled && open), text: '用在任务上', onclick: () => openUse(name) }),
-      h('span', { id: 'fmUseWhy', text: why }),
-    ]);
-  }
-
-  // 只写真实的数，不下结论
+  // 只写真实的数，不下结论。拿旧活考过的成绩单在上面，平时走完的局在下面
   function drawScore() {
     const rows = c.data.formations.map((f) => {
       const done = num(c.data.totals[f.name]?.done);
       const avg = num(c.data.totals[f.name]?.avgFresh);
       return [f.name, !done ? '还没走完过' : avg ? `走完 ${done} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${done} 局，用量记录不全，算不出平均`];
     });
-    put(box.scoreList, rows, () => [
+    const usual = () => [
       h('ul', { class: 'fm-score' }, rows.map(([name, text]) => h('li', {}, h('b', { text: name }), h('span', { text })))),
       h('p', { class: 'fm-note' }, h('b', { text: '还没攒够，现在看不出哪种更好' }), h('span', { text: '只数走完的局；平均只算用量记录齐全的。' })),
-    ]);
+    ];
+    const record = window.formationRecord;
+    put(box.scoreList, [rows, record?.view()], () => (record ? record.draw(usual()) : usual()));
   }
 
   // ---------- 去设置打开 ----------
@@ -353,137 +369,12 @@
     sw?.focus();
   }
 
-  // ---------- 用在任务上 ----------
-  // 能挑的是能选「怎么做」的任务（canPickHow，和任务面板同一个规则），还没开工的排前面
-  const ORDER = ['todo', 'blocked', 'doing', 'review'];
-  function openUse(name) {
-    const dlg = $('formationDlg');
-    const none = !S.projects.length;
-    let project = currentProject()?.name || '';
-    let tasks = null; // null 是还没读到
-    let failed = '';
-    let task = null;
-    let saving = false;
-    let turn = 0; // 换了项目、关了弹窗，晚到的结果就不要了
-    let btns = [];
-
-    const empty = (text, ...more) => h('p', { class: 'fm-empty' }, text, ...more);
-    const list = h('div', { class: 'field' });
-    const hint = h('p', { class: 'fm-note' });
-    const error = h('p', { class: 'form-error', role: 'alert' });
-    const save = h('button', { class: 'btn primary', type: 'button', text: '保存', onclick: submit });
-    const select = h(
-      'select',
-      {
-        onchange: (e) => {
-          project = e.target.value;
-          read();
-        },
-      },
-      project ? null : h('option', { value: '', text: '先选一个项目' }),
-      S.projects.map((p) => h('option', { value: p.name, text: p.name, selected: p.name === project })),
-    );
-
-    // 点选只换按下的样子，不重画：列表滚到哪、键盘焦点在哪都不动
-    function sync() {
-      btns.forEach((b, i) => {
-        b.classList.toggle('on', tasks[i] === task);
-        b.setAttribute('aria-pressed', String(tasks[i] === task));
-      });
-      // 保存时不变灰，键盘焦点才留得住；多点几下也只存一次
-      save.disabled = !task;
-      save.textContent = saving ? '保存中…' : '保存';
-      hint.textContent = ['doing', 'review'].includes(task?.status) ? '这件已经开工了，这次不变，下次再派才照着走。'
-        : task?.status === 'blocked' && task.jobs?.length ? `这件之前做到一半停了。定好以后跟${pmName()}说一声，让它重新开。` : '';
-    }
-    function draw() {
-      btns = (tasks || []).map((t) => h(
-        'button',
-        {
-          type: 'button',
-          onclick: () => {
-            task = t;
-            error.textContent = '';
-            sync();
-          },
-        },
-        h('b', { text: t.title }),
-        h('span', { text: [TASK_ST[t.status], whoLabel(t.who), t.formation ? `现在是${t.formation}` : ''].filter(Boolean).join(' · ') }),
-      ));
-      const body = !project ? empty('先在上面选一个项目。')
-        : failed ? empty(`没读到任务：${failed} `, h('button', { class: 'link', type: 'button', text: '重试', onclick: read }))
-        : !tasks ? empty('读取中…')
-        : !tasks.length ? empty(`「${project}」里没有能用的任务：要还没做完、负责人是写代码的职位。先在任务图里加一件，或者换个项目。`)
-        : h('div', { class: 'how-pick fm-tasks', role: 'group', 'aria-label': '哪件任务' }, btns);
-      fill(list, h('span', { text: '哪件任务' }), body);
-      sync();
-    }
-    async function read() {
-      const mine = ++turn;
-      tasks = task = null;
-      failed = error.textContent = '';
-      draw();
-      if (!project) return;
-      try {
-        const d = await api(`/api/projects/${enc(project)}/tasks`);
-        if (mine !== turn) return;
-        tasks = (d.tasks || []).filter((t) => canPickHow(t.who, t.status)).sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
-      } catch (e) {
-        if (mine !== turn) return;
-        failed = e.message;
-      }
-      draw();
-    }
-    async function submit() {
-      if (!task || saving) return;
-      const mine = turn;
-      const { id, title } = task;
-      saving = true;
-      error.textContent = '';
-      sync();
-      try {
-        await api(`/api/projects/${enc(project)}/tasks/${enc(id)}`, { method: 'POST', body: { formation: name } });
-        toast(`「${firstLine(title, 24)}」定好了：${name}`);
-        if (mine === turn) dlg.close();
-        refresh();
-      } catch (e) {
-        if (mine === turn) error.textContent = e.message;
-      }
-      saving = false;
-      sync();
-    }
-
-    fill(dlg, h(
-      'div',
-      { class: 'dlg' },
-      h('h3', { id: 'fmDlgTitle', text: `把「${name}」用在哪件任务上` }),
-      none
-        ? [h('p', { class: 'dlg-text', text: '还没有项目。先建一个，加上要做的任务，再回来选怎么打。' })]
-        : [h('label', { class: 'field' }, h('span', { text: '哪个项目' }), select), list, hint, error],
-      h(
-        'div',
-        { class: 'dlg-actions' },
-        h('button', { class: 'btn', type: 'button', 'data-close': true, text: '取消' }),
-        none
-          ? h('button', {
-            class: 'btn primary', type: 'button', text: '新建项目',
-            onclick: () => {
-              dlg.close();
-              openNewProject();
-            },
-          })
-          : save,
-      ),
-    ));
-    dlg.addEventListener('close', () => turn++, { once: true });
-    dlg.showModal();
-    if (!none) read();
-  }
-
+  const acts = window.formationOpen({ put, render, reload, pin, show });
   $('formationsBtn').addEventListener('click', () => showPage('formations'));
   views.formations = {
     enter() {
-      chosen = picked = watched = null;
+      chosen = picked = watched = waiting = guest = null;
+      acts.reset();
       partsFailures.delete(KEY);
       load(true);
       render();
@@ -492,6 +383,12 @@
       if (page !== 'formations') return;
       load();
       render();
+    },
+    // 从任务面板过来（runs.js 的「去阵型页看」），台上直接是这一局
+    show(run) {
+      showPage('formations');
+      guest = run;
+      chooseRun(run);
     },
   };
 })();

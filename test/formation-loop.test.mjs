@@ -1,5 +1,6 @@
 // 循环阵型从头走到尾：第 2 轮过了、4 轮都没过、中途换人、开局的要求；认测试数、比好坏、换回某一轮、找派活单（lib/formation-run.mjs、lib/rounds.mjs）。
-// 各种停法在 formation-loop-stop.test.mjs，不许动原有测试的在 formation-loop-keep-tests.test.mjs，断了再拉起在 formation-loop-resume.test.mjs
+// 各种停法在 formation-loop-stop.test.mjs，不许动原有测试的在 formation-loop-keep-tests.test.mjs，断了再拉起在 formation-loop-resume.test.mjs，
+// 认 Jest、pytest 这些别家的测试数在 test-counter.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
