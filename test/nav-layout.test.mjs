@@ -3167,8 +3167,9 @@ test('时间轴：记在别的项目的外派也画出来，点了看外派详�
     MON.events = [{ t: Date.now(), event: 'return', status: 'done', project: '乙', fromProject: '甲', job: 'cx-7', taskId: 't1', summary: '乙的结果' }];
     MON.sel = 't1'; views.time.show();`);
   await settle();
-  const bar = $('timeBody').querySelectorAll('.tl-bar').find((el) => /记在 乙 · t1 写代码/.test(textOf(el)));
+  const bar = $('timeBody').querySelectorAll('.tl-bar').find((el) => /记在 乙 · t1 写代码/.test(el.getAttribute('aria-label') || ''));
   assert.ok(bar);
+  assert.doesNotMatch(textOf(bar), /…/, '窄条不出现半截字');
   assert.equal(bar.classList.contains('hl'), false);
   const detail = textOf($('timeBody').querySelector('.tl-detail'));
   assert.match(detail, /甲的登录页/);
