@@ -27,6 +27,11 @@
     loadCatalog: () => Promise.resolve(null),
     hasCatalog: () => false,
     engineModels: () => [],
+    firstModel: (list) => list.find((m) => m.latest) || list[0] || null,
+    modelOptions: (list) => list.map((m) => h('option', { value: m.id, text: gptModelName(m.id) || (m.label && m.label !== m.id ? m.label : prettyModel(m.id)) })),
+    followInfo: ({ same, pinned }) => ({ kind: 'none', pinned: same ? !!pinned : false }),
+    followText: () => '',
+    modelUnused: () => false,
     hasEffort: () => false,
     effortList: () => [],
     defaultEffort: () => '',
@@ -838,12 +843,16 @@
     const origMode = role.mode;
     const origModel = role.model || '';
     const origEffort = role.effort || '';
+    // 职位现在是不是固定用这一款（pinned）。没有这个字段 = 出了新款自动换上
+    const origPinned = !!role.pinned;
 
     const st = {
       engine: origEngine,
       model: origModel,
       effort: origEffort,
       mode: origMode,
+      follow: null, // 用户自己动过「出了新款自动换上」的话，是他勾的结果（true / false）；没动过是 null，照规则摆
+      picked: false, // 动过模型下拉框没有
       forceNeedMode: false,
       serverModes: null,
       err: '',
@@ -852,6 +861,22 @@
 
     const needMode = () => !modesFor(st.engine).includes(origMode) || st.forceNeedMode;
     const effectiveMode = () => (needMode() ? st.mode : origMode);
+    // 用不到职位上模型的兼任职位（模型在项目经理那边切换）：和职位弹窗一样，不给选模型，提交时型号和 pinned 都照原来的。
+    // 切到别家、或者要另选工作方式（这里选不了「项目经理兼任」）时就用得到模型了，照常显示下拉框
+    const modelUnused = () => H.modelUnused(st.engine, effectiveMode(), role.id, role.main);
+    // 「出了新款自动换上」那一行怎么显示、提交时 pinned 带什么（规则和职位弹窗共用 roles.js 的 followInfo）
+    const followNow = () => {
+      if (modelUnused()) return { kind: 'none', pinned: origPinned };
+      const orig = st.engine === origEngine && st.model === origModel;
+      return H.followInfo({
+        engine: st.engine,
+        model: st.model,
+        same: !st.picked && orig,
+        orig,
+        pinned: origPinned,
+        follow: st.follow === null ? undefined : st.follow,
+      });
+    };
 
     function selectEngine(next) {
       if (next === st.engine) return;
@@ -859,9 +884,10 @@
       st.forceNeedMode = false;
       st.serverModes = null;
       st.err = '';
-      const list = H.engineModels(st.engine);
-      if (st.engine === origEngine) st.model = origModel || list[0]?.id || '';
-      else st.model = list[0]?.id || '';
+      // 换了一家：落在那家最新款里的第一款上；换回原来那家时恢复职位上的型号
+      const first = H.firstModel(H.engineModels(st.engine))?.id || '';
+      if (st.engine === origEngine) st.model = origModel || first;
+      else st.model = first;
       st.mode = modesFor(st.engine).includes(origMode) ? origMode : modesFor(st.engine).includes(st.mode) ? st.mode : '';
       const pmEng = typeof mainEngine === 'function' ? mainEngine() : (S.main?.engine || 'claude');
       const em = effectiveMode() || (st.engine === pmEng ? origMode : 'write');
@@ -874,8 +900,11 @@
       const showMode = needMode();
       const effMode = effectiveMode();
       const list = H.engineModels(st.engine);
-      if (!st.model && list[0]?.id) st.model = list[0].id;
-      const modelOpts = list.map((m) => h('option', { value: m.id, text: m.label && m.label !== m.id ? m.label : prettyModel(m.id) }));
+      // 职位上没有型号：先替它选最新款里的第一款
+      if (!st.model) st.model = H.firstModel(list)?.id || '';
+      const unused = modelUnused();
+      // 名单标了最新款的分「最新款」「旧款」两组；职位上原来的型号不在名单里也照样列在最前面
+      const modelOpts = H.modelOptions(list);
       if (st.model && !list.some((m) => m.id === st.model)) {
         modelOpts.unshift(h('option', { value: st.model, text: prettyModel(st.model) || st.model }));
       }
@@ -885,6 +914,7 @@
           disabled: st.submitting,
           onchange: () => {
             st.model = modelSel.value;
+            st.picked = true;
             st.err = '';
             const checkMode = effMode || (showMode ? 'write' : origMode);
             if (H.hasEffort(st.engine, checkMode)) {
@@ -897,12 +927,32 @@
       );
       modelSel.value = st.model;
 
-      // 思考强度：Codex 总是显示，Claude 仅在非「项目经理兼任」时显示
+      // 模型下面：选的是最新款给一个勾选框「出了新款自动换上」；选了旧款换成一句「固定用这一款，不会自动换」；
+      // 职位现在用的是旧款、还没轮到自动换的，写「有新款 …，稍后会自动换上」
+      // 勾选框勾没勾照规则摆（followInfo 的 checked）：用户动过就听他的；没动过时，还是打开时那一款照职位现在的，改选了别的最新款默认勾上
+      const f = followNow();
+      let followEl = null;
+      if (f.kind === 'follow') {
+        const box = h('input', {
+          type: 'checkbox',
+          disabled: st.submitting,
+          onchange: () => {
+            st.follow = box.checked;
+          },
+        });
+        box.checked = f.checked;
+        followEl = h('label', { class: 'model-follow' }, box, h('span', { text: '出了新款自动换上' }));
+      } else if (f.kind === 'fixed' || f.kind === 'pending') {
+        followEl = h('small', { class: 'model-note', text: H.followText(f) });
+      }
+
+      // 思考强度：Codex 总是显示，Claude 仅在非「项目经理兼任」时显示；所选型号调不了（efforts 是空的）就不显示
       const effortMode = effMode || (showMode ? 'write' : origMode);
       const showEffort = H.hasEffort(st.engine, effortMode);
+      const elist = showEffort ? H.effortList(st.engine, st.model) : [];
+      if (showEffort && !elist.length) st.effort = '';
       let effortRow = null;
-      if (showEffort) {
-        const elist = H.effortList(st.engine, st.model);
+      if (elist.length) {
         st.effort = H.defaultEffort(st.engine, st.model, st.effort, st.engine === origEngine ? origEffort : '');
         const effortSel = h(
           'select',
@@ -984,7 +1034,9 @@
         pop,
         popHead(role.name, roleOnEngine(role, st.engine)),
         h('div', { class: 'ts-field' }, h('span', { class: 'ts-lbl', text: '工具' }), engSeg),
-        h('label', { class: 'ts-field' }, h('span', { class: 'ts-lbl', text: '模型' }), modelSel),
+        unused
+          ? h('div', { class: 'ts-field' }, h('span', { class: 'ts-lbl', text: '模型' }), h('span', { class: 'ts-model-hint', text: `${inMainApp('中')}切换` }))
+          : h('div', { class: 'ts-field' }, h('label', { class: 'ts-field-main' }, h('span', { class: 'ts-lbl', text: '模型' }), modelSel), followEl),
         effortRow,
         modeRow,
         impact ? h('p', { class: 'ts-impact', text: impact }) : null,
@@ -1009,9 +1061,12 @@
       const body = {
         id: role.id,
         engine: st.engine,
-        model: st.model,
+        // 用不到职位上模型的兼任职位：型号照原来的（下面的 pinned 也是，见 followNow）
+        model: modelUnused() ? origModel || st.model : st.model,
         ...(H.hasEffort(st.engine, effMode) && st.effort ? { effort: st.effort } : {}),
         ...(showMode ? { mode: st.mode } : {}),
+        // 明确带上固定不固定：勾着「出了新款自动换上」= false
+        pinned: followNow().pinned,
         ...(snapVersion ? { version: snapVersion } : {}),
       };
       try {
