@@ -160,7 +160,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .ov-empty { background: none; box-shadow: none; padding: 4px 2px; }
 .ob-page-tip { background: none; border-bottom: 1px solid var(--line); }
 .engine .ring .track { stroke: rgba(200, 228, 216, 0.12); }
-:root { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-gemini: #8f78f0; --rp-one: #a8b98a; --rp-surface: #0f1a1c; }
+.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
 .dec-list { gap: 0; }
 .dec-row.dec-row { background: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--line); padding: 13px 6px; }
 .dec-row.dec-row::before { display: none; }
