@@ -151,7 +151,7 @@ test('server 关闭时在同一会话、隔离副本里续做，等待原编号�
   assert.deepEqual(C.listInbox(), []);
 });
 
-test('断网重试的那一单带着原单的起点、局号、位置和第几步', async (t) => {
+test('断网重试的那一单带着原单的起点、局号、位置、第几步和封住的记号', async (t) => {
   const { C, zk, id } = await dispatch(t, `
     const end = Date.now() + 8000;
     while (!fs.existsSync('放行') && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
@@ -160,12 +160,12 @@ test('断网重试的那一单带着原单的起点、局号、位置和第几�
   `, [0, 0, 0]);
   const { start, worktree } = C.getJob(id);
   assert.match(start, /^[0-9a-f]{40}$/);
-  C.updateJob(id, { run: 'run-1222-150000-ab12', seat: 'writer', step: 2 });
+  C.updateJob(id, { run: 'run-1222-150000-ab12', seat: 'writer', step: 2, sealed: true });
   fs.writeFileSync(path.join(worktree, '放行'), '');
   zk(['wait', id]);
   const next = C.getJob(C.getJob(id).retriedBy);
   assert.deepEqual([next.parent, next.netRetryCount, next.status], [id, 1, 'done']);
-  assert.deepEqual([next.start, next.run, next.seat, next.step], [start, 'run-1222-150000-ab12', 'writer', 2]);
+  assert.deepEqual([next.start, next.run, next.seat, next.step, next.sealed], [start, 'run-1222-150000-ab12', 'writer', 2, true]);
 });
 
 test('旧会话不存在，在同一副本重派完整派活单，不额外计一次断网', async (t) => {
