@@ -405,11 +405,13 @@ Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已�
 
 派活的几条规矩（交回写清依据、外派不再转派、几家各做一份对照）借鉴了数字生命卡兹克的开源项目 [Agent Cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)。
 
+现在这套员工照的人物形象，来自 B 站 UP 主 [ZipZipPipe](https://space.bilibili.com/4168597)。我在这些形象上做了二次创作，画成了每个职位的样子。谢谢原作者。
+
 Claude Code、Codex、ChatGPT、Antigravity 是各自公司的商标。中控是独立的个人项目，和 Anthropic、OpenAI、Google 没有关系；员工照是拟人形象，不是任何一家的官方形象。
 
 ## 许可证
 
-[MIT](LICENSE)。可以用、改、转发、商用，保留版权声明就行。各家公司的名称和标志归各自公司所有，不在许可范围内。
+[MIT](LICENSE)。可以用、改、转发、商用，保留版权声明就行。各家公司的名称和标志归各自公司所有，员工照的人物形象归原作者所有，都不在许可范围内。
 
 <br>
 

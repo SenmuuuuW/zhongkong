@@ -407,11 +407,13 @@ I took over at version 26 and made another 140 commits by version 56. The quota 
 
 Some of the rules for handing out work (reporting the evidence, no passing a job on, having several AIs do the same task to compare) are borrowed from [Agent Cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast), an open-source project by 数字生命卡兹克 (KKKKhazix).
 
+The characters in the current portraits come from [ZipZipPipe](https://space.bilibili.com/4168597), a creator on Bilibili. The role portraits are my fan-made versions of them. Thank you to the original artist.
+
 Claude Code, Codex, ChatGPT and Antigravity are trademarks of their respective owners. ZhongKong is an independent personal project with no connection to Anthropic, OpenAI or Google, and the portraits are personifications, not official characters.
 
 ## License
 
-[MIT](LICENSE). Use it, change it, share it, sell it; just keep the copyright notice. Company names and logos belong to their owners and are not covered.
+[MIT](LICENSE). Use it, change it, share it, sell it; just keep the copyright notice. Company names and logos belong to their owners, and the portrait characters belong to their original creator. Neither is covered.
 
 <br>
 
