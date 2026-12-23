@@ -16,7 +16,7 @@
 
 <a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
-[快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [交流群](#交流群) · [更新记录](接手以来的新功能.md)
+[快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
 
 </div>
 
@@ -375,13 +375,13 @@ Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已�
 
 </details>
 
-## 交流群
+## 微信群
 
-用着卡住了、想出了新打法，或者只想看看别人怎么用，来群里聊。
+用着卡住了、想出了新打法，或者只想看看别人怎么用，都可以进来聊。
 
-<img src="docs/lark-group.png" alt="Yggdrasil 交流群的二维码，用 Lark 扫" width="220">
+<img src="docs/wechat-group.png" alt="Yggdrasil 微信群的二维码" width="220">
 
-用 Lark（飞书国际版）扫，二维码 2026 年 12 月 30 日前有效。扫了进不去，就[提个 Issue](https://github.com/SenmuuuuW/zhongkong/issues) 说一声，我们换新的。
+二维码 2026 年 12 月 30 日前有效。扫不了就[提个 Issue](https://github.com/SenmuuuuW/zhongkong/issues) 说一声，我们换新的。
 
 ## 文档
 
