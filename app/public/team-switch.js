@@ -65,6 +65,10 @@
     return !!S.enginesOff?.[engine] || S.pauses?.[engine]?.window === 'off';
   }
 
+  // 停用着的写什么：它说账号被停用了的照实写
+  const isSuspended = (engine) => S.enginesOff?.[engine]?.why === 'suspended';
+  const offWord = (engine) => (isSuspended(engine) ? '账号被停用' : '已停用');
+
   function quotaPauseOf(engine) {
     if (isEngineOff(engine)) return null;
     const p = S.pauses?.[engine];
@@ -291,10 +295,11 @@
       const count = roles.filter((r) => r.engine === eng).length;
       const qPause = quotaPauseOf(eng);
       const since = mmdd(offRec?.at);
-      // 没装、没登录：不写「开着」，也不给「启用」（启用了也用不了），只说怎么接上
+      // 没装、没登录：不写「开着」，说怎么接上。自动停用的不给「启用」，接上了会自己启用；
+      // 你停用的、账号被停用的不会自己启用，「启用」一直给
       const setupInfo = window.onboarding?.engineStatus?.(eng) || null;
       const setupKey = 'setup:' + eng;
-      const stat = setupInfo ? (off ? '' : `${count} 个职位`) : off ? (since ? `已停用 · ${since} 起` : '已停用') : `开着 · ${count} 个职位`;
+      const stat = setupInfo ? (off ? '' : `${count} 个职位`) : off ? (since ? `${offWord(eng)} · ${since} 起` : offWord(eng)) : `开着 · ${count} 个职位`;
       const lastOne = !off && onCount <= 1;
       const actKey = (off ? 'on:' : 'off:') + eng;
       const btn = h('button', {
@@ -304,7 +309,7 @@
         'aria-haspopup': 'dialog',
         'aria-expanded': String(P.key === actKey),
         disabled: lastOne,
-        title: lastOne ? '至少要留一家工具开着' : '',
+        title: lastOne ? '至少要留一家工具开着' : isSuspended(eng) ? '申诉通过了再启用' : '',
         text: off ? '启用' : '停用',
         onclick: (e) => {
           if (lastOne) return;
@@ -336,7 +341,7 @@
               onclick: (e) => openSetupPop(eng, e.currentTarget),
             })
           : null,
-        setupInfo && off ? null : btn,
+        setupInfo && offRec?.auto ? null : btn,
       );
     });
     const plansN = (S.teamPlans || []).length;
@@ -519,6 +524,7 @@
     fill(
       pop,
       popHead(`启用 ${engName}`),
+      isSuspended(engine) ? h('p', { class: 'ts-note', text: `${engName} 说你的账号被停用了。申诉通过了再启用，不然派给它的活还是会失败。` }) : null,
       restored.length
         ? [h('div', { class: 'ts-sec-h', text: `会换回的（${restored.length}）` }), h('ul', { class: 'ts-changes' }, restored.map(changeRow))]
         : null,
@@ -1007,11 +1013,11 @@
               type: 'button',
               class: (st.engine === eng ? 'on' : '') + (off ? ' off' : ''),
               disabled: off || st.submitting,
-              title: off ? `${ENGINE_NAME[eng]} 已停用` : ENGINE_NAME[eng],
+              title: off ? `${ENGINE_NAME[eng]} ${offWord(eng)}` : ENGINE_NAME[eng],
               onclick: () => !off && selectEngine(eng),
             },
             h('span', { class: 'ts-eng-main' }, h('span', { class: 'ts-dot', style: off ? null : { '--eng': ENGINE_COLOR[eng] } }), ENGINE_NAME[eng]),
-            off ? h('small', { class: 'ts-off-sub', text: '已停用' }) : null,
+            off ? h('small', { class: 'ts-off-sub', text: offWord(eng) }) : null,
           );
         }),
       );

@@ -390,7 +390,7 @@ test('职位模型检查：最近 3 天模型报错仅查 firstError 与日志�
   assert.deepEqual(H.runHealthCheck(baseOpts({ now, cachedModels: null, jobs: [jobs[0]], enginesOff: { codex: { at: now } } })).filter((p) => p.id.startsWith('model:')), []);
 });
 
-test('额度数据新鲜度：闲置过期不报；仅在有运行或排队外派且超 2 小时未更新时提醒；页面修法不含命令', async (t) => {
+test('额度数据新鲜度：闲置过期不报；Claude Code、Codex 仅在有运行或排队外派且超 2 小时未更新时提醒；页面修法不含命令', async (t) => {
   const f = await fixture(t);
   const { H } = await load(f);
   const now = at(2026, 12, 7, 9, 0);
@@ -409,22 +409,17 @@ test('额度数据新鲜度：闲置过期不报；仅在有运行或排队外�
   ];
   assert.deepEqual(H.runHealthCheck(baseOpts({ now, usage, jobs: doneOnlyJobs })), []);
 
-  // 有在跑或排队的外派任务且超过 2 小时未更新 -> 报提醒；1 小时内的不报
+  // 有在跑或排队的外派任务且超过 2 小时未更新 -> 报提醒；1 小时内的不报；Antigravity 用一次读一次，有活在跑、在排队时额度旧是正常的
   const activeJobs = [
     { id: 'cc-run', kind: 'claude', status: 'running', started: iso(now - 60000) },
     { id: 'cx-run', kind: 'codex', status: 'running', started: iso(now - 60000) },
+    { id: 'gm-run', kind: 'gemini', status: 'running', started: iso(now - 60000) },
     { id: 'gm-q', kind: 'gemini', status: 'queued', started: iso(now - 60000) },
   ];
   const problems = H.runHealthCheck(baseOpts({ now, usage, jobs: activeJobs }));
-  assert.deepEqual(problems.map((p) => [p.id, p.level, p.engine]), [
-    ['quota-stale:claude', 'warn', 'claude'],
-    ['quota-stale:gemini', 'warn', 'gemini'],
-  ]);
+  assert.deepEqual(problems.map((p) => [p.id, p.level, p.engine]), [['quota-stale:claude', 'warn', 'claude']]);
   assert.match(problems[0].title, /3 小时前/);
-  assert.match(problems[1].title, /5 小时前/);
-  assert.match(problems[1].detail, /读取超时/);
-  for (const p of problems) assert.doesNotMatch(`${p.title}\n${p.detail}\n${p.fix}`, /zk engine|agy usage/);
-  assert.equal(problems[1].cmd, 'agy usage');
+  assert.doesNotMatch(`${problems[0].title}\n${problems[0].detail}\n${problems[0].fix}`, /zk engine|agy usage/);
 
   // Codex 在跑且超 2 小时未更新：fix 只写页面操作，命令放在 cmd 与 zk health 输出
   const staleCodex = H.runHealthCheck(baseOpts({
@@ -439,13 +434,48 @@ test('额度数据新鲜度：闲置过期不报；仅在有运行或排队外�
   assert.equal(staleCodex[0].cmd, 'zk engine off codex');
   assert.match(H.formatHealthReport(staleCodex), /命令：zk engine off codex/);
 
-  // 停用的工具跳过（即使有排队单且 5 小时前）
-  const offGemini = H.runHealthCheck(baseOpts({ now, usage, jobs: activeJobs, enginesOff: { gemini: { at: now } } }));
-  assert.deepEqual(offGemini.map((p) => p.id), ['quota-stale:claude']);
+  // 停用的工具跳过（即使有在跑的单且 3 小时前）
+  assert.deepEqual(H.runHealthCheck(baseOpts({ now, usage, jobs: activeJobs, enginesOff: { claude: { at: now } } })), []);
 
   // 从未采集过（null 或 updated 缺失）不误报
   const emptyUsage = { claude: null, codex: { updated: null, error: '未采集' }, gemini: undefined };
   assert.deepEqual(H.runHealthCheck(baseOpts({ now, usage: emptyUsage, jobs: activeJobs })), []);
+});
+
+test('Antigravity 的额度用一次读一次：隔了半天才派第一件活不报；最近一件结束超过 2 小时、额度还是它结束之前读的才报', async (t) => {
+  const f = await fixture(t);
+  const { H } = await load(f);
+  const now = at(2026, 12, 7, 9, 0);
+  const gemini = { updated: now - 5 * HOUR, short: { used: 40 }, error: '读取超时' };
+  const check = (jobs, more = {}) => H.runHealthCheck(baseOpts({ now, usage: { claude: null, codex: null, gemini }, jobs, ...more }));
+  const job = (id, patch) => ({ id, kind: 'gemini', pid: 1, started: iso(now - 6 * HOUR), status: 'done', ...patch });
+  const running = job('gm-run', { status: 'running', started: iso(now - 60000) });
+
+  // 额度是昨晚那件活结束以后读的，之后一直没用过：今天派第一件，在跑、在排队都不报
+  const lastNight = job('gm-night', { ended: iso(now - 5 * HOUR - 60000) });
+  assert.deepEqual(check([running, lastNight]), []);
+  assert.deepEqual(check([job('gm-q', { status: 'queued', pid: undefined }), lastNight]), []);
+  assert.deepEqual(check([running]), [], '第一次用，之前没有外派任务');
+  // 刚结束，还没到 2 小时
+  assert.deepEqual(check([job('gm-new', { ended: iso(now - HOUR) })]), []);
+  // 没跑起来就取消的没用到它，不算
+  assert.deepEqual(check([job('gm-cancel', { status: 'stopped', pid: undefined, ended: iso(now - 3 * HOUR) })]), []);
+
+  const ended = job('gm-done', { ended: iso(now - 3 * HOUR) });
+  const [stale, ...rest] = check([ended, lastNight]);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([stale.id, stale.level, stale.engine, stale.cmd], ['quota-stale:gemini', 'warn', 'gemini', 'agy usage']);
+  assert.match(stale.title, /5 小时前/);
+  assert.match(stale.detail, /最近一件 Antigravity 的外派任务 12月7日 06:00 就结束了.*12月7日 04:00.*读取超时/);
+  assert.match(stale.fix, /每做完一件 Antigravity 的外派任务读一次额度/);
+  assert.doesNotMatch(`${stale.title}\n${stale.detail}\n${stale.fix}`, /zk engine|agy usage/);
+  // 结束以后读过、只碰巧失败了一次的不报，连着两次才报；那次失败是结束以前的，说明结束以后根本没读，照报
+  const failed = (fails, errorAt) => check([ended], { usage: { claude: null, codex: null, gemini: { ...gemini, errorAt, fails } } }).map((p) => p.id);
+  assert.deepEqual(failed(1, now - 3 * HOUR + 60000), []);
+  assert.deepEqual(failed(2, now - 3 * HOUR + 60000), ['quota-stale:gemini']);
+  assert.deepEqual(failed(1, now - 4 * HOUR), ['quota-stale:gemini']);
+  // 停用的跳过
+  assert.deepEqual(check([ended], { enginesOff: { gemini: { at: now } } }), []);
 });
 
 test('日报检查：10 点前不查；生成中不到 1 小时跳过，满 1 小时报卡住；缺失与 text-failed 立即报；done / closed / numbers-only 正常', async (t) => {

@@ -721,3 +721,74 @@ test('前置对不上：纪要里等的任务找不到算纪要没写成，可�
   room.accept(['p3']);
   assert.deepEqual(C.loadTasks('甲').tasks.map((t) => [t.title, t.after]), [['备选', []]]);
 });
+
+// Antigravity 真碰上的报错（2026 年 12 月 23 日），全打在标准错误里
+const SAID = 'This service has been disabled in this account for violation of Terms of Service.';
+const SUSPENDED_ERROR = [
+  `error: ${SAID} Please submit an appeal to continue using this product.`,
+  '',
+  'Submit Appeal: https://antigravity.google.com/appeal',
+  `AGY_ERROR: ${JSON.stringify({ short_error:`PERMISSION_DENIED (code 403): ${SAID}`, status:'PERMISSION_DENIED', error_code:403 })}`,
+].join('\n');
+
+test('席位报账号被停用：三家的报错都认，停用那一家、放一条待处理，这一次照旧写没回应，下一次发言换一家坐；停用不了的只冷却，不换席位、不再提醒', async (t) => {
+  const { C, home, open, plan, config, fake } = await setup(t);
+  const { cooldowns } = await import(pathToFileURL(path.join(home, 'lib/relay.mjs')));
+  const bad = (name, print) => writeCommand(path.join(home, name + '-bad.mjs'), print + '\nprocess.exitCode = 1;');
+  const out = (row) => `console.log(${JSON.stringify(JSON.stringify(row))});`;
+  const agy = bad('agy', `console.error(${JSON.stringify(SUSPENDED_ERROR)});`);
+  const codex = bad('codex', out({ type:'turn.failed', error:{ message:'Your OpenAI account has been deactivated, please check your email.' } }));
+  const claude = bad('claude', out({ type:'result', is_error:true, result:"Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted" }));
+  config({ claude:{ command:fake }, codex:{ command:codex }, gemini:{ command:agy } });
+  // 换成 Claude Code 坐的席位和项目经理用同一个模型，假命令按模型认是谁，回的是 pm 这句
+  plan({ pm:speech('换人后') });
+  const room = open({ seats:['content','backend','ideas','pm'] });
+  const seat = (id) => room.meta.seats.find((s) => s.seat === id);
+  const say = async (id) => {
+    room.startRound('say', { text:'说说', mentions:[id] });
+    await room.run.done;
+  };
+  for (const [id, engine] of [['ideas','gemini'], ['backend','codex']]) {
+    await say(id);
+    assert.deepEqual([seat(id).engine, seat(id).state, room.messages.findLast((m) => m.kind === 'seat-error').reason], [engine, 'error', '程序意外退出']);
+    assert.equal(C.enginesOff()[engine]?.why, 'suspended', engine);
+    await say(id);
+    assert.deepEqual([seat(id).engine, seat(id).swappedFrom], ['claude', engine]);
+    assert.ok(room.messages.some((m) => m.from === id && m.text === '换人后发言'));
+  }
+  assert.equal(C.enginesOff().gemini.appeal, 'https://antigravity.google.com/appeal');
+  assert.deepEqual(C.listInbox(true).map((i) => i.key).sort(), ['suspended:codex','suspended:gemini'], '一家一条');
+
+  // 项目经理在用 Claude Code，停用不了
+  config({ claude:{ command:claude }, codex:{ command:codex }, gemini:{ command:agy } });
+  for (let i = 0; i < 2; i++) {
+    await say('content');
+    assert.deepEqual([seat('content').engine, seat('content').state], ['claude', 'error']);
+  }
+  assert.deepEqual([C.engineIsOff('claude'), cooldowns().claude.suspended], [false, true]);
+  const told = C.listInbox(true).filter((i) => i.key === 'suspended:claude');
+  assert.deepEqual([told.length, told[0].updated], [1, undefined], '第二次没回应，不再放、不再提醒');
+});
+
+test('Antigravity 在会上说过话，没有外派任务也读一次额度：离上次读满 10 分钟才读，读完没再说就不读，别家说话不算', async (t) => {
+  const { C, home, open, plan } = await setup(t);
+  const { geminiReadDue } = await import(pathToFileURL(path.join(home, 'lib/usage.mjs')));
+  const MIN = 60000;
+  const read = (at) => C.writeJSON(path.join(C.STATE, 'usage-gemini.json'), { updated:at, short:{ used:10, resetsAt:null }, long:null });
+  plan({ ideas:speech('想法'), backend:speech('后端') });
+  const room = open({ seats:['ideas','backend','pm'] });
+  const say = async (id) => {
+    room.startRound('say', { text:'说说', mentions:[id] });
+    await room.run.done;
+  };
+  read(Date.now() - 60 * MIN);
+  await say('backend');
+  assert.equal(geminiReadDue(), false);
+  await say('ideas');
+  assert.equal(geminiReadDue(), true);
+  const spoke = Date.now();
+  read(spoke - 5 * MIN);
+  assert.deepEqual([geminiReadDue(), geminiReadDue({ now:spoke + 5 * MIN })], [false, true]);
+  read(spoke);
+  assert.equal(geminiReadDue({ now:spoke + 60 * MIN }), false);
+});

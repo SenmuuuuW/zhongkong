@@ -523,6 +523,72 @@ test('右栏额度：现在那家带「项目经理」小标，别家按 ready/f
   `);
   assert.equal($('engines').querySelector('[data-engine="codex"] .msw-eng-btn'), null);
   assert.match(textOf($('engines').querySelector('[data-engine="codex"]')), /已停用/);
+  assert.equal($('engines').querySelector('[data-engine="codex"] .epause-off').getAttribute('title'), '已手动停用，可在「团队」页重新启用');
+});
+
+test('它说账号被停用了：右栏、团队页的开关条、换人弹窗、切换窗口都写「账号被停用」，不写「已停用」；顶栏提示条不说成快没额度', () => {
+  const h = createHarness();
+  const { run, $, textOf } = h;
+  run(`
+    S.roles = ${JSON.stringify(sampleRoles('claude'))};
+    S.main = {
+      engine: 'claude',
+      since: null,
+      from: null,
+      options: [
+        { engine: 'claude', name: 'Claude Code', current: true, state: 'ready', usedShort: 20, usedLong: 30, resetsAt: null, full: false, off: false },
+        { engine: 'codex', name: 'Codex', current: false, state: 'ready', usedShort: 10, usedLong: 10, resetsAt: null, full: false, off: true, suspended: true },
+        { engine: 'gemini', name: 'Antigravity', current: false, state: 'ready', usedShort: 10, usedLong: 15, resetsAt: null, full: false, off: false },
+      ],
+      suggest: null,
+    };
+    S.enginesOff = { codex: { at: Date.now() } };
+    renderEngines();
+  `);
+  const row = () => $('engines').querySelector('[data-engine="codex"]');
+  assert.match(textOf(row()), /已停用/);
+
+  // 先手动停用、后来才知道是账号被停用：文字跟着换（内容变了要重画）
+  run("S.enginesOff = { codex: { at: Date.now(), why: 'suspended' } }; renderEngines();");
+  assert.match(textOf(row()), /账号被停用/);
+  assert.doesNotMatch(textOf(row()), /已停用/);
+  assert.equal(row().querySelector('.msw-eng-btn'), null);
+  assert.equal(row().querySelector('.epause-off').getAttribute('title'), 'Codex 说你的账号被停用了，申诉通过了再到「团队」页启用');
+
+  // 团队页的开关条：「启用」照样给，悬停写清什么时候再点
+  run("page = 'roles'; views.roles.render();");
+  const cap = $('teamSwitchBar').querySelector('[data-engine="codex"]');
+  assert.match(textOf(cap.querySelector('.ts-stat')), /^账号被停用 · \d\d-\d\d 起$/);
+  const on = cap.querySelector('[data-ts-act="on:codex"]');
+  assert.deepEqual([textOf(on), on.disabled, on.getAttribute('title')], ['启用', false, '申诉通过了再启用']);
+
+  // 职位卡上的换人弹窗：那一家选不了，下面写「账号被停用」
+  $('badgeGrid').querySelector('[data-role-foot="backend"]').fire('click');
+  const seg = $('teamSwitchPop').querySelectorAll('.ts-eng-seg button').find((b) => textOf(b).includes('Codex'));
+  assert.equal(textOf(seg.querySelector('.ts-off-sub')), '账号被停用');
+  assert.deepEqual([seg.disabled, seg.getAttribute('title')], [true, 'Codex 账号被停用']);
+  run('window.teamSwitch.close();');
+
+  // 切换项目经理：写明为什么选不了
+  assert.deepEqual({ ...run("window.mainSwitch.engineAction('codex')") }, { kind: 'unavailable', reason: '账号被停用' });
+  run('window.mainSwitch.open(null);');
+  const pick = $('mainSwitchDlg').querySelectorAll('.msw-pick button').map(textOf);
+  assert.ok(pick.includes('Codex（账号被停用）'), pick.join('、'));
+  $('mainSwitchDlg').close();
+
+  // 项目经理自己用的那家说账号被停用了：中控停不了它，提示条照实说；反过来换过去的那家是这样，也写明
+  run(`
+    S.enginesOff = {};
+    Object.assign(S.main.options[0], { full: true, suspended: true });
+    Object.assign(S.main.options[1], { full: true, off: false, suspended: true });
+    S.main.suggest = { engine: 'gemini', reason: 'Claude Code 说账号被停用了' };
+    window.mainSwitch.sync();
+  `);
+  assert.equal($('mswGlobalBanner').hidden, false);
+  assert.match(textOf($('mswGlobalBanner')), /Claude Code 说账号被停用了，项目经理可以换到 Antigravity 接着干/);
+  run("window.mainSwitch.open('codex');");
+  assert.equal(textOf($('mainSwitchDlg').querySelector('.msw-full-warn')), '它说账号被停用了，换过去多半也干不了活');
+  $('mainSwitchDlg').close();
 });
 
 // 右栏额度的几条测试把页面的时钟固定在这一刻（本机时区），几点几分好核对
@@ -619,7 +685,7 @@ test('右栏额度：多久更新一次看 Codex 的 auto；过了恢复时间�
   const p = quotaPanel({ claude: quotaOf(8, over), codex: quotaOf(8, { ...over, auto: true }), gemini: quotaOf(8, over) });
   assert.match(p.text('claude'), /5 小时 已恢复 活跃时每 5 分钟自动更新/);
   assert.match(p.text('codex'), /5 小时 已恢复 每 10 分钟自动查一次/);
-  assert.match(p.text('gemini'), /5 小时 已恢复 每 10 分钟自动查一次/);
+  assert.match(p.text('gemini'), /5 小时 已恢复 用一次 Antigravity 才更新/);
   assert.ok(p.row('claude').querySelector('.eq .dot-row'), '已恢复这一行也带 .dot-row');
   assert.doesNotMatch(p.text('codex'), /100%/, '过了恢复时间的旧百分比不再写');
   assert.equal(p.row('codex').querySelector('.et').getAttribute('title'), '每 10 分钟自动查一次');

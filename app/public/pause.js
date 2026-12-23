@@ -19,8 +19,9 @@
   function enginePauseNote(engine) {
     const p = S.pauses?.[engine];
     if (p?.window === 'off' || S.enginesOff?.[engine]) {
-      // 没装、没登录而自动停用的，照实说缺什么，不写「已停用」，新用户没停过它
-      const auto = S.enginesOff?.[engine]?.auto;
+      // 没装、没登录而自动停用的，照实说缺什么，不写「已停用」，新用户没停过它；它说账号被停用了的也照实说
+      const { auto, why: offWhy } = S.enginesOff?.[engine] || {};
+      const suspended = offWhy === 'suspended';
       const why = { missing: '没装', 'signed-out': '没登录' }[auto];
       // 引导第一步过了以后，这里就是最显眼的入口：点一下弹出安装、登录的小窗
       if (why && window.onboarding?.engineStatus?.(engine) && window.teamSwitch?.openSetupPop) {
@@ -39,11 +40,12 @@
           h('span', { class: 'epause-go', text: act }),
         );
       }
-      return h(
-        'div',
-        { class: 'epause epause-off', title: why ? `${why}，在「团队」页看怎么接上，接上后自动启用` : '已手动停用，可在「团队」页重新启用' },
-        h('span', { class: 'epause-txt', text: why || '已停用' }),
-      );
+      const tip = suspended
+        ? `${ENGINE_NAME[engine] || engine} 说你的账号被停用了，申诉通过了再到「团队」页启用`
+        : why
+          ? `${why}，在「团队」页看怎么接上，接上后自动启用`
+          : '已手动停用，可在「团队」页重新启用';
+      return h('div', { class: 'epause epause-off', title: tip }, h('span', { class: 'epause-txt', text: suspended ? '账号被停用' : why || '已停用' }));
     }
     if (!p?.paused) return null;
     if (p.window === '7d') {

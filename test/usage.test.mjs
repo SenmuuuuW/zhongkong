@@ -107,12 +107,13 @@ test('读失败写明原因，之前读到的数不被盖掉；再读成功就�
   assert.equal(g.short, null);
   assert.equal(g.updated, null);
   assert.ok(g.errorAt > 0);
+  assert.equal(g.fails, 1);
   assert.equal(U.lowQuota('gemini'), null);
 
   fakeAgy(f, 'ok', printJSON(agyOutput()));
   await U.refreshGeminiUsage();
   const good = U.geminiUsage();
-  assert.equal(good.error, undefined);
+  assert.deepEqual([good.error, good.fails], [undefined, undefined]);
 
   const isWin = platformName() === 'win';
   const loginErr = isWin ? 'Antigravity 命令行没登录：在终端运行一次 agy login 登录' : 'Antigravity 命令行没登录：在终端运行一次 agy 登录';
@@ -136,6 +137,7 @@ test('读失败写明原因，之前读到的数不被盖掉；再读成功就�
     assert.deepEqual(g.long, good.long, `${name}：旧数还在`);
     assert.equal(g.updated, good.updated, `${name}：数据时间还是上次成功的`);
   }
+  assert.equal(g.fails, cases.length, '读成功以后从头数，连着失败了几次');
 
   // 超时：假脚本一直不退出，用短超时测
   fakeAgy(f, 'slow', 'setTimeout(() => {}, 60000);');
@@ -143,7 +145,7 @@ test('读失败写明原因，之前读到的数不被盖掉；再读成功就�
   await U.refreshGeminiUsage({ timeout: 300 });
   assert.ok(Date.now() - t0 < 10000);
   g = U.geminiUsage();
-  assert.equal(g.error, '读额度超时，稍后自动重试');
+  assert.equal(g.error, '读额度超时，下次用过 Antigravity 再读');
   assert.deepEqual(g.short, good.short);
 
   fakeAgy(f, 'ok2', printJSON(agyOutput({ short: 0.5 })));
@@ -151,6 +153,7 @@ test('读失败写明原因，之前读到的数不被盖掉；再读成功就�
   g = U.geminiUsage();
   assert.equal(g.error, undefined);
   assert.equal(g.errorAt, undefined);
+  assert.equal(g.fails, undefined);
   assert.equal(g.short.used, 50);
 });
 
@@ -184,11 +187,123 @@ test('命令拉起的子进程一直占着输出管道：照样按时收尾报�
   });
   const started = Date.now();
   const g = await U.refreshGeminiUsage({ timeout: 200 });
-  assert.equal(g.error, '读额度超时，稍后自动重试');
+  assert.equal(g.error, '读额度超时，下次用过 Antigravity 再读');
   assert.ok(Date.now() - started < 8000, `用了 ${Date.now() - started} 毫秒`);
   // 收尾以后能再跑下一次
   fakeAgy(f, 'ok', printJSON(agyOutput()));
   assert.equal((await U.refreshGeminiUsage()).error, undefined);
+});
+
+// 后台每分钟问一次「现在该不该读」：app/server.mjs 的 geminiTick、claudeTick 只在这两个函数说要读时才起进程
+test('Antigravity 的额度用一次读一次：启动时、它的外派任务结束后才读，放多久都不自己读；没读成也不重试；停用了不读', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const U = await load(f);
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const job = (id, patch) => C.saveJob({ id, kind: 'gemini', mode: 'write', project: '甲', task: '活', started: iso(now - 3 * 3600000), pid: process.pid, ...patch });
+  const read = (patch) => C.writeJSON(path.join(C.STATE, 'usage-gemini.json'), patch);
+
+  assert.equal(U.geminiReadDue({ startup: true }), true);
+  assert.equal(U.geminiReadDue(), false, '一次也没读过，没有外派任务也不读');
+  read({ updated: now - 24 * 3600000, short: { used: 10, resetsAt: null }, long: null });
+  assert.equal(U.geminiReadDue(), false, '上次读是一天前，没用过就不读');
+
+  // 正在跑、排队的，别家的，还没跑起来就取消的（没有进程号），都不算用过一次
+  job('gm-run', { status: 'running' });
+  job('gm-wait', { status: 'queued', pid: undefined });
+  job('gm-cancel', { status: 'stopped', pid: undefined, ended: iso(now) });
+  job('cx-done', { kind: 'codex', status: 'done', ended: iso(now) });
+  assert.equal(U.geminiReadDue(), false);
+
+  // 有一张结束了：读一次，读完就不再读
+  job('gm-run', { status: 'done', ended: iso(now - 60000) });
+  assert.equal(U.geminiEndedAt(C.listJobs()), now - 60000);
+  assert.equal(U.geminiReadDue(), true);
+  const count = path.join(f.home, 'reads.txt');
+  fakeAgy(f, 'once', `require('node:fs').appendFileSync(${JSON.stringify(count)}, 'x'); ${printJSON(agyOutput())}`);
+  await U.refreshGeminiUsage();
+  assert.equal(fs.readFileSync(count, 'utf8'), 'x');
+  assert.equal(U.geminiReadDue(), false);
+
+  // 又做完一张，这次没读成：不重试，等下一张
+  job('gm-next', { status: 'failed', ended: iso(Date.now() + 1000) });
+  assert.equal(U.geminiReadDue(), true);
+  read({ updated: now - 24 * 3600000, short: { used: 10, resetsAt: null }, long: null, error: '读额度失败', errorAt: Date.now() + 2000 });
+  assert.equal(U.geminiReadDue(), false);
+
+  // 停用了：启动时也不读
+  job('gm-last', { status: 'done', ended: iso(Date.now() + 3000) });
+  assert.equal(U.geminiReadDue(), true);
+  C.writeJSON(C.ENGINES_OFF_FILE, { gemini: { at: now, why: 'suspended', plan: null, changed: [] } });
+  assert.deepEqual([U.geminiReadDue(), U.geminiReadDue({ startup: true })], [false, false]);
+});
+
+// 会议里的发言在 meeting.test.mjs 里测
+test('项目经理用 Antigravity 聊天没有外派任务：聊过、离上次读满 10 分钟读一次；没满的、没聊过的、只打开没说话的、别家的都不读', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const U = await load(f);
+  const MIN = 60000;
+  const now = Date.now();
+  const read = (at) => C.writeJSON(path.join(C.STATE, 'usage-gemini.json'), { updated: at, short: { used: 10, resetsAt: null }, long: null });
+  const chat = (event, t, engine = 'gemini') => C.writeSessionState({ session: 'main', engine, project: '甲', event, t });
+
+  read(now - 11 * MIN);
+  assert.equal(U.geminiReadDue({ now }), false, '没聊过');
+  for (const [event, t, engine] of [['start', now], ['end', now], ['prompt', now, 'codex'], ['stop', now - 12 * MIN]]) {
+    chat(event, t, engine);
+    assert.equal(U.geminiReadDue({ now }), false, `${event} ${engine || ''}`);
+  }
+  for (const event of ['prompt', 'stop']) {
+    chat(event, now - MIN);
+    assert.equal(U.geminiReadDue({ now }), true, event);
+  }
+  read(now - 9 * MIN);
+  assert.equal(U.geminiReadDue({ now }), false, '离上次读还没满 10 分钟');
+  assert.equal(U.geminiReadDue({ now: now + MIN }), true);
+
+  // 读完没再聊就不再读；停用了不读
+  fakeAgy(f, 'chat', printJSON(agyOutput()));
+  await U.refreshGeminiUsage();
+  const later = Date.now() + 60 * MIN;
+  assert.equal(U.geminiReadDue({ now: later }), false);
+  // 文件的修改时间可能比 Date.now() 早几毫秒，隔一会儿再聊，免得看着像读之前聊的
+  await new Promise((r) => setTimeout(r, 50));
+  chat('stop', Date.now() + MIN);
+  assert.equal(U.geminiReadDue({ now: later }), true);
+  C.writeJSON(C.ENGINES_OFF_FILE, { gemini: { at: now, plan: null, changed: [] } });
+  assert.equal(U.geminiReadDue({ now: later }), false);
+});
+
+test('Claude Code 的额度读一次要发一句话：有人在用、暂停着才读；停用了不读，停用算暂停也不读', async (t) => {
+  const f = await fixture(t);
+  const { C, home } = f;
+  const U = await load(f);
+  const P = await import(pathToFileURL(path.join(home, 'lib/pause.mjs')));
+  const now = Date.now();
+  const MIN = 60000;
+  const job = (patch) => C.saveJob({ id: 'cc-1', kind: 'claude', mode: 'write', project: '甲', task: '活', started: new Date(now - 3600000).toISOString(), pid: process.pid, ...patch });
+  const ended = (ago) => ({ status: 'done', ended: new Date(now - ago).toISOString() });
+
+  assert.equal(U.claudeReadDue({ startup: true, now }), true);
+  assert.equal(U.claudeReadDue({ now }), false);
+  assert.equal(U.claudeReadDue({ paused: true, now }), true);
+  job({ status: 'running' });
+  assert.equal(U.claudeReadDue({ now }), true);
+  job(ended(5 * MIN));
+  assert.equal(U.claudeReadDue({ now }), true);
+  job(ended(11 * MIN));
+  assert.equal(U.claudeReadDue({ now }), false);
+  C.writeSessionState({ session: 'codex-chat', engine: 'codex', project: '甲', event: 'prompt', t: now });
+  assert.equal(U.claudeReadDue({ now }), false, '别家的对话不算');
+  C.writeSessionState({ session: 'claude-chat', project: '甲', event: 'prompt', t: now });
+  assert.equal(U.claudeReadDue({ now }), true);
+
+  C.writeJSON(C.ENGINES_OFF_FILE, { claude: { at: now, plan: null, changed: [] } });
+  const { paused } = P.allPauseStates({ usage: U.engineUsage(), cfg: C.loadConfig(), now }).claude;
+  assert.equal(paused, true, '停用的在暂停状态里也算暂停');
+  assert.deepEqual([U.claudeReadDue({ now }), U.claudeReadDue({ paused, now }), U.claudeReadDue({ startup: true, paused, now })], [false, false, false]);
 });
 
 const codexRateLimits = ({

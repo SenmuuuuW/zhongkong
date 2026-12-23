@@ -383,6 +383,28 @@ test('模型列表：三家都查不到时不以空目录覆盖可用的旧缓�
   assert.equal(M.isModelListCurrent(before, 'codex', f.C.loadConfig()), false);
 });
 
+test('模型列表：停用的那家只看版本号、不查名单，沿用上次查到的，也不算没查到；重新启用后马上补查', async (t) => {
+  const { f, M, file, agy, calls } = await modelFixture(t);
+  const T = await import(pathToFileURL(path.join(f.home, 'lib/team-switch.mjs')));
+  const asked = () => calls(agy).filter((c) => c !== '--version').length;
+  const before = await M.ensureFreshModels();
+  assert.equal(asked(), 1);
+
+  T.engineOff('gemini');
+  fs.writeFileSync(agy + '.models', 'gemini-5-argon-high\tGemini 5 Argon (High)\n');
+  const off = await M.ensureFreshModels({ force: true });
+  assert.equal(asked(), 1);
+  assert.deepEqual([off.gemini, off.versions.gemini, off.errors, off.skipped], [before.gemini, '1.5.21', {}, ['gemini']]);
+  assert.equal(M.isModelListCurrent(off, 'gemini', f.C.loadConfig()), false, '这次没查，不能当成最新的');
+  assert.deepEqual(await M.ensureFreshModels(), off, '停用期间不反复查另外两家');
+
+  T.engineOn('gemini');
+  const on = await M.ensureFreshModels();
+  assert.equal(asked(), 2);
+  assert.deepEqual([on.gemini.map((m) => m.id), on.skipped], [['gemini-5-argon-high'], undefined]);
+  assert.deepEqual(f.C.readJSON(file), on);
+});
+
 test('General 里 _ 开头的文件夹（比如中控自己的 _zhongkong）可以当项目加进来；项目文件夹、归档里的不行', async (t) => {
   const f = await fixture(t);
   const { C, root, home } = f;
