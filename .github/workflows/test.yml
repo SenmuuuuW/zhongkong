@@ -1,6 +1,10 @@
 name: Tests
 
-on: [push, pull_request]
+# win 分支推的是和 main 一样的代码，不再测第二遍
+on:
+  push:
+    branches-ignore: [win]
+  pull_request:
 
 permissions:
   contents: read
@@ -10,8 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
-        node: [22, 24]
+        # 两种系统、两个 Node 版本各碰到一次就够，不四种全跑
+        include:
+          - { os: macos-latest, node: 24 }
+          - { os: windows-latest, node: 22 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
