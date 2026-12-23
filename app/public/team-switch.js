@@ -141,7 +141,7 @@
 
   function position() {
     if (!P.kind) return;
-    if (page !== 'roles' && !P.anywhere) return close();
+    if (page !== 'roles' && page !== 'overview' && !P.anywhere) return close(); // 总览的树上也能换人、停用
     const anchor = getAnchor();
     if (!anchor?.getClientRects().length) return close();
     const r = anchor.getBoundingClientRect();
@@ -400,7 +400,7 @@
       kind: 'off',
       key,
       anchor,
-      anchorSel: `#teamSwitchBar [data-ts-act="${CSS.escape(key)}"]`,
+      anchorSel: `:is(#teamSwitchBar, .yg-panel) [data-ts-act="${CSS.escape(key)}"]`,
       placement: 'below',
       align: 'left',
       cls: 'ts-pop-wide',
@@ -469,7 +469,7 @@
       kind: 'on',
       key,
       anchor,
-      anchorSel: `#teamSwitchBar [data-ts-act="${CSS.escape(key)}"]`,
+      anchorSel: `:is(#teamSwitchBar, .yg-panel) [data-ts-act="${CSS.escape(key)}"]`,
       placement: 'below',
       align: 'left',
       cls: 'ts-pop-wide',
@@ -829,14 +829,15 @@
       : ['write', 'review', 'read', 'plan', 'copy', 'ask', 'consult'];
   }
 
-  function openRolePop(role, anchor) {
+  // want.engine：一打开就选好这一家（总览上把枝拖到那条根上）
+  function openRolePop(role, anchor, want = {}) {
     if (!role || role.main) return;
     const key = 'role:' + role.id;
     const seq = openPop({
       kind: 'role',
       key,
       anchor,
-      anchorSel: `#badgeGrid [data-role-foot="${CSS.escape(role.id)}"]`,
+      anchorSel: `#badgeGrid [data-role-foot="${CSS.escape(role.id)}"], .yg-panel [data-ts-role="${CSS.escape(role.id)}"]`,
       placement: 'above',
       align: 'left',
       cls: 'ts-pop-role',
@@ -1103,6 +1104,7 @@
       }
     }
 
+    if (want.engine) selectEngine(want.engine);
     draw();
     pop.focus({ preventScroll: true });
     // 模型列表还没拿到时在后台拉取，拿到后顺带更新下拉框
@@ -1119,6 +1121,8 @@
     },
     renderBar,
     openRolePop,
+    openDisablePop,
+    openEnablePop,
     openSetupPop,
     // 从右侧额度面板弹出的安装小窗：接上了就收起
     setupReady(engine) {

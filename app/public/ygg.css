@@ -14,9 +14,9 @@
   --hover: rgba(190, 226, 214, 0.065);
   --line: rgba(196, 226, 214, 0.085);
   --line2: rgba(200, 228, 216, 0.17);
-  --ink: #edf0e6;
-  --ink2: #b3beb6;
-  --ink3: #95a39c;
+  --ink: #e9ece6;
+  --ink2: #aab3ae;
+  --ink3: #89938e;
   --accent: #d9bd74;
   --accent-soft: rgba(217, 189, 116, 0.13);
   --claude: #e2723a;
@@ -75,69 +75,95 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .seg { background: rgba(0, 6, 8, 0.32); box-shadow: inset 0 1px 3px rgba(0, 3, 5, 0.6), inset 0 0 0 1px rgba(196, 226, 214, 0.05); }
 .seg button.on { background: linear-gradient(180deg, rgba(226, 240, 222, 0.2), rgba(226, 240, 222, 0.1)); color: var(--ink); box-shadow: inset 0 1px 0 rgba(236, 246, 226, 0.24), 0 1px 4px rgba(0, 4, 6, 0.5); }
 
-/* ---------- 总览：树是主角 ---------- */
-#yggHome, .yg-swap { display: none; }
-[data-page="overview"] .app { grid-template-columns: 212px minmax(0, 1fr) 348px; }
+/* ---------- 总览：树就是操作台。平时只有名字和一行输入，点了哪里右边才出来 ---------- */
+#yggHome, .yg-swap, .yg-panel { display: none; }
+[data-page="overview"] .app { grid-template-columns: 208px minmax(0, 1fr) 344px; }
 [data-page="overview"] .side { grid-area: 1 / 1; }
-[data-page="overview"] #yggHome { display: block; grid-area: 1 / 2; position: relative; min-width: 0; }
-[data-page="overview"] :is(.main, #hud) { grid-area: 1 / 3; }
-[data-page="overview"] .yg-swap { display: flex; grid-area: 1 / 3; justify-self: end; align-self: start; margin: 13px 14px 0 0; z-index: 3; }
-[data-page="overview"][data-side="now"] #hud, [data-page="overview"][data-side="team"] .main { visibility: hidden; pointer-events: none; }
-[data-page="overview"] #hud .hud-scroll { padding-top: 48px; }
-[data-page="overview"] #overviewView .card-head { padding: 8px 14px 6px 18px; min-height: 54px; border: 0; }
+[data-page="overview"] #yggHome { display: block; grid-area: 1 / 2 / auto / 4; position: relative; min-width: 0; margin: -12px -12px -12px 0; user-select: none; -webkit-user-select: none; }
+[data-page="overview"] :is(.main, #hud), [data-page="overview"] .yg-panel:not([hidden]) { grid-area: 1 / 3; z-index: 2; }
+[data-page="overview"] .yg-panel:not([hidden]) { display: block; }
+[data-page="overview"]:not([data-side="now"]) .main, [data-page="overview"]:not([data-side="team"]) #hud { visibility: hidden; pointer-events: none; }
+[data-page="overview"] #hud .hud-scroll { padding-top: 50px; }
+[data-page="overview"] #overviewView .card-head { padding: 8px 14px 6px 18px; min-height: 54px; border: 0; justify-content: flex-start; }
 [data-page="overview"] #overviewView .head-title { display: none; }
-[data-page="overview"] #overviewView .card-head { justify-content: flex-start; }
 [data-page="overview"] #overviewView .head-acts { flex: none; }
+[data-page="overview"] .yg-swap { display: flex; gap: 2px; grid-area: 1 / 3; justify-self: end; align-self: start; margin: 12px 12px 0 0; z-index: 3; }
+.yg-panel:not([hidden]) ~ .yg-swap { visibility: hidden; }
+.yg-swap button { border: 0; background: none; padding: 5px 11px; border-radius: 9px; font-size: 13px; color: var(--ink2); transition: color 0.16s, background 0.16s; }
+.yg-swap button:hover { color: var(--ink); }
+.yg-swap button.on { color: var(--ink); background: rgba(226, 236, 230, 0.10); }
 
-.yg-head { position: absolute; left: 14px; top: 12px; max-width: 320px; pointer-events: none; }
-.yg-head h1 { margin: 0; font-size: 30px; line-height: 1.2; color: var(--ink); text-shadow: 0 1px 18px rgba(2, 8, 9, 0.9); }
-.yg-head p { margin: 6px 0 0; color: var(--ink2); font-size: 13.5px; text-shadow: 0 1px 10px rgba(2, 8, 9, 0.95); }
-.yg-tags { position: absolute; inset: 0; pointer-events: none; }
-.yg-tag { position: absolute; left: 0; top: 0; display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border: 0; background: none; white-space: nowrap; pointer-events: auto; font-size: 13px; color: #d5ddd2; text-shadow: 0 0 3px #03090b, 0 0 9px #03090b, 0 0 16px #03090b; transition: color 0.2s; }
-.yg-tag b { font: 600 14px/1.3 var(--serif); }
-.yg-tag span { font-size: 12px; color: #98a79f; font-variant-numeric: tabular-nums; }
-.yg-tag:hover, .yg-tag.on { color: #f3dca0; }
-.yg-tag:is(:hover, .on) span { color: #d9bd74; }
-.yg-wells { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(690px, 100%); display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 18px; padding: 6px; }
-.yg-well { min-width: 0; text-align: left; padding: 10px 14px 11px; border: 0; background: none; border-radius: 13px; color: var(--ink); transition: background 0.18s; }
-.yg-well:hover { background: rgba(226, 240, 226, 0.06); }
-.yg-well .n { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; font-size: 13px; white-space: nowrap; }
-.yg-well .n i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.yg-well .n b { font-weight: 600; }
-.yg-well .n em { font-style: normal; font-size: 11.5px; color: var(--accent); }
-.yg-well .q { display: grid; grid-template-columns: 38px 1fr 34px; align-items: center; gap: 8px; font-size: 11.5px; line-height: 18px; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.yg-well .q span:last-child { text-align: right; }
-.yg-well .q u { height: 4px; border-radius: 4px; background: rgba(0, 6, 8, 0.5); box-shadow: inset 0 1px 1px rgba(0, 3, 5, 0.7), 0 0.5px 0 rgba(226, 240, 226, 0.09); overflow: hidden; }
-.yg-well .q u::before { content: ""; display: block; width: var(--v); height: 100%; border-radius: 4px; background: var(--c); }
-.yg-well .q.hot span:last-child { color: var(--q-hot); font-weight: 600; }
-.yg-well.off { color: var(--ink3); }
-.yg-well.off .n i { background: none; box-shadow: inset 0 0 0 1.5px var(--ink3); }
-.yg-well p { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink3); }
-.yg-tip { position: absolute; left: 0; top: 0; max-width: 280px; padding: 8px 11px; border-radius: 10px; pointer-events: none; background: rgba(12, 21, 23, 0.86); box-shadow: inset 0 1px 0 rgba(226, 240, 226, 0.13), 0 8px 26px rgba(0, 3, 5, 0.6); z-index: 4; }
-.yg-tip b { display: block; font-weight: 600; font-size: 13px; line-height: 1.4; }
-.yg-tip span { font-size: 12px; color: var(--ink2); }
-.yg-sheet { position: absolute; left: 8px; bottom: 112px; width: min(350px, 92%); max-height: 46%; overflow-y: auto; padding: 15px 17px 13px; border-radius: 18px; z-index: 2; }
-.yg-sheet header { display: flex; align-items: flex-start; gap: 10px; }
-.yg-sheet h2 { margin: 0; flex: 1; font-size: 17px; line-height: 1.4; }
-.yg-x { flex: none; border: 0; background: none; padding: 3px 0; font-size: 12.5px; color: var(--ink2); }
+.yg-head { position: absolute; z-index: 2; left: 20px; top: 20px; max-width: 340px; pointer-events: none; }
+.yg-say { display: block; margin: 0; padding: 0; border: 0; background: none; text-align: left; font: 600 25px/1.3 var(--serif); letter-spacing: 0.01em; color: var(--ink); pointer-events: auto; }
+.yg-say:disabled { color: var(--ink); opacity: 1; cursor: default; }
+.yg-say:not(:disabled) { color: #edcf8c; }
+.yg-say:not(:disabled):hover { color: #f8e2ad; }
+.yg-head p { margin: 5px 0 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
+.yg-tags { position: absolute; inset: 0; }
+.yg-tag { position: absolute; left: 0; top: 0; display: grid; gap: 1px; padding: 1px 5px; border: 0; background: none; white-space: nowrap; text-align: left; color: var(--ink2); text-shadow: 0 0 4px #060b0c, 0 0 10px #060b0c; transition: color 0.18s, opacity 0.25s; touch-action: none; cursor: pointer; }
+.yg-tag b { font: 500 13.5px/1.4 var(--sans, inherit); }
+.yg-tag span { font-size: 12px; line-height: 1.35; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.yg-tag span:empty { display: none; }
+.yg-tag:is(:hover, .on) { color: #fff; }
+.yg-tag[data-st="run"] { color: var(--ink); } .yg-tag[data-st="run"] span { color: var(--st-doing); }
+.yg-tag[data-st="wait"], .yg-tag[data-st="wait"] span { color: #edcf8c; }
+.yg-tag[data-st="bad"] span, .yg-tag[data-st="low"] span { color: #e58a7c; }
+.yg-tag[data-st="off"] { color: var(--ink3); }
+.yg-root { text-align: center; }
+#yggHome.aim .yg-tag:not(.on) { opacity: 0.38; }
+#yggHome.graft { cursor: grabbing; } #yggHome.graft .yg-root { opacity: 1; }
+.yg-root.drop b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1.5px; }
+.yg-ghost { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; padding: 5px 11px; border-radius: 9px; font-size: 13px; color: var(--ink); background: rgba(34, 46, 47, 0.94); box-shadow: 0 8px 24px rgba(0, 3, 4, 0.5); }
+
+.yg-ask { position: absolute; left: 0; right: 356px; bottom: 24px; margin: 0 auto; width: min(620px, calc(100% - 48px)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 16px; transition: right 0.3s; }
+.yg-ask[hidden] { display: none; }
+:root:not([data-open]) .yg-ask { right: 0; }
+.yg-ask input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; box-shadow: none; padding: 0 8px; font-size: 14.5px; color: var(--ink); user-select: text; -webkit-user-select: text; }
+.yg-ask input::placeholder { color: var(--ink3); }
+.yg-ask select { appearance: none; -webkit-appearance: none; height: 32px; border: 0; outline-offset: 0; background: none; padding: 0 12px; border-radius: 10px; font-size: 13px; color: var(--ink2); text-overflow: ellipsis; max-width: 150px; cursor: pointer; transition: color 0.16s, background 0.16s; }
+.yg-ask select:hover { color: var(--ink); background: rgba(226, 236, 230, 0.07); }
+.yg-ask select:first-child { color: var(--ink); font-weight: 600; }
+.yg-ask .btn { height: 34px; padding: 0 16px; border-radius: 11px; margin-left: 4px; }
+.yg-ask .btn:disabled { background: none; box-shadow: none; color: var(--ink3); opacity: 1; }
+.yg-ask-note { position: absolute; left: 14px; right: 14px; bottom: calc(100% + 8px); margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); text-align: center; text-shadow: 0 0 6px #060b0c, 0 0 12px #060b0c; }
+.yg-ask-note.bad { color: #eda294; }
+.yg-ask-note button { font-size: 13px; color: var(--accent); }
+.yg-ruler { position: absolute; visibility: hidden; white-space: nowrap; font-size: 13px; font-weight: 600; pointer-events: none; }
+
+/* 右边那一块 */
+.yg-panel { align-self: start; max-height: 100%; overflow-y: auto; padding: 20px 20px 22px; border-radius: var(--r-panel); font-size: 13.5px; }
+.yg-panel header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.yg-panel header > div:not(.av) { flex: 1; min-width: 0; }
+.yg-panel header .av { width: 38px; height: 38px; flex: none; }
+.yg-panel h2 { margin: 0; font: 600 19px/1.35 var(--serif); color: var(--ink); }
+.yg-panel header p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
+.yg-panel h3 { margin: 22px 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+.yg-x { flex: none; border: 0; background: none; padding: 4px 0; font-size: 12.5px; color: var(--ink3); }
 .yg-x:hover { color: var(--ink); }
-.yg-sheet > p { margin: 5px 0 11px; font-size: 12.5px; color: var(--ink2); }
-.yg-sheet ol { list-style: none; margin: 0; padding: 0; }
-.yg-sheet li { display: grid; grid-template-columns: 40px 9px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 5px 0; font-size: 13px; position: relative; }
-.yg-sheet li + li::before { content: ""; position: absolute; left: 53px; top: -8px; height: 16px; width: 1px; background: var(--line2); }
-.yg-sheet time { color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.yg-sheet li i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); position: relative; }
-.yg-sheet .w { min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.yg-sheet .w b { color: var(--ink); font-weight: 600; }
-.yg-sheet .w:hover b { color: var(--accent); }
-.yg-sheet .r { font-size: 12px; color: var(--ink2); white-space: nowrap; }
-.yg-sheet .r.ok { color: var(--st-done); } .yg-sheet .r.bad { color: var(--st-blocked); } .yg-sheet .r.run { color: var(--st-doing); }
-@media (max-width: 1180px) { [data-page="overview"] .app { grid-template-columns: 196px minmax(0, 1fr) 312px; } .yg-wells { grid-template-columns: 1fr; width: 230px; left: 0; transform: none; } .yg-tag span { display: none; } }
-
-.yg-hint { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); width: max-content; max-width: 96%; margin: 0; padding: 9px 15px; border-radius: 13px; font-size: 13px; color: var(--ink); z-index: 1; }
-.yg-sheet:not([hidden]) ~ .yg-hint { display: none; }
-.yg-hint button { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); }
-.yg-well.on { background: rgba(226, 240, 226, 0.085); box-shadow: inset 0 1px 0 rgba(236, 246, 232, 0.14); }
+.yg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ink2); }
+.yg-row b { font-weight: 600; color: var(--ink); }
+.yg-none { margin: 18px 0 0; font-size: 13px; line-height: 1.65; color: var(--ink2); }
+.yg-job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; color: var(--ink); transition: background 0.14s; }
+.yg-job:hover { background: rgba(226, 236, 230, 0.055); }
+.yg-job .t { grid-column: 1 / -1; font-size: 13.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yg-job :is(.s, time) { font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.yg-job .s.is-running { color: var(--st-doing); } .yg-job .s:is(.is-failed, .is-lost) { color: #e58a7c; }
+.yg-now { display: flex; align-items: center; gap: 14px; } .yg-now .yg-job { flex: 1; min-width: 0; width: auto; margin-right: 0; }
+.yg-wait { padding: 10px 0 14px; } .yg-wait + .yg-wait { border-top: 1px solid var(--line); }
+.yg-wait > b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.5; color: #edcf8c; }
+.yg-detail { margin: 4px 0 0; font-size: 13px; line-height: 1.65; color: var(--ink2); overflow-wrap: anywhere; }
+.yg-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.yg-bars { display: grid; gap: 14px; }
+.yg-bar { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.yg-bar u { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: 3px; background: rgba(226, 236, 230, 0.10); overflow: hidden; }
+.yg-bar u::before { content: ""; display: block; width: var(--v); height: 100%; border-radius: 3px; background: var(--c); }
+.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--gemini); }
+.yg-bar b { justify-self: end; font-weight: 600; color: var(--ink); } .yg-bar.hot b { color: #e58a7c; }
+.yg-bar time { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; }
+.yg-chips { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.yg-chips button { border: 0; background: none; padding: 4px 0; font-size: 13.5px; color: var(--ink); }
+.yg-chips button:hover { color: #edcf8c; }
+@media (max-width: 1180px) { [data-page="overview"] .app { grid-template-columns: 188px minmax(0, 1fr) 320px; } }
 
 /* ---------- 一层玻璃就够：里面不再套一堆小卡片，用留白和细线分 ---------- */
 * { scrollbar-width: thin; scrollbar-color: rgba(200, 228, 216, 0.2) transparent; }
@@ -170,13 +196,16 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 
 /* 第一次用、还没设置好：引导卡要宽一点的地方 */
 [data-page="overview"]:has(#overviewView .ob-card:not([hidden])) .main { grid-area: 1 / 2 / auto / 4; }
-[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) :is(#yggHome, .yg-swap) { display: none; }
+[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) .main { visibility: visible; pointer-events: auto; }
+[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) :is(#yggHome, .yg-swap, .yg-panel) { display: none; }
 #projectView { --card: rgba(6, 14, 16, 0.32); }
 #projectView :is(#flowCanvas, .flow-canvas, #flowPanel, .tl-track, .pt-wrap, .pt, .col-menu) { --card: #0e181a; }
 /* 画不出实时画面的机器：换成一张静止的树 */
 .no-gl body { background: #000 url(/ygg/tree.jpg) 44% 40% / auto 86% no-repeat; }
-:root:not(.gl-on) .yg-tags { display: none; }
-:root:not(.gl-on) :is(.yg-wells, .yg-sheet, .yg-hint) { background: rgba(12, 21, 23, 0.88); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+:root:not(.gl-on):not(.no-gl) .yg-tags { visibility: hidden; }
+/* 画不出树的机器：名字排成一列，照样能点 */
+.no-gl .yg-tags { inset: 100px 20px auto; display: flex; flex-wrap: wrap; gap: 10px 22px; } .no-gl .yg-tag { position: static; }
+:root:not(.gl-on) :is(.yg-panel, .yg-ask) { background: rgba(12, 21, 23, 0.88); box-shadow: inset 0 0 0 1px var(--glass-edge); }
 #yggCanvas { opacity: 0; transition: opacity 0.9s ease-out; }
 .gl-on #yggCanvas { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #yggCanvas { transition: none; } }
