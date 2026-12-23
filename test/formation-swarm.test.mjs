@@ -132,8 +132,7 @@ test('只有蜂群的主将带 Agent 和那几个环境变量：续接、单挑�
   const prompt = args(lead)[1];
   for (const s of ['拆不出两块互不相干的', '只能改哪些文件', '做到什么算完', '两个分身不能改同一个文件', '一次最多 3 个，多的会被直接拒绝，不排队']) assert.ok(prompt.includes(s), `派活单里没有「${s}」`);
   assert.equal(lead.task, '做个小功能', '怎么带分身不写进派活单原文，换人接着做时看不到');
-  // 只多一个 Agent。改文件的工具不在它的放行名单里：写进去等于副本外面也能改；也不许把分身开到别的副本里；
-  // 中控写进项目的 settings.local.json 放行了中控目录，主将不读它
+  // 只多一个 Agent，也不许把分身开到别的副本里。能改哪里和普通写代码的单一样，只有自己的副本
   const solo = { ...lead, clones: undefined };
   const list = (job, flag) => {
     const rest = args(job).slice(args(job).indexOf(flag) + 1);
@@ -141,9 +140,9 @@ test('只有蜂群的主将带 Agent 和那几个环境变量：续接、单挑�
     return end < 0 ? rest : rest.slice(0, end);
   };
   assert.deepEqual(list(lead, '--tools'), [`${list(solo, '--tools')[0]},Agent`]);
-  assert.deepEqual(list(lead, '--allowedTools'), ['Read', 'Glob', 'Grep', 'Agent']);
+  assert.deepEqual([list(lead, '--allowedTools'), list(solo, '--allowedTools')], [['Read', 'Glob', 'Grep', 'Agent'], ['Read', 'Glob', 'Grep']]);
   assert.deepEqual(list(lead, '--disallowedTools'), [...list(solo, '--disallowedTools'), 'Agent(isolation:worktree)', 'Agent(isolation:remote)']);
-  assert.deepEqual([list(lead, '--setting-sources'), args(solo).includes('--setting-sources')], [['user,project'], false]);
+  assert.deepEqual([list(lead, '--setting-sources'), list(solo, '--setting-sources')], [['user,project'], ['user,project']]);
   // 别的参数和派活单，去掉最后那段说明，和不带分身的同一张单一字不差
   const others = (job) => [...args(job).slice(0, args(job).indexOf('--tools')), ...list(job, '--effort')].map((a) => a.replace(/\n\n# 你是主将，[^]*$/, ''));
   assert.deepEqual(others(lead), others(solo));
