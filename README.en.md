@@ -329,7 +329,7 @@ Nobody can promise it won’t. ZhongKong only starts the three official command-
 
 **Be careful with Antigravity: our own account was suspended on December 23, 2026.** Its [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet forum users have been suspended after doing just that, and no reason was made public. Only Antigravity is affected, not the whole Google account. You can appeal, but [only once per account](https://github.com/google-antigravity/antigravity-cli/issues/1597). Don’t connect an account you can’t afford to lose.
 
-Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Roles page (职位), and ZhongKong stops calling it in the background too.
+Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Team page (团队), and ZhongKong stops calling it in the background too.
 
 Sources and safer habits are in [the reply to issue 1](https://github.com/SenmuuuuW/zhongkong/issues/1) (in Chinese).
 

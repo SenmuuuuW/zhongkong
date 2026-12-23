@@ -329,7 +329,7 @@ flowchart TB
 
 **Antigravity 要当心：我们自己的账号，2026 年 12 月 23 日就被停用了。** 它的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，可论坛上也有人这样用过之后被停，原因没有公布。停的只是 Antigravity，不影响整个 Google 账号；可以申诉，但[每个账号只有一次](https://github.com/google-antigravity/antigravity-cli/issues/1597)。丢不起的账号，别接进中控。
 
-Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 查的），我们用到现在没收到过警告或封号。刚开始一次只派一件。不放心哪家，在「职位」页停用它，中控在后台也不再叫它。
+Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 查的），我们用到现在没收到过警告或封号。刚开始一次只派一件。不放心哪家，在「团队」页停用它，中控在后台也不再叫它。
 
 官方原文、出处和更稳的用法，见 [1 号 Issue 的回复](https://github.com/SenmuuuuW/zhongkong/issues/1)。
 
