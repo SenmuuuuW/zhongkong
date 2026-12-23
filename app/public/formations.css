@@ -17,7 +17,10 @@
 .fm-tip > span { flex: 1 1 200px; min-width: 0; }
 
 /* 选阵型：能选的在上面，还没开放的在下面收小一点、变淡 */
-.fm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
+/* 能选的有四张：宽的时候一排四张，窄一点两张一排，再窄一张一排，不让最后一张单独掉到下一排 */
+.fm-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container fm (max-width: 880px) { .fm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container fm (max-width: 480px) { .fm-cards { grid-template-columns: minmax(0, 1fr); } }
 .fm-cards.is-later { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); }
 .fm-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 13px; border: 0; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); text-align: left; font-size: 12.5px; line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
 .fm-card:hover { background: var(--hover); }

@@ -254,7 +254,7 @@ test('把副本换回某一轮：新加的去掉、删掉的回来、改过的�
   } finally {
     fs.rmSync = rmSync;
   }
-  assert.deepEqual([stuck, f.C.checkTree(dir)], [1, two]);
+  assert.deepEqual([stuck, f.C.checkTree(dir)], [3, two], '换之前、换之后各算一次指纹，加上换的那次');
 });
 
 test('换人、重来时找派活单：只找到这一轮的头一张，断网重试的、原样重派的不再抄一遍；普通的续接和以前一样', async (t) => {

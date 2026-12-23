@@ -69,10 +69,10 @@ function fireGlobal(home, env, event, dir, session, extraEnv = {}) {
 }
 
 // 项目钩子（.claude/settings.local.json 里的 zk hook <事件>）
-function fireProject(home, env, event, dir, session) {
+function fireProject(home, env, event, dir, session, prompt) {
   return runZk(home, env, ['hook', event], {
     cwd: dir,
-    input: JSON.stringify({ session_id: session, cwd: dir }),
+    input: JSON.stringify({ session_id: session, cwd: dir, prompt }),
     extraEnv: { CLAUDE_PROJECT_DIR: dir },
   });
 }
@@ -701,6 +701,25 @@ test('已经接上的项目：全局钩子什么都不做，说一句话 events 
   assert.deepEqual(added.map((e) => [e.event, e.session]), [['prompt', 'glinked1'], ['stop', 'glinked1']]);
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBefore, '项目设置不变');
   assert.equal(C.recentEvents().filter((e) => e.event === 'project' && e.action === 'register').length, 1);
+});
+
+test('后台任务做完、别的对话有动静的自动通知不算用户说话：记成接着干活；自动通知里带着用户的话的照样算', async (t) => {
+  const { C, root, home, env } = await fixture(t);
+  const dir = path.join(root, '自动通知');
+  fs.mkdirSync(dir);
+  fireGlobal(home, env, 'start', dir, 'gauto000'); // 接进来。之后新开的对话归项目钩子管
+  fireProject(home, env, 'start', dir, 'gauto001');
+  const done = '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>';
+  const say = (prompt) => {
+    fireProject(home, env, 'prompt', dir, 'gauto001', prompt);
+    return [C.recentEvents().findLast((e) => e.session === 'gauto001').event, C.readSessionState('gauto001').event];
+  };
+  assert.deepEqual(say('先看一下任务图'), ['prompt', 'prompt']);
+  assert.deepEqual(say(done), ['resume', 'resume']);
+  assert.deepEqual(say(`${done}\n<side-sessions-event>写完了</side-sessions-event>`), ['resume', 'resume']);
+  assert.deepEqual(say(`${done}\n顺便把标题改了`), ['prompt', 'prompt']);
+  assert.deepEqual(say('页面上怎么写着 <task-notification> 这个词'), ['prompt', 'prompt']);
+  assert.deepEqual(say(undefined), ['prompt', 'prompt'], '读不到说了什么的，照旧算用户说的');
 });
 
 test('全局钩子：不该接的文件夹什么都不做（隐藏、_ 开头、本体/、ignore、根目录以外、中控仓库和项目的副本）', async (t) => {

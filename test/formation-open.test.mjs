@@ -85,7 +85,7 @@ function pageHarness({ runs = [], jobs = JOBS, projects = projectsOf('甲', '乙
     return okJson({ tasks: copy(TASKS[/^\/api\/projects\/(.+)\/tasks$/.exec(u)[1]]) });
   }
   const h = createHarness({
-    files: ['app.js', 'monitor.js', 'runs.js', 'formation-open.js', 'formations.js'],
+    files: ['app.js', 'monitor.js', 'diff-view.js', 'runs.js', 'formation-open.js', 'formations.js'],
     fetchImpl: async (url, { method = 'GET', body } = {}) => {
       const u = decodeURIComponent(String(url));
       calls.push([method, u, body ? JSON.parse(body) : null]);

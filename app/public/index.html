@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/flow.css" />
   <link rel="stylesheet" href="/monitor.css" />
+  <link rel="stylesheet" href="/diff-view.css" />
   <link rel="stylesheet" href="/runs.css" />
   <link rel="stylesheet" href="/formations.css" />
   <link rel="stylesheet" href="/formation-stage.css" />
@@ -302,7 +303,7 @@
   <dialog id="diffDlg" class="glass-dlg wide">
     <div class="dlg">
       <div class="dlg-title"><h3 id="diffTitle">改动</h3><button type="button" class="btn small" data-close>关闭</button></div>
-      <pre id="diffBody" class="diff"></pre>
+      <div id="diffBody" class="diff"></div>
     </div>
   </dialog>
 
@@ -337,6 +338,7 @@
   <script src="/md.js"></script>
   <script src="/app.js"></script>
   <script src="/monitor.js"></script>
+  <script src="/diff-view.js"></script>
   <script src="/member.js"></script>
   <script src="/pause.js"></script>
   <script src="/now.js"></script>

@@ -18,6 +18,8 @@ test('Mac、Linux 原样传递参数，Windows 隐藏窗口并区分运行器和
     if (label === 'win') {
       assert.deepEqual(P.runnerOptions({ cwd: 'x' }, platform), { cwd: 'x', detached: true, windowsHide: true });
       assert.deepEqual(P.modelOptions({}, platform), { detached: false, windowsHide: true });
+      // 验收命令的输出按 UTF-8 读，Python 也要照这个写；自己设过的不动
+      assert.deepEqual([P.checkEnv({ A: '1' }, platform), P.checkEnv({ PYTHONIOENCODING: 'gbk' }, platform)], [{ PYTHONIOENCODING: 'utf-8', A: '1' }, { PYTHONIOENCODING: 'gbk' }]);
       assert.equal(P.spawnOptions({ windowsHide: false }, platform).windowsHide, true);
       assert.deepEqual(P.gitArgs(['status'], platform), ['-c', 'core.longpaths=true', 'status']);
       assert.deepEqual(P.modelEnv(env, platform), env);
@@ -26,6 +28,7 @@ test('Mac、Linux 原样传递参数，Windows 隐藏窗口并区分运行器和
       assert.deepEqual(P.gitArgs(['status'], platform), ['status']);
       assert.deepEqual(P.runnerOptions({}, platform), { detached: true });
       assert.deepEqual(P.modelOptions({}, platform), { detached: true });
+      assert.deepEqual(P.checkEnv({ A: '1' }, platform), { A: '1' });
       assert.equal(P.modelEnv(env, platform).PATH.split(path.delimiter).at(-1), 'tools');
     }
   }
