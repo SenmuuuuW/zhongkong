@@ -1,25 +1,31 @@
-// 「看改动」窗口里的内容（app/public/diff-view.js）：最上面一句话、一个文件一行、点开看内容；没有 files 的照原文显示。
-// 页面用假测试台（test/page-harness.mjs），数据照 GET /api/jobs/<号>/diff 的格式编；接口自己在 test/run-page.test.mjs 里测。
+// 「看改动」窗口里的内容（app/public/diff-view.js）：最上面一句话、一个文件一行、点开看内容、哪里没放全；没有 files 的照原文显示。
+// 页面用假测试台（test/page-harness.mjs），数据照 GET /api/jobs/<号>/diff 的格式编；接口自己在 test/copy-diff.test.mjs 里测。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { badJson, createHarness, okJson, read, settle } from './page-harness.mjs';
 
 const TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // 看到的是哪份改动
 
-// 一个文件：file 是 files 里的那一条，part 是 diff 里的那一段，照 git 的原样拼。more 改 file 里的几项，body 从 @@ 那行写起
+// 一个文件：file 是 files 里的那一条，part 是 diff 里的那一段。more 改 file 里的几项，lines 是第一行下面的
+const partOf = (state, path, more, ...lines) => ({
+  part: [`diff --git a/${more.was || path} b/${path}`, ...lines].join('\n'),
+  file: { path, state, add: 0, del: 0, test: false, cut: 0, ...more }, // 旧数据的样子，没有 long
+});
+// 平常的文件，内容前面那几行照 git 的原样补上。body 从 @@ 那行写起
 function fileOf(state, path, more = {}, ...body) {
   const from = more.was || path;
-  const part = [
-    `diff --git a/${from} b/${path}`,
+  return partOf(state, path, more,
     ...({ added: ['new file mode 100644'], deleted: ['deleted file mode 100644'], renamed: ['similarity index 88%', `rename from ${from}`, `rename to ${path}`] }[state] || []),
     'index 1111111..2222222 100644',
     ...(body.some((line) => line.startsWith('@@')) ? [`--- ${state === 'added' ? '/dev/null' : `a/${from}`}`, `+++ ${state === 'deleted' ? '/dev/null' : `b/${path}`}`] : []),
-    ...body,
-  ].join('\n');
-  return { part, file: { path, state, add: 0, del: 0, test: false, cut: 0, ...more } };
+    ...body);
 }
+const added = (path, add, more, ...body) => fileOf('added', path, { add, ...more }, ...body);
+const changed = (path, add, del, more, ...body) => fileOf('changed', path, { add, del, ...more }, ...body);
 const replyOf = (...list) => ({ diff: list.map((x) => x.part).join('\n'), tree: TREE, files: list.map((x) => x.file) });
 const IMAGE = { add: null, del: null };
+const TEST = { test: true };
+const LONG = { cut: 3006 }; // 太长，有 3006 行没放进来
 
 // replies 是每一单回什么。hold 压住某一单，release 才放它回来
 function pageHarness(replies) {
@@ -45,7 +51,9 @@ function pageHarness(replies) {
     heads: () => all('.fold-h').map(text),
     opened: () => all('.fold-h').map((b) => b.getAttribute('aria-expanded') === 'true'),
     tap: (n) => all('.fold-h')[n].fire('click'),
-    // 第 n 个文件点开以后：代码一行一个 [类名, 文字]；代码外面的话也这样列
+    // 第 n 个文件点开以后从上到下是哪几块：别的写原话，代码只写「代码」
+    body: (n) => all('.fold-body')[n].children.map((el) => (el.tagName === 'PRE' ? '代码' : el.textContent)),
+    // 代码一行一个 [类名, 文字]；代码外面的话也这样列
     lines: (n) => pairs(all('.df-code div', all('.df-file')[n])),
     says: (n) => pairs(all('.df-say, .warn', all('.df-file')[n])),
     raw: () => pairs(all('pre div')),
@@ -59,28 +67,43 @@ function pageHarness(replies) {
   });
 }
 
-test('最上面一句话：动了几个文件、加了删了几行、有几个是测试文件；全是新加的、全是删掉的直接说', async () => {
-  const added = (path, add, more) => fileOf('added', path, { add, ...more });
-  const changed = (path, add, del, more) => fileOf('changed', path, { add, del, ...more });
-  const deleted = (path, del) => fileOf('deleted', path, { del });
-  const isTest = { test: true };
-  const cases = [
-    ['改了 4 个文件，加了 182 行、删了 3 行，其中 1 个是测试文件', added('pages/login.html', 55), added('pages/login.css', 60), added('test/login.test.mjs', 60, isTest), changed('app.js', 7, 3)],
-    ['新加了 3 个文件，共 160 行', added('a.html', 100), added('b.css', 40), added('c.js', 20)],
-    ['新加了 2 个文件，共 30 行，其中 1 个是测试文件', added('a.js', 10), added('test/a.test.mjs', 20, isTest)],
-    ['改了 2 个文件，加了 7 行', changed('a.js', 5, 0), added('b.js', 2)],
-    ['改了 1 个文件，删了 4 行', changed('a.js', 0, 4)],
-    ['删了 2 个文件，共 40 行', deleted('old.js', 30), deleted('old.css', 10)],
-    ['改了 2 个文件，加了 10 行、删了 1 行，都是测试文件', added('test/a.test.mjs', 9, isTest), changed('test/b.test.mjs', 1, 1, isTest)],
-    ['改了 1 个文件，加了 3 行，是测试文件', changed('test/a.test.mjs', 3, 0, isTest)],
-    ['新加了 1 个文件', fileOf('added', 'logo.png', IMAGE)],
-    ['改了 2 个文件，加了 2 行、删了 1 行', fileOf('changed', 'logo.png', IMAGE), changed('a.js', 2, 1)],
-  ];
+// 每一条是 [最上面那句话, ...动了的文件]
+async function checkSums(cases) {
   for (const [said, ...list] of cases) {
     const h = pageHarness({ 'cx-1': okJson(replyOf(...list)) });
     await h.show();
     assert.equal(h.sum(), said);
   }
+}
+
+test('最上面一句话：动了几个文件、加了删了几行、有几个是测试文件；全是新加的、全是删掉的直接说', async () => {
+  const deleted = (path, del) => fileOf('deleted', path, { del });
+  await checkSums([
+    ['改了 4 个文件，加了 182 行、删了 3 行，其中 1 个是测试文件', added('pages/login.html', 55), added('pages/login.css', 60), added('test/login.test.mjs', 60, TEST), changed('app.js', 7, 3)],
+    ['新加了 3 个文件，共 160 行', added('a.html', 100), added('b.css', 40), added('c.js', 20)],
+    ['新加了 2 个文件，共 30 行，其中 1 个是测试文件', added('a.js', 10), added('test/a.test.mjs', 20, TEST)],
+    ['改了 2 个文件，加了 7 行', changed('a.js', 5, 0), added('b.js', 2)],
+    ['改了 1 个文件，删了 4 行', changed('a.js', 0, 4)],
+    ['删了 2 个文件，共 40 行', deleted('old.js', 30), deleted('old.css', 10)],
+    ['改了 2 个文件，加了 10 行、删了 1 行，都是测试文件', added('test/a.test.mjs', 9, TEST), changed('test/b.test.mjs', 1, 1, TEST)],
+    ['改了 1 个文件，加了 3 行，是测试文件', changed('test/a.test.mjs', 3, 0, TEST)],
+    ['新加了 1 个文件', fileOf('added', 'logo.png', IMAGE)],
+    ['改了 2 个文件，加了 2 行、删了 1 行', fileOf('changed', 'logo.png', IMAGE), changed('a.js', 2, 1)],
+  ]);
+});
+
+test('最上面一句话：有没放全的写上几个；和测试文件一起说、每个都没放全、只有一个文件，话都说得通', async () => {
+  const both = { ...TEST, ...LONG };
+  await checkSums([
+    ['改了 4 个文件，加了 9010 行，其中 1 个是测试文件，2 个太长、没放全', changed('a.js', 4000, 0, LONG), changed('b.min.js', 5000, 0, { long: 1 }), changed('c.js', 5, 0), changed('test/d.test.mjs', 5, 0, TEST)],
+    ['改了 3 个文件，加了 9001 行，其中 2 个太长、没放全', changed('a.js', 4000, 0, LONG), changed('b.js', 5000, 0, LONG), changed('c.js', 1, 0)],
+    ['改了 1 个文件，加了 5000 行，太长、没放全', changed('a.js', 5000, 0, LONG)],
+    ['改了 1 个文件，加了 5000 行，是测试文件，太长、没放全', changed('test/a.test.mjs', 5000, 0, both)],
+    ['新加了 2 个文件，共 9000 行，都太长、没放全', added('a.js', 4000, LONG), added('b.js', 5000, LONG)],
+    ['新加了 2 个文件，共 9000 行，都太长、没放全，其中 1 个是测试文件', added('a.js', 4000, LONG), added('test/a.test.mjs', 5000, both)],
+    ['新加了 2 个文件，共 5001 行，都是测试文件，其中 1 个太长、没放全', added('test/a.test.mjs', 5000, both), added('test/b.test.mjs', 1, TEST)],
+    ['新加了 2 个文件，共 9000 行，都是测试文件，都太长、没放全', added('test/a.test.mjs', 4000, both), added('test/b.test.mjs', 5000, both)],
+  ]);
 });
 
 test('一个文件一行：状态、文件名、是不是测试、加减几行；放上去看全路径，读屏念一整句，是按钮，键盘按得到', async () => {
@@ -142,12 +165,12 @@ test('点开看内容：给程序看的说明都去掉，位置写成「第几�
   assert.doesNotMatch(h.drawn().join(' '), /diff|git|index|hunk|@@|mode|similarity|rename|\/dev\/null|Binary|newline/i);
 });
 
-test('没有内容可看的说清为什么；没放进来的，后台那句单独放在外面，看得见', async () => {
+test('没有内容可看的说清为什么；没放全的，后台写在末尾的那几句挪到代码前面，不用滚到底才看见', async () => {
   const h = pageHarness({
     'cx-1': okJson(replyOf(fileOf('renamed', 'b.js', { was: 'a.js' }), fileOf('added', 'empty.txt'), fileOf('changed', 'run.sh'))),
     'cx-2': okJson(replyOf(
-      fileOf('added', 'long.js', { add: 900, cut: 898 }, '@@ -0,0 +1,900 @@', '+一', '+二', '（这个文件太长，还有 898 行没放进来）'),
-      { part: 'diff --git a/more.js b/more.js\n（改动太多，这个文件没放进来）', file: { path: 'more.js', state: 'added', add: 700, del: 0, test: false, cut: 700 } },
+      added('long.js', 900, { cut: 898, long: 1 }, '@@ -0,0 +1,900 @@', '+一', '+二…', '（这个文件太长，还有 898 行没放进来）', '（有 1 行太长，只放了开头）'),
+      partOf('added', 'more.js', { add: 700, cut: 705, long: 0 }, '（改动太多，这个文件没放进来）'),
     )),
   });
   await h.show('cx-1');
@@ -156,8 +179,70 @@ test('没有内容可看的说清为什么；没放进来的，后台那句单�
   await h.show('cx-2');
   h.tap(0);
   h.tap(1);
-  assert.deepEqual([h.lines(0), h.says(0)], [[['df-at', '第 1 行起'], ['add', '+一'], ['add', '+二']], [['warn', '（这个文件太长，还有 898 行没放进来）']]]);
-  assert.deepEqual([h.lines(1), h.says(1)], [[], [['warn', '（改动太多，这个文件没放进来）']]]);
+  assert.deepEqual(h.body(0), ['（这个文件太长，还有 898 行没放进来）', '（有 1 行太长，只放了开头）', '代码']);
+  assert.deepEqual(h.says(0).map(([cls]) => cls), ['warn', 'warn'], '用提醒的样子，看得见');
+  assert.deepEqual(h.lines(0), [['df-at', '第 1 行起'], ['add', '+一'], ['add', '+二…']]);
+  assert.deepEqual([h.body(1), h.says(1)], [['（改动太多，这个文件没放进来）'], [['warn', '（改动太多，这个文件没放进来）']]]);
+});
+
+test('没放全的不点开也看得出来：那一行标着「没放全」，读屏也念；旧数据没有 long，照常显示', async () => {
+  const h = pageHarness({
+    'cx-1': okJson(replyOf(
+      added('a.js', 5000, { cut: 3006, long: 0 }),
+      added('b.min.js', 2, { long: 1 }),
+      added('test/c.test.mjs', 5000, { ...TEST, ...LONG }),
+      added('d.js', 1, { long: 0 }),
+      added('e.js', 1),
+    )),
+    'cx-2': okJson(replyOf(added('e.js', 1, {}, '@@ -0,0 +1 @@', '+一'), changed('test/f.test.mjs', 1, 1, TEST, '@@ -1 +1 @@', '-旧的', '+新的'))),
+  });
+  await h.show('cx-1');
+  assert.deepEqual(h.heads(), ['新加 a.js 没放全 +5000', '新加 b.min.js 没放全 +2', '新加 test/c.test.mjs 测试 没放全 +5000', '新加 d.js +1', '新加 e.js +1']);
+  assert.deepEqual(h.all('.fold-h').map((b) => b.getAttribute('aria-label')), [
+    '新加，a.js，加了 5000 行，没放全',
+    '新加，b.min.js，加了 2 行，没放全',
+    '新加，test/c.test.mjs，测试文件，加了 5000 行，没放全',
+    '新加，d.js，加了 1 行',
+    '新加，e.js，加了 1 行',
+  ]);
+  assert.deepEqual(h.all('.tag').map((el) => [el.className, el.textContent]), [['tag cover', '没放全'], ['tag cover', '没放全'], ['tag', '测试'], ['tag cover', '没放全']]);
+
+  await h.show('cx-2');
+  assert.deepEqual(h.drawn(), ['改了 2 个文件，加了 2 行、删了 1 行，其中 1 个是测试文件', '新加 e.js +1 第 1 行起 +一', '改了 test/f.test.mjs 测试 +1 −1 第 1 行起 -旧的 +新的']);
+});
+
+test('文件属性变了、新加的是快捷方式，在代码前面说一声；图片只改了名字、只改了属性，不说成看不了内容', async () => {
+  const mode = ['old mode 100644', 'new mode 100755'];
+  const code = ['@@ -1 +1 @@', '-旧的', '+新的'];
+  // 每一条是 [文件, 点开以后从上到下是哪几块]
+  const cases = [
+    [partOf('changed', 'run.sh', { add: 1, del: 1 }, ...mode, 'index 1111111..2222222', '--- a/run.sh', '+++ b/run.sh', ...code), ['文件属性也改了', '代码']],
+    [partOf('renamed', 'go.sh', { was: 'go', add: 1, del: 1 }, ...mode, 'similarity index 88%', 'rename from go', 'rename to go.sh', 'index 1111111..2222222', '--- a/go', '+++ b/go.sh', ...code), ['文件属性也改了', '代码']],
+    [partOf('renamed', 'do.sh', { was: 'do' }, ...mode, 'similarity index 100%', 'rename from do', 'rename to do.sh'), ['只改了名字和文件属性，内容没变']],
+    [partOf('changed', 'logo.png', IMAGE, ...mode, 'index 1111111..2222222', 'Binary files a/logo.png and b/logo.png differ'), ['图片或别的文件，这里看不了内容', '文件属性也改了']],
+    [partOf('changed', 'icon.png', IMAGE, ...mode), ['内容没变，只改了文件属性']],
+    [partOf('renamed', 'new.png', { was: 'old.png', ...IMAGE }, 'similarity index 100%', 'rename from old.png', 'rename to new.png'), ['只改了名字，内容没变']],
+    [partOf('added', 'latest', { add: 1 }, 'new file mode 120000', 'index 0000000..2222222', '--- /dev/null', '+++ b/latest', '@@ -0,0 +1 @@', '+releases/v2', '\\ No newline at end of file'), ['这是个快捷方式，指向下面这个位置', '代码']],
+    // 平常的新文件，内容里刚好写着这几个字：不算
+    [added('note.txt', 2, {}, '@@ -0,0 +1,2 @@', '+old mode 100644', '+new file mode 120000'), ['代码']],
+  ];
+  const h = pageHarness({ 'cx-1': okJson(replyOf(...cases.map(([file]) => file))) });
+  await h.show();
+  for (const [n, [{ file }, body]] of cases.entries()) {
+    h.tap(n);
+    assert.deepEqual(h.body(n), body, file.path);
+  }
+  assert.deepEqual(h.lines(6)[1], ['add', '+releases/v2']);
+});
+
+test('文件特别多：只列前 300 个，后面写还有几个；最上面那句话按全部文件算', async () => {
+  const many = (n) => okJson(replyOf(...Array.from({ length: n }, (_, i) => added(`f${i + 1}.js`, 1, i === 301 ? LONG : {}))));
+  const h = pageHarness({ 'cx-1': many(300), 'cx-2': many(302) });
+  await h.show('cx-1');
+  assert.deepEqual([h.heads().length, h.drawn().at(-1)], [300, '新加 f300.js +1']);
+  await h.show('cx-2');
+  assert.deepEqual([h.heads().length, h.heads().at(-1), h.drawn().at(-1)], [300, '新加 f300.js +1', '还有 2 个文件没列出来']);
+  assert.equal(h.sum(), '新加了 302 个文件，共 302 行，其中 1 个太长、没放全');
 });
 
 test('一开始：不超过 3 个文件、加起来不超过 200 行的全打开，再多就全收着；点一下开合，下次打开还照这个来', async () => {
@@ -252,6 +337,7 @@ test('样式和引入：只用现有的颜色变量；长的行折下来，不�
   assert.deepEqual([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).filter((name) => !known.has(name)), []);
   assert.match(css, /\.df-code > div \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
   assert.match(css, /\.df-name \{[^}]*min-width: 0;/, '文件名长了自己省略，不把窗口撑宽');
+  assert.match(style, /^\.tag\.cover \{[^}]*color: var\(--st-review\);/m, '「没放全」借的是这个提醒色的标签');
   assert.doesNotMatch(style, /^\.diff\b/m, '搬到 diff-view.css 了，只留一份');
   assert.match(read('win.css'), /html\[data-platform="win"\] \.diff \{ margin-right: calc\(0px - var\(--bar\)\); \}/, '滚动条放在窗口的留白里，点开收起时内容不左右跳');
 
