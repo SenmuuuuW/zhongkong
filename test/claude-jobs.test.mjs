@@ -220,6 +220,88 @@ test('Claude Code 外派任务开会暂停、散会原会话恢复，进度监�
   assert.ok(out.includes(retry.id) && out.includes('----- 回复 -----\n最终建议\n\n接下来：') && out.endsWith('出自大贤者、哪些你核实过。\n'));
 });
 
+// 重放派的单带着 sealed：只打得开工作目录和要审的改动
+const SEAL = '\n\n只看你的工作目录和上面交给你的文件，别的文件夹不要翻，翻了这次就作废。';
+
+test('封住的单：读文件的工具不放行，审查的只开放着那份改动的文件夹，三家的派活单都多一句、少一段读不到的背景；没封住的参数和以前一字不差', async (t) => {
+  const { C, home, project } = await fixture(t);
+  const { buildCommand } = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')));
+  const cfg = C.loadConfig();
+  const id = 'cc-1223-100000-abcd';
+  const [open, sealed] = [C.jobDiff(id), C.sealedDiff(id)];
+  const only = path.dirname(sealed);
+  assert.deepEqual([path.dirname(open), path.dirname(only)], [C.JOBS, C.JOBS]);
+  // 参数里除了派活单以外的，和派活单
+  const built = (kind, mode, more) => {
+    const { args } = buildCommand({ id, kind, mode, repo: project, cwd: project, model: '型号', effort: 'high', task: '看看', warnings: [],
+      ...(mode === 'review' ? { base: 'HEAD', note: '看看', diffFile: more?.sealed ? sealed : open } : {}), ...more }, cfg, 'darwin');
+    return kind === 'codex' ? { rest: args.slice(0, -1), prompt: args.at(-1) } : { rest: args.slice(2), prompt: args[1] };
+  };
+  const head = ['--output-format', 'stream-json', '--verbose', '--model', '型号', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
+  const readOnly = ['--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'];
+  const write = [...head, '--permission-mode', 'acceptEdits', '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit'];
+  const writeEnd = ['--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', '--setting-sources', 'user,project', '--effort', 'high'];
+  assert.deepEqual(built('claude', 'review').rest,
+    [...head, '--add-dir', C.ROOT, '--tools', 'Read,Glob,Grep', '--allowedTools', 'Read', 'Glob', 'Grep', ...readOnly, '--effort', 'high']);
+  assert.deepEqual(built('claude', 'write').rest, [...write, '--allowedTools', 'Read', 'Glob', 'Grep', ...writeEnd]);
+  assert.deepEqual(built('claude', 'review', { sealed: true }).rest,
+    [...head, '--add-dir', only, '--tools', 'Read,Glob,Grep', ...readOnly, '--setting-sources', 'user,project', '--effort', 'high']);
+  assert.deepEqual(built('claude', 'write', { sealed: true }).rest, [...write, ...writeEnd]);
+  // 蜂群的主将：放行名单里只剩 Agent
+  const lead = built('claude', 'write', { sealed: true, clones: 3 }).rest;
+  assert.deepEqual(lead.slice(lead.indexOf('--allowedTools'), lead.indexOf('--disallowedTools')), ['--allowedTools', 'Agent']);
+  // 断网重试的单用的是前一张单的那份改动：开的是那一份所在的文件夹
+  const before = C.sealedDiff('cc-1223-090000-ffff');
+  const retried = built('claude', 'review', { sealed: true, diffFile: before }).rest;
+  assert.equal(retried[retried.indexOf('--add-dir') + 1], path.dirname(before));
+
+  // Antigravity 只读的单也只开那个文件夹；Codex 和 Antigravity 写代码的，参数本来就没开别处，不变
+  for (const [kind, mode] of [['gemini', 'review'], ['gemini', 'write'], ['codex', 'review'], ['codex', 'write']]) {
+    const [plain, shut] = [built(kind, mode).rest, built(kind, mode, { sealed: true }).rest];
+    assert.deepEqual(shut, plain.map((a) => (a === C.ROOT ? only : a)), `${kind} ${mode}`);
+    assert.equal(plain.includes(C.ROOT), kind === 'gemini' && mode === 'review', `${kind} ${mode}`);
+  }
+  // 派活单不列读不到的背景资料，最后多那一句；续接的本来就没有背景，只多那一句
+  const background = `# 需要更多背景时可以读（只读，不要改）\n- 团队的总规则：${path.join(C.ROOT, 'CLAUDE.md')}\n\n`;
+  for (const kind of ['claude', 'codex', 'gemini']) {
+    for (const mode of ['review', 'write']) {
+      for (const more of [{}, { resumeSession: '对话-1' }]) {
+        const [plain, shut] = [built(kind, mode, more).prompt, built(kind, mode, { ...more, sealed: true }).prompt];
+        assert.ok(!plain.includes(SEAL.trim()), `${kind} ${mode}`);
+        assert.equal(plain.includes(background), !more.resumeSession, `${kind} ${mode}`);
+        assert.equal(shut, plain.replace(background, '').replaceAll(open, () => sealed) + SEAL, `${kind} ${mode}`);
+      }
+    }
+  }
+});
+
+test('封住的审查单没派出去：单独放改动的文件夹跟着删干净；平时的审查单照旧', async (t) => {
+  const { C, home, project, config } = await fixture(t);
+  const { dieAsError, reviewJob } = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project });
+  git('init', '-q');
+  fs.writeFileSync(path.join(project, 'a.txt'), '原来的\n');
+  git('add', '-A');
+  git('commit', '-qm', '起点');
+  fs.writeFileSync(path.join(project, 'a.txt'), '改过的\n');
+  // 两家的命令都找不到：改动已经写好，派出之前才发现。写的时候记下写到了哪
+  config({ claude: { command: path.join(home, '没有这个命令') }, gemini: { command: path.join(home, '也没有') } });
+  const written = t.mock.method(fs, 'writeFileSync');
+  const send = (play) => {
+    written.mock.resetCalls();
+    assert.throws(() => dieAsError(() => reviewJob(project, '看看', {}, C.findRole('reviewer'), ['claude', 'gemini'], play)), /命令找不到或不能执行/);
+    return written.mock.calls.map((c) => String(c.arguments[0])).filter((file) => file.endsWith('.diff'));
+  };
+  const sealed = send({ sealed: true });
+  assert.equal(sealed.length, 2);
+  for (const file of sealed) assert.equal(path.dirname(path.dirname(file)), C.JOBS, file);
+  assert.deepEqual(fs.readdirSync(C.JOBS), []);
+  const plain = send(null);
+  assert.equal(plain.length, 2);
+  for (const file of plain) assert.equal(path.dirname(file), C.JOBS, file);
+  assert.deepEqual(fs.readdirSync(C.JOBS), []);
+});
+
 test('智能拆解通过主控职位的只读顾问预览，假 Claude Code 回复经校验才可确认', async (t) => {
   const f = await setup(t);
   const { C, project, finished, respond, invocation } = f;
