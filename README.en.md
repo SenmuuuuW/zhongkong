@@ -208,7 +208,7 @@ You’ll need:
 
 - A Mac, or a Windows 10 1809 (Build 17763) / Windows 11 PC (Windows support is currently in **beta**, runs natively without WSL).
 - The [Claude desktop app](https://claude.com/download) and a Claude subscription. Claude Code plays the project manager.
-- Codex (sign in with ChatGPT) and Antigravity (sign in with Google) are recommended. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
+- Codex (sign in with ChatGPT) is recommended. Antigravity (sign in with Google) works too, but read “Could my account get suspended?” in the FAQ below first. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
 
 ### Mac
 
@@ -327,7 +327,9 @@ ZhongKong itself is free. If you sign in as described in Quick start, it uses th
 
 Nobody can promise it won’t. ZhongKong only starts the three official command-line tools under your own sign-in. It doesn’t read login tokens or call their APIs directly.
 
-The three companies word it differently (checked 2026-12-21). Antigravity’s [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet one forum user was suspended after running it from their own script, and no reason was made public. Codex and Claude Code don’t say which side a local tool like this falls on. Don’t start with an account you can’t afford to lose, and send one job at a time at first. You can turn any of the three off on the Roles page (职位).
+**Be careful with Antigravity: our own account was suspended on December 23, 2026.** Its [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet forum users have been suspended after doing just that, and no reason was made public. Only Antigravity is affected, not the whole Google account. You can appeal, but [only once per account](https://github.com/google-antigravity/antigravity-cli/issues/1597). Don’t connect an account you can’t afford to lose.
+
+Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Roles page (职位), and ZhongKong stops calling it in the background too.
 
 Sources and safer habits are in [the reply to issue 1](https://github.com/SenmuuuuW/zhongkong/issues/1) (in Chinese).
 

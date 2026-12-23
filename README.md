@@ -208,7 +208,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 - 一台 Mac，或者 Windows 10 1809（Build 17763）/ Windows 11 电脑（Windows 版目前为**测试版**，原生运行，不用 WSL）。
 - [Claude 桌面软件](https://claude.com/download)和一个 Claude 订阅，项目经理由 Claude Code 担任。
-- 推荐再配上 Codex（用 ChatGPT 账号登录）和 Antigravity（用 Google 账号登录）。没有也能先用，以后在右边的「额度」栏点「安装」就行，装好登录后自动启用。
+- 推荐再配上 Codex（用 ChatGPT 账号登录）。Antigravity（用 Google 账号登录）也能接，接之前先看下面常见问题里的「用中控会不会被封号？」。没有也能先用，以后在右边的「额度」栏点「安装」就行，装好登录后自动启用。
 
 ### Mac
 
@@ -327,7 +327,9 @@ flowchart TB
 
 没人能保证不会。中控只启动三家的官方命令行，用你自己登录的账号，不读登录令牌，也不直接调它们的接口。
 
-三家写得不一样（2026-12-21 查的）：Antigravity 的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，但论坛上有人用自己的脚本跑过之后被停用，原因没有公布；Codex 和 Claude Code 没有明说这种本地工具算哪一类。丢不起的账号先别拿来试，刚开始一次只派一件。不放心哪家，在「职位」页停用它就行。
+**Antigravity 要当心：我们自己的账号，2026 年 12 月 23 日就被停用了。** 它的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，可论坛上也有人这样用过之后被停，原因没有公布。停的只是 Antigravity，不影响整个 Google 账号；可以申诉，但[每个账号只有一次](https://github.com/google-antigravity/antigravity-cli/issues/1597)。丢不起的账号，别接进中控。
+
+Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 查的），我们用到现在没收到过警告或封号。刚开始一次只派一件。不放心哪家，在「职位」页停用它，中控在后台也不再叫它。
 
 官方原文、出处和更稳的用法，见 [1 号 Issue 的回复](https://github.com/SenmuuuuW/zhongkong/issues/1)。
 
