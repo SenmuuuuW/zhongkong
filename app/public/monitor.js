@@ -260,7 +260,9 @@ function handoffCard(j) {
   const c = j.handoffCard;
   if (!c || typeof c !== 'object') return null;
   const seat = roleById(c.roleId)?.name || seatName(j, c.fromEngine);
-  const why = firstLine(c.why, 40).replace(/[。；;，,\s]+$/, '').replace(/用完了$/, '用完');
+  let why = firstLine(c.why, 40).replace(/[。；;，,\s]+$/, '').replace(/用完了$/, '用完');
+  // 「说账号被停用了」要写清是哪一家说的
+  if (why.startsWith('说')) why = `${engineText(c.fromEngine)} ${why}`;
   const from = !why ? `${seat}换人` : why.startsWith(seat) ? why : `${seat}的${/^[A-Za-z0-9]/.test(why) ? ' ' : ''}${why}`;
   const to = `${standIn(c.toEngine || j.kind)}${j.mode === 'write' ? '接着写' : '接着做'}`;
   return foldRow(
@@ -899,10 +901,10 @@ const partName = (name, covering) => covering ? `${name} 接替${covering}` : na
 const partRowName = (row) => partName(partPerson(row.live || row.parts[0]).name, partCovering(row.parts));
 
 const partFailText = (p) => (p.needsHuman ? '需要人工干预' : p.part === 'check' ? '没过' : p.status === 'lost' ? '已中断' : p.status === 'stopped' ? '已停止' : '已失败');
-// 没做成的原因，卡片上只写头几个字：额度的问题写额度，别的写结果的第一句，都没有就写状态
+// 没做成的原因，卡片上只写头几个字：额度、账号的问题照写，别的写结果的第一句，都没有就写状态
 function partWhy(p) {
   if (p.needsHuman || p.part === 'check' || p.status === 'stopped') return partFailText(p);
-  return jobById(p.jobId)?.quota?.reason || firstLine(plainText(p.summary || ''), 8) || partFailText(p);
+  return jobById(p.jobId)?.quota?.reason?.replace(/^说/, '') || firstLine(plainText(p.summary || ''), 8) || partFailText(p);
 }
 // 清单一行最后的状态：做完的打勾（后面可以带一句结果），在做的转圈加用时，排队的写排队，没做成的打叉、写原因的头几个字。
 // 一行里几段时看最后那一段（审了两轮，看第二轮的结论）

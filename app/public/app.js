@@ -1503,7 +1503,7 @@ function renderEngines() {
         busy,
         off,
         S.pauses?.[engine] || null,
-        S.enginesOff?.[engine]?.auto || '',
+        S.enginesOff?.[engine]?.auto || S.enginesOff?.[engine]?.why || '',
         act ? [act.kind, act.label || '', act.reason || ''] : null,
         lack ? [lack.state, lack.label] : null,
         l ? [l.faceUrl, l.crop?.face] : null,
@@ -1661,9 +1661,9 @@ function memberStatus(r, p, all = false) {
   const queued = S.jobs.find((j) => j.status === 'queued' && mine(j));
   if (queued) return { cls: 'needs', text: [where(queued), queueText(queued), away(queued), coverLabel(queued), firstLine(queued.title || queued.task, 40)].filter(Boolean).join(' · '), job: queued };
   if (isOff) return { cls: '', text: `${ENGINE_NAME[r.engine]} 已停用` };
-  // 这一家额度用完、在冷却：派给这个职位的活会自动换小时工接替
+  // 这一家额度用完、在冷却：派给这个职位的活会自动换小时工接替。账号被停用、中控又停用不了它的也在冷却，到点只是再试一次
   const cool = S.cooldowns?.[r.engine];
-  if (cool && !r.main) return { cls: 'needs', text: `额度用完 · 约 ${Math.max(1, Math.ceil((cool.until - Date.now()) / 60000))} 分钟后恢复（${tempName()}接替）` };
+  if (cool && !r.main) return { cls: 'needs', text: `${cool.suspended ? '账号被停用' : '额度用完'} · 约 ${Math.max(1, Math.ceil((cool.until - Date.now()) / 60000))} 分钟后${cool.suspended ? '再试' : '恢复'}（${tempName()}接替）` };
   // 额度快用完：已经安排了顶班就写小时工在顶；还没安排就提醒（主控兼任的 Claude Code 职位换不了人，不写）
   const hhmm = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   const cov = S.covers?.[r.id];
@@ -2599,7 +2599,7 @@ async function renderJobDetail() {
         if (isCover(j)) {
           const cover = w.match(/^「.+」这段时间由 .+ 顶班（约 (.+?) 还给 .+?），/);
           if (cover) return h('div', { class: 'warn', text: `约 ${cover[1]} 换回${seatName(j, j.coveringFor)}。` });
-          const cool = w.match(/^(.+?（约 \d+ 分钟后恢复）)，.+ 接替来做。$/);
+          const cool = w.match(/^(.+?（约 \d+ 分钟后(?:恢复|再试)）)，.+ 接替来做。$/);
           if (cool) return h('div', { class: 'warn', text: cool[1] });
         }
         return h('div', { class: 'warn', text: w });

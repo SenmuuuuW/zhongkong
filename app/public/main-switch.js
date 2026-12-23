@@ -54,7 +54,7 @@
     const lack = window.onboarding?.engineStatus?.(eng);
     if (lack?.state === 'missing') return '没装';
     if (lack?.state === 'signed-out') return '没登录';
-    if (isOff(eng, opt)) return '已停用';
+    if (isOff(eng, opt)) return S.enginesOff?.[eng]?.why === 'suspended' ? '账号被停用' : '已停用';
     return '';
   }
 
@@ -207,7 +207,8 @@
     const show = !!main && !obVisible && !!toEng && canSwitchTo(toEng, main) && !isDismissed(main);
     const fromName = main ? engineName(main.engine) : '';
     const toName = toEng ? engineName(toEng) : '';
-    const text = show ? `${fromName} 快没额度了，项目经理可以换到 ${toName} 接着干` : '';
+    const fromWhy = optionOf(main?.engine, main)?.suspended ? '说账号被停用了' : '快没额度了';
+    const text = show ? `${fromName} ${fromWhy}，项目经理可以换到 ${toName} 接着干` : '';
     const sig = show ? `show:${main.engine}->${toEng}:${suggestResetAt(main)}:${text}` : 'hide';
     if (st.lastBannerSig === sig && el.hidden === !show) return;
     st.lastBannerSig = sig;
@@ -538,7 +539,7 @@
       fullWarn = h('div', {
         class: 'msw-full-warn',
         role: 'status',
-        text: when ? `它现在也满了，${when}` : '它现在也满了，但仍可以换过去',
+        text: toOpt.suspended ? '它说账号被停用了，换过去多半也干不了活' : when ? `它现在也满了，${when}` : '它现在也满了，但仍可以换过去',
       });
     }
 

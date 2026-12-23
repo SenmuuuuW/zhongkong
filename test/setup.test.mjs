@@ -213,6 +213,80 @@ test('手动停用不自动开，手动启用后不再自动关，重启和轮�
   assert.deepEqual(C.enginesOff(), {});
 });
 
+test('停用着的不查登没登录：账号被停用的、手动停用的只看版本号，明明登录着也不会自动启用；点启用换回来、收起待处理，之后照常查', async (t) => {
+  const f = await setup(t);
+  const { C, S, calls, set } = f;
+  const T = await f.lib('team-switch');
+  const before = C.loadRoles();
+  const told = () => C.listInbox().filter((i) => i.key === 'suspended:gemini').length;
+  const ready = await S.checkSetup();
+  T.engineOff('codex');
+  T.suspendEngine('gemini', {
+    reason: '说账号被停用了',
+    said: 'This service has been disabled in this account for violation of Terms of Service.',
+    appeal: 'https://antigravity.google.com/appeal',
+  }, { notify() {} });
+  const off = C.enginesOff();
+  assert.deepEqual([off.gemini.why, off.gemini.auto, off.codex.auto], ['suspended', undefined, undefined]);
+
+  const checked = await S.checkSetup();
+  await S.checkOneEngine('gemini'); // 登录窗口开着时隔几秒查一次的那条
+  assert.deepEqual(calls('codex').slice(2), ['--version']);
+  assert.deepEqual(calls('gemini').slice(2), ['--version', '--version']);
+  assert.equal(calls('claude').length, 4, '开着的照常查');
+  for (const key of ['codex', 'gemini']) assert.deepEqual(checked.engines[key], ready.engines[key], '状态和查的时间沿用上次的');
+  assert.deepEqual(C.enginesOff(), off);
+  assert.ok(C.loadRoles().every((r) => r.engine === 'claude'));
+  assert.equal(told(), 1);
+
+  // 停用期间卸载了、又装回来，看得出来；登没登录等启用以后再查，打开页面不为它重查
+  set({ gemini: 'missing' });
+  assert.equal((await S.checkSetup()).engines.gemini.state, 'missing');
+  set();
+  const back = (await S.checkSetup()).engines.gemini;
+  assert.deepEqual([back.state, back.version, calls('gemini').at(-1)], ['unknown', '1.5.22', '--version']);
+  const later = Date.now() + 3600000;
+  assert.equal(S.setupCheckDue(later), false);
+
+  const request = await api(f);
+  for (const engine of ['gemini', 'codex']) assert.equal((await request('/api/engines/on', 'POST', { engine })).code, 200);
+  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.loadRoles(), before);
+  assert.equal(told(), 0);
+  assert.equal(S.setupCheckDue(later), true);
+  assert.deepEqual(states(await S.checkSetup()), all('ready'));
+  assert.deepEqual(calls('gemini').slice(-2).sort(), ['--version', 'usage --json']);
+});
+
+test('没登录又停用着的：手动停用的照常查，登录好了认得出来，也不会自己启用；账号被停用的不查', async (t) => {
+  const f = await setup(t);
+  const { C, S, calls, set } = f;
+  const T = await f.lib('team-switch');
+  const later = Date.now() + 3600000;
+  // 有过做成的活，没登录也不会自动停用
+  C.saveJob({ id: 'cx-old', kind: 'codex', status: 'done', started: '2022-01-01' });
+  C.saveJob({ id: 'gm-old', kind: 'gemini', status: 'done', started: '2022-01-01' });
+  set({ codex: 'signed-out', gemini: 'signed-out' });
+  assert.deepEqual(states(await S.checkSetup()), ['ready', 'signed-out', 'signed-out']);
+  assert.deepEqual(C.enginesOff(), {});
+  T.engineOff('gemini');
+  T.suspendEngine('codex', { reason: '说账号被停用了', said: 'account_deactivated', appeal: null }, { notify() {} });
+  const off = C.enginesOff();
+
+  const asked = (key, action) => calls(key).filter((a) => a === action).length;
+  assert.deepEqual(states(await S.checkSetup()), ['ready', 'signed-out', 'signed-out']);
+  assert.deepEqual([asked('gemini', 'usage --json'), asked('codex', 'login status')], [2, 1]);
+  assert.equal(S.setupCheckDue(later), true, '打开页面时会再查一次');
+
+  set();
+  assert.equal((await S.checkOneEngine('gemini')).state, 'ready');
+  assert.equal((await S.checkOneEngine('codex')).state, 'signed-out');
+  assert.equal(S.setupCheckDue(later), false, '只剩账号被停用的，不为它再查');
+  await S.checkSetup();
+  assert.deepEqual([asked('gemini', 'usage --json'), asked('codex', 'login status')], [3, 1], '登录好了就不用再查');
+  assert.deepEqual(C.enginesOff(), off, '停用是用户点的，要用户自己启用');
+});
+
 test('只有 Claude Code：命令行检查、系统检查只提示、写代码的职位能完成第一单', async (t) => {
   const f = await setup(t);
   const { C, project, zk, set, calls } = f;

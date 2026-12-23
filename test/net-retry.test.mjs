@@ -13,7 +13,7 @@ const geminiError = lines('error: ' + message,
   { event: 'result', result: { status: 'ERROR', error: message, finished_reason: 'error' } });
 const prompt = '刚才网络断了，活没做完就停了。副本里你已经改了的都还在，先看一下现在的改动，接着把没做完的做完，按原来的格式交回。';
 
-test('三家工具的网络诊断触发重试，额度、权限、成功、停止以及回答中引用的报错不触发', () => {
+test('三家工具的网络诊断触发重试，额度、账号被停用、权限、成功、停止以及回答中引用的报错不触发', () => {
   assert.ok(isNetworkError('gemini', geminiError, 3));
   assert.ok(isNetworkError('gemini', 'AGY_ERROR: {"status":"UNKNOWN","retryable":true}', 3));
   assert.ok(isNetworkError('gemini', lines({ event: 'result', result: { status: 'ERROR', error: message } }), 3));
@@ -24,8 +24,9 @@ test('三家工具的网络诊断触发重试，额度、权限、成功、停�
   assert.ok(isNetworkError('codex', lines({ type: 'turn.failed', error: { message: 'stream disconnected before completion' } }), 1));
   assert.ok(isNetworkError('claude', lines({ type: 'result', is_error: true, result: 'API Error: 529 overloaded_error' }), 0));
   assert.ok(isNetworkError('codex', 'TypeError: fetch failed', 1));
-  for (const quota of ['RESOURCE_EXHAUSTED', '429 Too Many Requests', 'usage limit reached']) {
-    assert.equal(isNetworkError('gemini', geminiError + '\nerror: ' + quota, 3), false);
+  for (const down of ['RESOURCE_EXHAUSTED', '429 Too Many Requests', 'usage limit reached',
+    'This service has been disabled in this account for violation of Terms of Service.']) {
+    assert.equal(isNetworkError('gemini', geminiError + '\nerror: ' + down, 3), false, down);
   }
   const denied = lines({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command' }] } });
   assert.equal(isNetworkError('gemini', 'ECONNRESET\n' + denied, 3), false);

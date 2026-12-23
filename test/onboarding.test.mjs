@@ -1795,6 +1795,21 @@ test('团队页「怎么接上」小窗和设置的系统检查用同一套按�
   assert.match(seen(sys()), /Codex 可以用/);
 });
 
+test('团队页的开关条：你停用的、账号被停用的，没登录也有「启用」；没登录自动停用的没有，登录好会自己启用', async () => {
+  const out = lacking('登录命令', 'signed-out');
+  const { run, $, textOf } = await setupHarness(bare({ engines: { claude: READY, codex: out, gemini: out } }));
+  const acts = (enginesOff) => {
+    run(`page = 'roles'; S.enginesOff = ${JSON.stringify(enginesOff)}; teamSwitch.renderBar($('teamSwitchBar'));`);
+    return ['codex', 'gemini'].map((e) => {
+      const cap = $('teamSwitchBar').querySelector(`[data-engine="${e}"]`);
+      assert.match(textOf(cap), /没登录.*怎么接上/);
+      return cap.querySelectorAll('.ts-act').map((b) => [textOf(b), b.getAttribute('data-ts-act'), b.disabled]);
+    });
+  };
+  assert.deepEqual(acts({ codex: { at: 1 }, gemini: { at: 1, why: 'suspended' } }), [[['启用', 'on:codex', false]], [['启用', 'on:gemini', false]]]);
+  assert.deepEqual(acts({ codex: { at: 1, auto: 'signed-out' }, gemini: { at: 1, auto: 'signed-out' } }), [[], []]);
+});
+
 test('右侧额度面板的「没装」点一下就弹出安装小窗，不用先去团队页；装好登录后小窗自己收起', async () => {
   let now = bare();
   const { run, $, put, posts, textOf } = await setupHarness(now, {
