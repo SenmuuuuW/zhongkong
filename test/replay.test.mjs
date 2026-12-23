@@ -599,6 +599,27 @@ test('从三家的运行记录里取工具调用，名字统一；换了家接�
   assert.deepEqual(s.R.eventsFromJob(s.C.getJob('cx-0101-000004-dddd')), []);
 });
 
+test('查偷看：封住的单翻放着那份改动的文件夹不算，翻旁边别的单的记录照样作废', async (t) => {
+  const s = await setup(t);
+  // 断网重试的单用的是前一张单的那份改动，文件夹名和自己的单号对不上
+  const before = 'cc-0101-200000-bbbb';
+  const diffFile = s.C.sealedDiff(before);
+  const looks = { 翻自己的: [path.dirname(diffFile), diffFile], 看别人的: [s.C.jobLog(before)], 翻整个: [s.C.JOBS] };
+  let jobs = 0;
+  const launch = async (kase, arm, dir) => {
+    const id = `cc-0101-21000${++jobs}-aaaa`;
+    s.C.saveJob({ id, kind: 'claude', mode: 'review', status: 'done', cwd: dir, sealed: true, diffFile,
+      started: new Date(Date.now() - 1000).toISOString(), ended: new Date().toISOString() });
+    fs.writeFileSync(s.C.jobLog(id), lines({ type: 'assistant', message: { content: looks[arm.name].map((p, i) => (
+      { type: 'tool_use', id: `t${i}`, name: 'Grep', input: { pattern: '求和', path: p } })) } }) + '\n');
+    return { jobs: [id], status: 'done' };
+  };
+  const state = await s.R.runBatch({ cases: [makeCase(s)], arms: Object.keys(looks), launch, batch: '封住', outRoot: s.out });
+  const audit = (arm) => state.cells[`题一/${arm}/1`].audit;
+  assert.deepEqual(audit('翻自己的'), { voided: false, hits: [], review: [] });
+  for (const arm of ['看别人的', '翻整个']) assert.deepEqual(audit(arm).hits.map((h) => h.rule), ['read-forbidden'], arm);
+});
+
 test('一批：顺序按种子打散，中途断掉以后接着跑，做完的不重做；判分、作废、用量都记下来', async (t) => {
   const s = await setup(t);
   // 顺序：同一个种子一样，换个种子不一样，每一格都在
