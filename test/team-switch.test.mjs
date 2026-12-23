@@ -1,4 +1,4 @@
-// 职位一键换人（lib/team-switch.mjs）：停用 / 启用一家工具、单个职位换人、团队方案，以及停用的那家不再派活、
+// 职位一键换人（lib/team-switch.mjs）：停用 / 启用一家工具、账号被停用、单个职位换人、团队方案，以及停用的那家不再派活、
 // 报表和紧急会议跟着换人、网页接口
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -450,6 +450,177 @@ test('连着停用两家再启用：两次换人连成一条，不管先启用�
   assert.deepEqual(C.enginesOff().claude.changed, [{ id: 'sage', name: '大贤者', from: sageOrig, to: sageNow }]);
   T.engineOn('claude');
   assert.deepEqual(pick(role(C, 'sage')), sageOrig);
+});
+
+// 外派任务的报错说账号被停用了：lib/relay.mjs 的 detectSuspended 认出来的样子（真跑一遍在 relay.test.mjs）
+const SUSPENDED = {
+  reason: '说账号被停用了',
+  said: 'This service has been disabled in this account for violation of Terms of Service.',
+  appeal: 'https://antigravity.google.com/appeal',
+};
+const ONE_APPEAL = 'Google 的人说过，每个账号只能申诉一次，恢复后再犯就是永久停用（2026 年 11 月 17 日的说法），想清楚再交。';
+
+test('账号被停用：停用这一家、换掉它的职位、放一条待处理、只通知一次，不写成用户停用的；启用时换回来、待处理关掉，之后又被停用能再放一条', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const { T, P } = await load(f);
+  const snapshot = () => Object.fromEntries(C.loadRoles().map((r) => [r.id, pick(r)]));
+  const original = snapshot();
+  const ids = ['partner', 'ideas', 'copywriter'];
+  const notices = [];
+  const suspend = () => T.suspendEngine('gemini', SUSPENDED, { job: 'gm-1', notify: (...a) => notices.push(a) });
+
+  const r = suspend();
+  assert.deepEqual([r.off, r.changed.map((c) => c.id)], [true, ids]);
+  assert.deepEqual(ids.map((id) => role(C, id).engine), ['claude', 'claude', 'claude']);
+  const rec = C.enginesOff().gemini;
+  assert.deepEqual([rec.why, rec.appeal, 'auto' in rec], ['suspended', SUSPENDED.appeal, false]);
+  const [plan] = T.listPlans();
+  assert.deepEqual([plan.id, plan.name, plan.auto], [rec.plan, '停用 Antigravity 之前', 'engine-off'], '照手动停用那样存一份方案');
+  assert.equal(P.pauseState('gemini').window, 'off');
+  assert.deepEqual(notices.map((n) => n[1]), ['Antigravity 说你的账号被停用了，点开看怎么恢复。']);
+  // 几张单一起失败，后面的走到这里：不报错，不多放一条，也不再通知
+  assert.equal(suspend(), null);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(C.listInbox(true).map((i) => [i.key, i.title]), [['suspended:gemini', 'Antigravity 说你的账号被停用了']]);
+
+  // 动态、决定记录、命令行、侧边栏
+  const events = C.recentEvents().filter((e) => e.event === 'engine-off');
+  assert.deepEqual(events.map((e) => [e.engine, e.why]), [['gemini', 'suspended']]);
+  assert.match(events[0].text, /^Antigravity 说账号被停用了，中控停用了它：后端搭档换成 Claude Code · Opus 5\.5 \/ xhigh/);
+  const decisions = C.readText(path.join(C.STATE, 'decisions.jsonl'), '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(decisions.length, 1);
+  assert.match(decisions[0].what, /^Antigravity 说账号被停用了，中控停用了它：/);
+  assert.doesNotMatch(decisions[0].what + decisions[0].why, /用户停用了/);
+  assert.match(zk(['engine']), /Antigravity：账号被停用（\d\d-\d\d 起，申诉通过以后用 zk engine on gemini 启用）/);
+  assert.match(zk(['pause']), /Antigravity：账号被停用（\d\d-\d\d 起），申诉通过以后用 zk engine on gemini 启用/);
+  const S = await import(pathToFileURL(path.join(f.home, 'lib/sidebar.mjs')));
+  const quota = S.buildSidebar({ samples: [], usage: { claude: null, codex: null, gemini: null } }).quotas.find((q) => q.engine === 'gemini');
+  assert.deepEqual([quota.off, quota.offText], [true, '账号被停用']);
+
+  // 用户点「启用」
+  assert.deepEqual(T.engineOn('gemini').restored.map((c) => c.id), ids);
+  assert.deepEqual(snapshot(), original);
+  assert.deepEqual([C.enginesOff(), C.listInbox()], [{}, []]);
+  // 启用以后又失败：再停用、再放一条、再通知一次
+  assert.equal(suspend().off, true);
+  assert.equal(notices.length, 2);
+  assert.deepEqual(C.listInbox().map((i) => i.key), ['suspended:gemini']);
+});
+
+test('已经停用着的那家报账号被停用：只补记原因，换掉的职位照旧能换回来；原来是没登录自动停用的，查到登录着也不会自己打开', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const { T } = await load(f);
+  for (const auto of [undefined, 'signed-out']) {
+    T.engineOff('gemini', { auto });
+    const { auto: was, ...before } = C.enginesOff().gemini;
+    assert.equal(was, auto);
+    const r = T.suspendEngine('gemini', SUSPENDED, { job: 'gm-1', notify() {} });
+    assert.deepEqual([r.off, r.changed], [true, []]);
+    assert.deepEqual(C.enginesOff().gemini, { ...before, why: 'suspended', appeal: SUSPENDED.appeal });
+    assert.equal(T.engineOn('gemini', { auto: true }), undefined);
+    assert.equal(C.engineIsOff('gemini'), true);
+    // 这次没换职位，不提换人
+    assert.deepEqual(C.listInbox().map((i) => i.detail.split('\n')), [[
+      `它的原话：${SUSPENDED.said}`,
+      '中控已经不再叫它干活，别的照常。',
+      `要恢复得你自己去申诉：${SUSPENDED.appeal}`,
+      ONE_APPEAL,
+      '申诉通过以后，在「团队」页点「启用」。',
+    ]]);
+    T.engineOn('gemini');
+    assert.equal(role(C, 'partner').engine, 'gemini');
+  }
+});
+
+test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它开着的，待处理写清怎么办；只有 Antigravity 写「只能申诉一次」，没有申诉网址就不写那句', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const { T, R } = await load(f);
+  const notices = [];
+  const notify = (...a) => notices.push(a);
+  const claude = { reason: SUSPENDED.reason, said: "Your account is on hold and can't use Claude Code.", appeal: 'https://claude.ai/restricted' };
+  const now = Date.now();
+  const r = T.suspendEngine('claude', claude, { job: 'cc-1', now, notify });
+  assert.deepEqual([r.off, r.changed, C.enginesOff()], [false, [], {}]);
+  const { at, ...cool } = R.cooldowns().claude;
+  assert.ok(at > 0);
+  assert.deepEqual(cool, { until: now + 10 * HOUR, reason: '说账号被停用了', job: 'cc-1', suspended: true });
+  assert.deepEqual(C.listInbox().map((i) => [i.title, ...i.detail.split('\n')]), [[
+    'Claude Code 说你的账号被停用了',
+    `它的原话：${claude.said}`,
+    '它是项目经理在用的工具，中控没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
+    `要恢复得你自己去申诉：${claude.appeal}`,
+    '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear claude。',
+  ]]);
+  assert.equal(T.suspendEngine('claude', claude, { job: 'cc-2', notify }), null);
+  assert.deepEqual([notices.length, C.listInbox(true).length], [1, 1]);
+  assert.match(zk(['cooldown', 'clear', 'claude']), /已解除 Claude Code 的冷却/);
+  assert.deepEqual([R.cooldowns(), C.listInbox()], [{}, []]);
+
+  // 别家都停用着，只剩它开着
+  T.engineOff('codex');
+  T.engineOff('claude');
+  const last = T.suspendEngine('gemini', { ...SUSPENDED, appeal: null }, { job: 'gm-1', notify });
+  assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex'], true]);
+  assert.deepEqual(last.item.detail.split('\n'), [
+    `它的原话：${SUSPENDED.said}`,
+    '别家都停用着，只剩它开着，中控没法停用它。现在派的活多半做不成，先在「团队」页启用一家别的，之后 10 小时里的活会换给那家做。',
+    ONE_APPEAL,
+    '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear gemini。',
+  ]);
+});
+
+test('停用不了只冷却的，过去了待处理会收掉：冷却早就到点了再解除也收，又做成了一张也收；报停用以前就开始的那张不算；停用着的不收', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const { T, R } = await load(f);
+  const open = () => C.listInbox().map((i) => i.key);
+  const at = (ms) => new Date(ms).toISOString();
+  // 项目经理在用 Claude Code。hours 小时前报的：满 10 小时的，冷却已经到点了
+  const suspend = (hours) => T.suspendEngine('claude', { ...SUSPENDED, appeal: null }, { now: Date.now() - hours * HOUR, notify() {} }).item;
+  suspend(11);
+  assert.deepEqual([R.cooldowns(), open()], [{}, ['suspended:claude']]);
+  zk(['cooldown', 'clear', 'claude']);
+  assert.deepEqual(open(), []);
+
+  const { createdAt } = suspend(11);
+  T.clearSuspended('claude', { since: at(createdAt - 1) });
+  assert.deepEqual(open(), ['suspended:claude'], '早就在跑的那张做成了，说明不了账号好了');
+  // 到点以后又报了一次，还是原来那条：在这一次以前开始的也不算
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(Date.parse(suspend(0).updated) > createdAt + 1);
+  T.clearSuspended('claude', { since: at(createdAt + 1) });
+  assert.deepEqual([Object.keys(R.cooldowns()), open()], [['claude'], ['suspended:claude']]);
+  T.clearSuspended('claude', { since: at(Date.now() + 1000) });
+  assert.deepEqual([R.cooldowns(), open()], [{}, []], '冷却也一起解除');
+
+  T.suspendEngine('gemini', SUSPENDED, { notify() {} });
+  T.clearSuspended('gemini', { since: at(Date.now() + 1000) });
+  zk(['cooldown', 'clear', 'gemini']);
+  assert.deepEqual(open(), ['suspended:gemini'], '停用着的等用户点「启用」');
+});
+
+test('启用时写停用记录和收待处理是在同一把锁里做完的，中间插不进另一张报账号被停用的单', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const { T } = await load(f);
+  T.suspendEngine('gemini', SUSPENDED, { notify() {} });
+  // 锁目录里只有一个文件，每拿一次锁名字都不一样
+  const lock = path.join(C.STATE, 'suspended.lock');
+  const writes = [];
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    const what = to === C.ENGINES_OFF_FILE ? '停用记录' : path.dirname(to) === C.INBOX ? '待处理' : null;
+    if (what) writes.push([what, fs.existsSync(lock) ? fs.readdirSync(lock)[0] : null]);
+    return rename(from, to);
+  });
+  T.engineOn('gemini');
+  assert.deepEqual(writes.map(([what]) => what), ['停用记录', '待处理']);
+  assert.ok(writes[0][1], '写停用记录时没拿这把锁');
+  assert.equal(writes[1][1], writes[0][1], '中间放开过');
+  assert.deepEqual([C.enginesOff(), C.listInbox()], [{}, []]);
 });
 
 test('不能全停、不能换到停用的工具、项目经理不能换；need-mode、给了干活方式、版本对不上', async (t) => {

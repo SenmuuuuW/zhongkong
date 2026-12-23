@@ -18,7 +18,7 @@ import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover
 import { span } from '../lib/voices.mjs';
 import { ensureFreshModels, formatModelCatalog, modelLabels } from '../lib/models.mjs';
 import { followModels } from '../lib/model-follow.mjs';
-import { claudeUsage, codexUsage, engineUsage, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
+import { claudeReadDue, claudeUsage, codexUsage, engineUsage, geminiReadDue, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
 import { FORMATIONS, pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
@@ -1205,22 +1205,13 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       C.flushQuietSummary();
     } catch (e) { console.error('免打扰汇总通知失败', e.message); }
   }
-  // Claude 额度：活跃或暂停期间在后台读，refreshClaudeUsage 自己管 5 分钟缓存（5 分钟内直接返回缓存，过期再读）
+  // Claude 额度：活跃或暂停期间在后台读，停用了不读（claudeReadDue）。refreshClaudeUsage 自己管 5 分钟缓存（5 分钟内直接返回缓存，过期再读）
   function claudeTick(startup = false) {
     try {
       const curCfg = C.loadConfig();
       const nowMs = Date.now();
-      let active = startup;
-      if (!active) {
-        const jobs = C.listJobs(200);
-        active = jobs.some((j) => j.kind === 'claude' && (j.status === 'running' || j.status === 'queued' || (j.ended && nowMs - Date.parse(j.ended) < 10 * 60000)));
-      }
-      if (!active) {
-        const recs = C.readSessionStates(10 * 60000);
-        active = !!recs?.some((r) => r.event !== 'end' && (!r.engine || r.engine === 'claude'));
-      }
-      if (!active) active = allPauseStates({ usage: engineUsage(), cfg: curCfg, now: nowMs }).claude.paused;
-      if (!active) return;
+      const { paused } = allPauseStates({ usage: engineUsage(), cfg: curCfg, now: nowMs }).claude;
+      if (!claudeReadDue({ startup, paused, now: nowMs })) return;
       refreshClaudeUsage({ cfg: curCfg }).then(() => pauseTick()).catch((e) => console.error(`读 ${C.ENGINE_NAME.claude} 额度失败`, e.message));
     } catch (e) { console.error(`读 ${C.ENGINE_NAME.claude} 额度失败`, e.message); }
   }
@@ -1250,19 +1241,14 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
       .catch((e) => console.error(`读 ${C.ENGINE_NAME.codex} 额度失败`, e.message));
   }
   // Gemini 的额度：agy usage 要跑几秒，放在后台读，写进 state/usage-gemini.json。
-  // 启动时读一次；之后满 10 分钟读一次；有 Gemini 外派任务结束后的下一次定时里再读一次。同一时间只跑一个（refreshGeminiUsage 自己管）
-  let geminiAt = 0;
-  let geminiRunningJobs = new Set();
-  function geminiTick(force = false) {
-    let ended = false;
+  // 不定时读，用一次读一次：启动时读一次；有 Gemini 外派任务结束后的下一次定时里再读一次；
+  // 会议发言、项目经理用它聊天，用过而且离上次读满 10 分钟再读一次；停用了不读（geminiReadDue）。
+  // 同一时间只跑一个（refreshGeminiUsage 自己管）
+  function geminiTick(startup = false) {
     try {
-      const running = new Set(C.listJobs(200).filter((j) => j.kind === 'gemini' && j.status === 'running').map((j) => j.id));
-      ended = [...geminiRunningJobs].some((id) => !running.has(id));
-      geminiRunningJobs = running;
-    } catch {}
-    if (!force && !ended && Date.now() - geminiAt < 10 * 60000) return;
-    geminiAt = Date.now();
-    refreshGeminiUsage({ cfg: C.loadConfig() }).then(() => pauseTick()).catch((e) => console.error(`读 ${C.ENGINE_NAME.gemini} 额度失败`, e.message));
+      if (!geminiReadDue({ startup })) return;
+      refreshGeminiUsage({ cfg: C.loadConfig() }).then(() => pauseTick()).catch((e) => console.error(`读 ${C.ENGINE_NAME.gemini} 额度失败`, e.message));
+    } catch (e) { console.error(`读 ${C.ENGINE_NAME.gemini} 额度失败`, e.message); }
   }
   // 中控自查：启动和电脑唤醒后延后 10 分钟再跑第一次，不和读额度、补日报挤在同一轮；之后每小时跑一次（外派失败进待处理在外派结束时立即做）
   const HEALTH_DELAY_MS = 10 * 60000;
