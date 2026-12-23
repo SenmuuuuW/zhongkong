@@ -2,17 +2,19 @@
 
 <div align="center">
 
-<img src="docs/banner.webp" alt="中控：你只跟一个人说话，整支 AI 团队替你把活干完。" width="100%">
+<img src="docs/banner.webp" alt="Yggdrasil：一棵发光的树，根是 Claude Code、Codex、Antigravity" width="100%">
 
-# 中控
+# Yggdrasil
 
-**别再给 AI 当传话筒，让三家组成一支团队。**
+**说一句话，看三家 AI 在一棵树上开工。**
 
-Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说话，在中控里看谁在做、做到哪、什么在等你。
+装在你自己电脑上的软件（Mac；Windows 是测试版）。你在 Claude 桌面软件里只跟项目经理说话，<br>它拆活，派给 Claude Code、Codex、Antigravity，做完替你验收。
+
+<sub>原来叫「中控」，67 版起改名。</sub>
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-66-6f7dff?style=flat-square&labelColor=2b3054" alt="version 66"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [更新记录](接手以来的新功能.md)
 
@@ -20,17 +22,32 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 ---
 
-<img src="docs/demo.webp" alt="演示：说一句话，排成任务图；有人额度用完，小时工接着写；要你定的事点一下就回" width="100%">
+<img src="docs/demo.webp" alt="演示：写一句就开工，一根新的丝从根长到枝头；做完亮金灯，看过改动点收下；把枝拖到另一条根上就换一家做" width="100%">
 
 <p align="center"><sub>界面是真的，项目和内容是演示用的虚构数据。</sub></p>
 
 ## 它是什么
 
-同时用几家 AI 干活的人，最后多半会变成它们的传话筒：在几个窗口之间来回复制，记着谁做到哪、谁的额度快没了、哪段改动还没人看过。
+同时用几家 AI 的人，最后多半成了传话筒：这边复制，那边粘贴，还得记着谁做到哪、谁的额度快没了。
 
-**有了中控，传话的活不再归你。** 你在 Claude 桌面软件里只跟项目经理说话，写软件、做调研、写稿子都行。它把活拆开，派给合适的职位，盯着做完，再替你验收。
+**Yggdrasil 把这份差事接过去。** 你只跟项目经理说话，后端大师、审查官、文案高手这些职位各干各的，干完由它验收。写软件、做调研、写稿子都行。
 
-| | 自己开几个窗口 | 有了中控 |
+打开总览，你会看到一棵会动的树，它就是操作台。平时很安静，有人干活，才有一道光从根走到枝头。
+
+<img src="docs/how.webp" alt="怎么看这棵树：根是三家 AI，主干是项目经理，枝是各个职位；光表示正在干活，金灯表示做完了等你收" width="100%">
+
+| 你想…… | 在树上怎么做 |
+| --- | --- |
+| **看**谁在忙 | 找光。亮到哪根枝，就是谁在干活；金灯是等你，发红是没做成 |
+| **交**一件活 | 在最底下选好职位，写一句要做什么，点「开工」，一根新的丝当场从根长到枝头 |
+| **收**做完的活 | 点亮着金灯的枝，看过改动，再点「收下」或「不要」 |
+| **换**一家来做 | 把枝的名字拖到另一条根上，点「确认更换」 |
+
+<sub>从树上直接开工，要先在「设置 → 额度」打开「派一次活，自己走完」，默认关着。写代码的职位能直接开工；交给其他职位的，会先记到任务图上，跟项目经理说一声就派。</sub>
+
+我们不去控制每一个 AI，让每一家做它擅长的。跟自己开几个窗口比，差在这几处：
+
+| | 自己开几个窗口 | 有了 Yggdrasil |
 | --- | --- | --- |
 | **派活** | 来回复制粘贴 | 说一句，项目经理拆好再派 |
 | **该上几个 AI** | 凭感觉，多开几个试试 | 看活难在哪，挑一种打法，走完给你一页验收单 |
@@ -40,14 +57,9 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 | **要你定的事** | 埋在聊天记录里 | 排在同一页，给了选项的点一下就回 |
 | **事后想查** | 翻对话 | 执行记录查谁做的，决定记录查为什么 |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/project-dark.webp">
-  <img src="docs/project.webp" alt="项目页：项目经理在做什么、派出去的活到哪一步了、有什么在等你" width="100%">
-</picture>
+<img src="docs/project.webp" alt="项目页：项目经理在做什么、派出去的活到哪一步了、有什么在等你" width="100%">
 
 ## 一天是怎么过的
-
-<img src="docs/how.webp" alt="你说一句，项目经理拆活派活，各职位分头干，验收后再告诉你" width="100%">
 
 比如你想做一个笔记软件，叫「星图笔记」。
 
@@ -63,7 +75,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 ### 1. 一个 AI 能干完的活，不上两个
 
-多开几个 AI，不一定更好，得看活难在哪。中控把四种打法做成现成的「阵型」：挑件任务，选一种，点「开打」，它自己走完，给你一页验收单。看过改动，再点「收下」或「不要」。
+多开几个 AI，不一定更好，得看活难在哪。Yggdrasil 把四种打法做成现成的「阵型」：挑件任务，选一种，点「开打」，它自己走完，给你一页验收单。看过改动，再点「收下」或「不要」。
 
 | 打法 | 怎么打 | 什么活用它 |
 | --- | --- | --- |
@@ -72,17 +84,11 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 | **循环** | 写完就跑项目自己的测试，没过换个新对话接着改，最多 4 轮，留最好的一轮 | 测试能判对错的活 |
 | **蜂群** | 一个主将把活拆开，交给自己的几个分身同时写 | 拆得开、互不相干的活 |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-loop-dark.webp">
-  <img src="docs/formation-loop.webp" alt="循环：没过就接着改，一轮一根柱子，标着「最好」的会留下" width="100%">
-</picture>
+<img src="docs/formation-loop.webp" alt="循环：没过就接着改，一轮一根柱子，标着「最好」的会留下" width="100%">
 
 我们让蜂群给一个小网站补登录、注册、找回密码三页。主将看完说，样式和校验脚本都一样，分出去也是各抄一份，就自己写完了。换成英文、日文、韩文三版首页，互不相干，三个分身才一起动手。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-swarm-dark.webp">
-  <img src="docs/formation-swarm.webp" alt="蜂群：一个主将带着三个分身，各写一块" width="100%">
-</picture>
+<img src="docs/formation-swarm.webp" alt="蜂群：一个主将带着三个分身，各写一块" width="100%">
 
 我们拿自己做过的 5 件活比了一次：单挑，5 件全做对；写审改，花费约 1.5 倍，没审出必须修的。只有 5 件，测试也事先给它看了，别当定论。
 
@@ -96,24 +102,18 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 三家各有自己的样子：橙发的 Claude Code、银发带角的 Codex、蓝紫色猫耳的 Antigravity。换一家坐，员工照跟着换，你一眼就知道现在是谁在干活。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/team-dark.webp">
-  <img src="docs/team.webp" alt="团队页：每个职位一张工牌" width="100%">
-</picture>
+<img src="docs/team.webp" alt="团队页：每个职位一张工牌" width="100%">
 
 ### 3. 有人倒下，活不停
 
-额度见底不是意外，是每天都会发生的事。中控按四步兜底：
+额度见底不是意外，是每天都会发生的事。Yggdrasil 按四步兜底：
 
 - **快用完**：5 小时的额度用到 85%，开始提醒写交接，按你的预设换人顶班，或者先问你。
 - **快满了**：到 90%，不再给这一家派新活，把最后一点留给正在跑的。
 - **真用完**：有别家能接，小时工就在同一份代码副本里接着改，不从头来。一张交接卡写明谁停了、换了谁、带过去几个文件。
 - **断网了**：隔 1、3、10 分钟各重试一次，改好的文件都还在。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/time-dark.webp">
-  <img src="docs/time.webp" alt="时间轴：后端大师被限流，小时工接着做" width="100%">
-</picture>
+<img src="docs/time.webp" alt="时间轴：后端大师被限流，小时工接着做" width="100%">
 
 ### 4. 小事不打扰，大事留退路
 
@@ -123,27 +123,21 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 | **大** | 合并代码 | 先留好能退回的版本再做，事后能撤回 |
 | **必须问你** | 删东西、花钱、对外发布、改方向 | 停下来，等你点头 |
 
-项目经理要跑强推、删项目外的文件这类收不回来的命令，中控也会先拦下来问你一声。
+项目经理要跑强推、删项目外的文件这类收不回来的命令，也会先被拦下来，问你一声。
 
-所有项目里等你的事排在同一页。给了选项的点一下，想多说两句就直接打字，不用回去翻对话。
+所有项目里等你的事排在一起，点总览右上角的「今天」就看得到。给了选项的点一下，想多说两句就直接打字，不用回去翻对话。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.webp">
-  <img src="docs/overview.webp" alt="总览：所有项目里等你处理的事排在一起" width="100%">
-</picture>
+<img src="docs/overview.webp" alt="总览：所有项目里等你处理的事排在一起" width="100%">
 
 ### 5. 活在图上走，不在聊天记录里沉底
 
 每件事是任务图上的一张卡片，从左往右是正在做、可以开始、接着做、再往后，谁要等谁用线连着。切到「按人」看，把卡片拖到另一行就换了负责人；不想现在开工的，冻住。同一个项目可以开几个对话一起推进，已经有人认领的任务，别的对话不会重复做。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.webp">
-  <img src="docs/flow.webp" alt="任务图：从左往右是正在做、接着做、再往后，做完的收在左边" width="100%">
-</picture>
+<img src="docs/flow.webp" alt="任务图：从左往右是正在做、接着做、再往后，做完的收在左边" width="100%">
 
 ### 6. 动手的人，不给自己过关
 
-写代码的职位各用一份隔离副本，合格了才并进你的项目。AI 说「测好了」不算数，中控要亲眼看着检查跑过，记在验收单上；没验过的，合不进去。项目经理对着标准逐条验，错不起的改动再交给审查官。审查官只拦会出大事的，其余写成建议。默认最多返工两轮，再谈不拢，就把分歧摆到你面前。
+写代码的职位各用一份隔离副本，合格了才并进你的项目。AI 说「测好了」不算数，Yggdrasil 要亲眼看着检查跑过，记在验收单上；没验过的，合不进去。项目经理对着标准逐条验，错不起的改动再交给审查官。审查官只拦会出大事的，其余写成建议。默认最多返工两轮，再谈不拢，就把分歧摆到你面前。
 
 ## 放在屏幕边上就行
 
@@ -158,7 +152,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 拿不准的大事，把几个职位拉进**会议室**当场讨论。散会出纪要，你勾选的事项直接进任务图。
 
-三家工具都能用时，新装中控默认这样分工。已有的职位表会保留。哪家出了同系列的新款，没固定的职位会自动换上，不合意还能撤回。
+三家工具都能用时，新装 Yggdrasil 默认这样分工。已有的职位表会保留。哪家出了同系列的新款，没固定的职位会自动换上，不合意还能撤回。
 
 | 工具 | 职位和默认模型 |
 | --- | --- |
@@ -210,7 +204,7 @@ Claude Code、Codex、Antigravity 各有各的位子。你只跟项目经理说�
 
 - 一台 Mac，或者 Windows 10 1809（Build 17763）/ Windows 11 电脑（Windows 版目前为**测试版**，原生运行，不用 WSL）。
 - [Claude 桌面软件](https://claude.com/download)和一个 Claude 订阅，项目经理由 Claude Code 担任。
-- 推荐再配上 Codex（用 ChatGPT 账号登录）。Antigravity（用 Google 账号登录）也能接，接之前先看下面常见问题里的「用中控会不会被封号？」。没有也能先用，以后在右边的「额度」栏点「安装」就行，装好登录后自动启用。
+- 推荐再配上 Codex（用 ChatGPT 账号登录）。Antigravity（用 Google 账号登录）也能接，接之前先看下面常见问题里的「用 Yggdrasil 会不会被封号？」。没有也能先用，以后点右上角的「成员」，在「额度」那栏点「安装」就行，装好登录后自动启用。
 
 ### Mac
 
@@ -254,11 +248,11 @@ bash _zhongkong/安装.command
 
 **第 2 步：各登录一次。** 装了哪家，就在终端里运行哪家的：`claude`、`codex login`、`agy`。提示找不到命令，就看看 `~/.local/bin` 在不在 `PATH` 里。
 
-**第 3 步：打开中控。** 双击 `_zhongkong/启动中控.command`，浏览器会打开 `http://127.0.0.1:7788`。
+**第 3 步：打开 Yggdrasil。** 双击 `_zhongkong/启动中控.command`，浏览器会打开 `http://127.0.0.1:7788`。
 
 #### Windows
 
-**第 1 步：准备 Git 并下载仓库。** 先装好 Git：在 PowerShell 里运行 `winget install Git.Git`，或者去 [git-scm.com](https://git-scm.com) 下载，装完新开一个窗口。建议把中控放在 `%USERPROFILE%\General\_zhongkong`，别放 OneDrive 里，路径尽量短于 80 个字符。然后运行：
+**第 1 步：准备 Git 并下载仓库。** 先装好 Git：在 PowerShell 里运行 `winget install Git.Git`，或者去 [git-scm.com](https://git-scm.com) 下载，装完新开一个窗口。建议把 Yggdrasil 放在 `%USERPROFILE%\General\_zhongkong`，别放 OneDrive 里，路径尽量短于 80 个字符。然后运行：
 
 ```powershell
 mkdir $HOME\General -Force; cd $HOME\General
@@ -272,7 +266,7 @@ if (!(Test-Path CLAUDE.md)) { Copy-Item _zhongkong\templates\主控规则.md CLA
 
 **第 3 步：各登录一次。** 装了哪家，就在新开的终端里运行哪家的：`claude`、`codex login`、`agy`（或 `agy login`）。
 
-**第 4 步：打开中控。** 双击 `_zhongkong\启动中控.cmd`，浏览器会打开 `http://127.0.0.1:7788`。
+**第 4 步：打开 Yggdrasil。** 双击 `_zhongkong\启动中控.cmd`，浏览器会打开 `http://127.0.0.1:7788`。
 
 想要桌面软件和屏幕边上那枚胶囊：Mac 上双击 `_zhongkong/打包Mac软件.command`；Windows 在 `mac` 目录里运行 `npm install` 和 `npm run build:win`，安装包在 `mac/dist/`。
 
@@ -280,7 +274,7 @@ if (!(Test-Path CLAUDE.md)) { Copy-Item _zhongkong\templates\主控规则.md CLA
 
 ### 开始用
 
-在中控左栏点「＋」新建项目，再到 Claude 桌面软件的 **Code** 页打开这个文件夹，开口就行。
+在 Yggdrasil 左栏点「＋」新建项目，再到 Claude 桌面软件的 **Code** 页打开这个文件夹，开口就行。
 
 > [!TIP]
 > 以前的项目可以选「用已有的文件夹」，不用搬家；要在里面写代码，它得是个提交过的 Git 仓库。
@@ -288,7 +282,7 @@ if (!(Test-Path CLAUDE.md)) { Copy-Item _zhongkong\templates\主控规则.md CLA
 ## 工作原理
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "lineColor": "#8a93c8", "primaryColor": "#1b1e38", "primaryTextColor": "#f2f3fb", "primaryBorderColor": "#6f7dff", "clusterBkg": "transparent", "clusterBorder": "#8a93c8", "titleColor": "#8a93c8", "edgeLabelBackground": "#262a4a", "tertiaryTextColor": "#f2f3fb"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "lineColor": "#8fa39a", "primaryColor": "#16221f", "primaryTextColor": "#eceee6", "primaryBorderColor": "#4d6f66", "clusterBkg": "transparent", "clusterBorder": "#8fa39a", "titleColor": "#8fa39a", "edgeLabelBackground": "#22332f", "tertiaryTextColor": "#eceee6"}}}%%
 flowchart TB
   you(["你"]) -- "说话、拍板" --> pm["项目经理<br/>Claude 桌面软件"]
   you -- "看全局、点一下回复" --> ui["网页 · 桌面软件 · 胶囊"]
@@ -297,21 +291,21 @@ flowchart TB
     direction LR
     a["Claude Code"] ~~~ b["Codex"] ~~~ c["Antigravity"]
   end
-  ui <--> server["中控后台<br/>127.0.0.1:7788"]
+  ui <--> server["Yggdrasil 后台<br/>127.0.0.1:7788"]
   server <--> state[("state/<br/>本机文件")]
   team -- "写代码" --> copy["隔离副本<br/>Git 工作树"]
   team -- "进度、结果" --> state
   copy -- "验收合格才合并" --> repo["你的项目"]
   pm <-. "任务、交回、你的回复" .-> state
-  classDef hot fill:#ee5a24,stroke:#ffb067,color:#ffffff
-  classDef vio fill:#6a3fe0,stroke:#a9b6ff,color:#ffffff
+  classDef hot fill:#8a6c2a,stroke:#dcc27c,color:#ffffff
+  classDef vio fill:#1f5a52,stroke:#7fc7b8,color:#ffffff
   class you,repo hot
   class pm,server vio
 ```
 
-- **没有远程服务器，也没有数据库。** 后台只监听本机地址，只用 Node.js 自带的模块。中控自己的任务图、工单和决定记录是 `_zhongkong/state/` 里的普通文件，你改过的职位表在 `roles.json`，都不会进代码仓库。
-- **自动接上。** 为了让新对话认得中控，它会在 `~/.claude/settings.json` 里加几条钩子，你原来的设置不动。
-- **数据去哪。** 中控自己不上传用量统计。派活单会发给接活的那家；开会时，会整理近期对话和任务图给参会的职位；写日报时，汇总好的用量数字会发给财务官和文案高手。这些都按 Claude Code、Codex、Antigravity 各家自己的条款处理。
+- **没有远程服务器，也没有数据库。** 后台只监听本机地址，只用 Node.js 自带的模块。Yggdrasil 自己的任务图、工单和决定记录是 `_zhongkong/state/` 里的普通文件，你改过的职位表在 `roles.json`，都不会进代码仓库。
+- **自动接上。** 为了让新对话认得 Yggdrasil，它会在 `~/.claude/settings.json` 里加几条钩子，你原来的设置不动。
+- **数据去哪。** Yggdrasil 自己不上传用量统计。派活单会发给接活的那家；开会时，会整理近期对话和任务图给参会的职位；写日报时，汇总好的用量数字会发给财务官和文案高手。这些都按 Claude Code、Codex、Antigravity 各家自己的条款处理。
 
 ## 常见问题
 
@@ -319,19 +313,19 @@ flowchart TB
 <summary><b>要另外花钱吗？</b></summary>
 <br>
 
-中控自己不收费。照「快速开始」用账号登录，用的就是你各家账号里已有的额度，不用另配 API；如果你的命令行工具本来就配了 API key，会照那份配置计费。几家一起干活，额度会用得更快，「用量报表」页看得到花在了哪。
+Yggdrasil 自己不收费。照「快速开始」用账号登录，用的就是你各家账号里已有的额度，不用另配 API；如果你的命令行工具本来就配了 API key，会照那份配置计费。几家一起干活，额度会用得更快，「用量报表」页看得到花在了哪。
 
 </details>
 
 <details>
-<summary><b>用中控会不会被封号？</b></summary>
+<summary><b>用 Yggdrasil 会不会被封号？</b></summary>
 <br>
 
-没人能保证不会。中控只启动三家的官方命令行，用你自己登录的账号，不读登录令牌，也不直接调它们的接口。
+没人能保证不会。Yggdrasil 只启动三家的官方命令行，用你自己登录的账号，不读登录令牌，也不直接调它们的接口。
 
-**Antigravity 要当心：我们自己的账号，2026 年 12 月 23 日就被停用了。** 它的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，可论坛上也有人这样用过之后被停，原因没有公布。停的只是 Antigravity，不影响整个 Google 账号；可以申诉，但[每个账号只有一次](https://github.com/google-antigravity/antigravity-cli/issues/1597)。丢不起的账号，别接进中控。
+**Antigravity 要当心：我们自己的账号，2026 年 12 月 23 日就被停用了。** 它的[条款](https://antigravity.google/terms)写明允许别的工具调用没改过的 `agy`，可论坛上也有人这样用过之后被停，原因没有公布。停的只是 Antigravity，不影响整个 Google 账号；可以申诉，但[每个账号只有一次](https://github.com/google-antigravity/antigravity-cli/issues/1597)。丢不起的账号，别接进 Yggdrasil。
 
-Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 查的），我们用到现在没收到过警告或封号。刚开始一次只派一件。不放心哪家，在「团队」页停用它，中控在后台也不再叫它。
+Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 查的），我们用到现在没收到过警告或封号。刚开始一次只派一件。不放心哪家，在「团队」页停用它，Yggdrasil 在后台也不再叫它。
 
 官方原文、出处和更稳的用法，见 [1 号 Issue 的回复](https://github.com/SenmuuuuW/zhongkong/issues/1)。
 
@@ -354,7 +348,7 @@ Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 �
 </details>
 
 <details>
-<summary><b>关掉中控，派出去的活会停吗？</b></summary>
+<summary><b>关掉 Yggdrasil，派出去的活会停吗？</b></summary>
 <br>
 
 已经开工的不会停。每件外派的活都是单独的进程，关掉网页或后台，它也接着做，结果存在本机。后台关着时，排队的活不会开工，会议会中断，提醒和定时报表也要等你再打开。
@@ -391,15 +385,15 @@ Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已�
 
 ## 来历和致谢
 
-中控的第一版是 [HowToBeAWafer](https://github.com/HowToBeAWafer) 做的：三家分工、职位和员工照、任务图、会议室、待处理、日报，底子都在那一版里。
+第一版叫「中控」，是 [HowToBeAWafer](https://github.com/HowToBeAWafer) 做的：三家分工、职位和员工照、任务图、会议室、待处理、日报，底子都在那一版里。
 
-我从 26 版接手，到 56 版又做了 140 次提交。额度和断网的接力、三级决定和撤回、总秘书、多个对话分头认领任务、停用一家和团队方案、三家各自的员工照、胶囊侧边栏、总览，还有现在的页面组织，是接手以后做的。
+我从 26 版接手，到 56 版又做了 140 次提交。额度和断网的接力、三级决定和撤回、总秘书、多个对话分头认领任务、停用一家和团队方案、三家各自的员工照、胶囊侧边栏、总览，还有现在的页面组织，是接手以后做的。67 版换成这棵树，改名 Yggdrasil；仓库地址、`zk` 命令和 `_zhongkong` 文件夹还是原来的名字。
 
 派活的几条规矩（交回写清依据、外派不再转派、几家各做一份对照）借鉴了数字生命卡兹克的开源项目 [Agent Cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast)。
 
 现在这套员工照的人物形象，来自 B 站 UP 主 [ZipZipPipe](https://space.bilibili.com/4168597)。我在这些形象上做了二次创作，画成了每个职位的样子。谢谢原作者。
 
-Claude Code、Codex、ChatGPT、Antigravity 是各自公司的商标。中控是独立的个人项目，和 Anthropic、OpenAI、Google 没有关系；员工照是拟人形象，不是任何一家的官方形象。
+Claude Code、Codex、ChatGPT、Antigravity 是各自公司的商标。Yggdrasil 是独立的个人项目，和 Anthropic、OpenAI、Google 没有关系；员工照是拟人形象，不是任何一家的官方形象。
 
 ## 许可证
 
@@ -409,9 +403,9 @@ Claude Code、Codex、ChatGPT、Antigravity 是各自公司的商标。中控是
 
 <div align="center">
 
-<img src="docs/logo.svg" width="56" alt="中控">
+<img src="docs/logo.svg" width="56" alt="Yggdrasil">
 
-**开口找一个人，全局看一屏。**
+**开口找一个人，全局看一棵树。**
 
 <a href="#readme-top">回到顶部 ↑</a>
 

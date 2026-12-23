@@ -2,17 +2,19 @@
 
 <div align="center">
 
-<img src="docs/banner.en.webp" alt="ZhongKong: one person to talk to, a whole AI team at work." width="100%">
+<img src="docs/banner.webp" alt="Yggdrasil: a glowing tree rooted in Claude Code, Codex and Antigravity" width="100%">
 
-# ZhongKong
+# Yggdrasil
 
-**Stop carrying messages between AIs. Put them on one team.**
+**Say one sentence. Watch three AIs get to work on one tree.**
 
-Claude Code, Codex and Antigravity each get a seat. You talk to one project manager, and one screen shows who is doing what and what needs you.
+It runs on your own computer (Mac, with Windows in beta). You talk to one project manager in the Claude desktop app.<br>It splits up the work, hands it to Claude Code, Codex and Antigravity, and checks the results for you.
+
+<sub>Formerly ZhongKong (中控), renamed in version 67.</sub>
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-66-6f7dff?style=flat-square&labelColor=2b3054" alt="version 66"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -20,17 +22,32 @@ Claude Code, Codex and Antigravity each get a seat. You talk to one project mana
 
 ---
 
-<img src="docs/demo.en.webp" alt="Demo: say one sentence, get a task map; when one AI runs out of quota a stand-in continues; decisions take one click" width="100%">
+<img src="docs/demo.webp" alt="Demo: one sentence starts a job and a new thread grows from root to branch; a gold light means it is done; look through the changes and accept; drag a branch onto another root to switch AIs" width="100%">
 
 <p align="center"><sub>The interface is real; the projects and content are made up for the demo. The interface is in Chinese for now.</sub></p>
 
 ## What it is
 
-Work with several AIs at once and you end up as their messenger: copying between windows, remembering who got how far, whose quota is nearly gone, and which change nobody has looked at.
+Use several AIs at once and you end up as their messenger: copy here, paste there, remember who got how far and whose quota is nearly gone.
 
-**ZhongKong (中控, “control room”) takes that job off you.** You talk to a project manager in the Claude desktop app, whether it’s software, research or writing. It breaks the work down, hands each piece to the right role, sees it through, and checks the result before it reaches you.
+**Yggdrasil takes that job off you.** You talk to the project manager. The back-end engineer, the reviewer, the copywriter and the rest do their parts, and the project manager checks what comes back. It works for software, research and writing.
 
-| | A few AI windows | With ZhongKong |
+Open the overview and you’ll see a moving tree. That’s your control panel. It stays dark until someone starts working, then a light travels from the root to the tip of their branch.
+
+<img src="docs/how.en.webp" alt="How to read the tree: the roots are the three AIs, the trunk is the project manager, the branches are the roles; a moving light means working, a gold light means done and waiting for you" width="100%">
+
+| You want to… | On the tree |
+| --- | --- |
+| **See** who’s busy | Follow the light to the branch that’s working. Gold means it’s waiting for you, red means a job failed |
+| **Hand over** a job | Pick a role at the bottom, write one sentence, click “开工” (Start). A new thread grows from root to tip on the spot |
+| **Collect** finished work | Click the branch with the gold light, look through the changes, then click “收下” (Accept) or “不要” (Discard) |
+| **Switch** to another AI | Drag the branch’s name onto another root and click “确认更换” (Confirm) |
+
+<sub>To start work straight from the tree, first turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). It’s off by default. Coding roles start right away. Jobs for other roles go onto the task map first; tell the project manager and it sends them out.</sub>
+
+We don’t try to control every AI. We let each one do what it’s good at. Compared with juggling windows yourself:
+
+| | A few AI windows | With Yggdrasil |
 | --- | --- | --- |
 | **Handing out work** | Copy, paste, repeat | Say it once; the project manager splits and assigns it |
 | **How many AIs to use** | Go by feel, open a few more | See what makes the job hard, pick a formation, get a one-page receipt at the end |
@@ -40,14 +57,9 @@ Work with several AIs at once and you end up as their messenger: copying between
 | **Your decisions** | Buried in chat | On one page; when there are options, one click answers |
 | **Looking back** | Scroll through chats | One log shows who did what, another shows decisions and why |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/project-dark.webp">
-  <img src="docs/project.webp" alt="Project page: what the project manager is doing, how far each job has got, and what is waiting on you" width="100%">
-</picture>
+<img src="docs/project.webp" alt="Project page: what the project manager is doing, how far each job has got, and what is waiting on you" width="100%">
 
 ## A day with it
-
-<img src="docs/how.en.webp" alt="You say one sentence; the project manager splits and assigns it; roles work in parallel; results are checked before they reach you" width="100%">
 
 Say you want to build a note-taking app called Star Notes.
 
@@ -63,7 +75,7 @@ By evening the changes are checked, reviewed and merged. You can look up who did
 
 ### 1. If one AI can finish it, don’t send two
 
-More AIs isn’t always better. It depends on what makes the job hard. ZhongKong has four ready-made formations (阵型): pick a task, pick a formation, click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
+More AIs isn’t always better. It depends on what makes the job hard. Yggdrasil has four ready-made formations (阵型): pick a task, pick a formation, click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
 
 | Formation | How it works | Use it for |
 | --- | --- | --- |
@@ -72,17 +84,11 @@ More AIs isn’t always better. It depends on what makes the job hard. ZhongKong
 | **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept | Jobs where tests can tell right from wrong |
 | **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once | Jobs that split into unrelated pieces |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-loop-dark.webp">
-  <img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
-</picture>
+<img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
 
 We asked a swarm to add sign-in, sign-up and password-reset pages to a small website. The lead saw that all three shared the same styles and validation script, so each clone would only be copying the same thing. It wrote them itself. Then we asked for the home page in English, Japanese and Korean. Those had nothing to do with each other, so three clones went to work at once.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-swarm-dark.webp">
-  <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
-</picture>
+<img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 
 We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
 
@@ -96,10 +102,7 @@ Formations are off by default. Turn on “派一次活，自己走完” (Assign
 
 Each has its own look: orange-haired Claude Code, silver-haired Codex with horns, Antigravity with blue-violet cat ears. Change who sits in a chair and the portrait changes too, so you can tell at a glance who is working.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/team-dark.webp">
-  <img src="docs/team.webp" alt="Team page: every role has its own badge" width="100%">
-</picture>
+<img src="docs/team.webp" alt="Team page: every role has its own badge" width="100%">
 
 ### 3. Someone drops out, the work goes on
 
@@ -110,10 +113,7 @@ Running out of quota isn’t an accident. It happens every day. There are four l
 - **Used up**: if another AI is available, a stand-in continues in the same copy of the code instead of starting over. A handover card shows who stopped, who took over and which files came along.
 - **Offline**: it retries after 1, 3 and 10 minutes, and finished edits are still there.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/time-dark.webp">
-  <img src="docs/time.webp" alt="Timeline: the back-end engineer is rate-limited and a stand-in takes over" width="100%">
-</picture>
+<img src="docs/time.webp" alt="Timeline: the back-end engineer is rate-limited and a stand-in takes over" width="100%">
 
 ### 4. Small things don’t bother you, big things can be undone
 
@@ -123,27 +123,21 @@ Running out of quota isn’t an accident. It happens every day. There are four l
 | **Big** | Merging code | It saves a version to go back to first, so you can undo it later |
 | **Yours** | Deleting, spending, publishing, changing direction | It stops and waits for you |
 
-If the project manager is about to run something you can’t take back, such as a force push or deleting files outside the project, ZhongKong stops it and asks you first.
+If the project manager is about to run something you can’t take back, such as a force push or deleting files outside the project, Yggdrasil stops it and asks you first.
 
-Everything waiting on you, from every project, sits on one page. Click an option, or type a reply if you have more to say. No digging through chats.
+Everything waiting on you, from every project, sits in one list: click “今天” (Today) at the top right of the overview. Click an option, or type a reply if you have more to say. No digging through chats.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.webp">
-  <img src="docs/overview.webp" alt="Overview: everything waiting on you across all projects" width="100%">
-</picture>
+<img src="docs/overview.webp" alt="Overview: everything waiting on you across all projects" width="100%">
 
 ### 5. Work lives on a map, not at the bottom of a chat
 
 Each task is a card. From left to right you see what’s in progress, what’s ready, what’s next and what comes later, with lines showing what waits for what. Switch to the by-person view (按人) and drag a card to another row to change its owner, or freeze it if it shouldn’t start yet. Several chats can push the same project forward, and a task claimed by one won’t be repeated by another.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.webp">
-  <img src="docs/flow.webp" alt="Task map: in progress, next and later from left to right, with finished work tucked away on the left" width="100%">
-</picture>
+<img src="docs/flow.webp" alt="Task map: in progress, next and later from left to right, with finished work tucked away on the left" width="100%">
 
 ### 6. Nobody signs off their own work
 
-Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: ZhongKong has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and only changes you can’t afford to get wrong go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
+Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: Yggdrasil has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and only changes you can’t afford to get wrong go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
 
 ## Park it at the edge of your screen
 
@@ -210,7 +204,7 @@ You’ll need:
 
 - A Mac, or a Windows 10 1809 (Build 17763) / Windows 11 PC (Windows support is currently in **beta**, runs natively without WSL).
 - The [Claude desktop app](https://claude.com/download) and a Claude subscription. Claude Code plays the project manager.
-- Codex (sign in with ChatGPT) is recommended. Antigravity (sign in with Google) works too, but read “Could my account get suspended?” in the FAQ below first. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
+- Codex (sign in with ChatGPT) is recommended. Antigravity (sign in with Google) works too, but read “Could my account get suspended?” in the FAQ below first. You can start without them: later, click “成员” (Members) at the top right, then “安装” (Install) next to either one, and it switches on once you’ve signed in.
 
 ### Mac
 
@@ -228,7 +222,7 @@ Download the installer that starts with `ZhongKong-Setup` from [Releases](https:
 
 ### First launch
 
-1. It asks where to put ZhongKong. Click “放这里” (put it here); your projects go in the same `General` folder inside your home folder.
+1. It asks where to put Yggdrasil. Click “放这里” (put it here); your projects go in the same `General` folder inside your home folder.
 2. If Claude Code or Git is missing, one click installs it and one more signs you in. The page ticks itself off when you’re done.
 3. Create a project, then follow the page to say your first sentence to the project manager.
 
@@ -254,7 +248,7 @@ If `General` already has a `CLAUDE.md`, the third line skips it and you’ll nee
 
 **Step 2: sign in once to each.** In a terminal, run the ones you installed: `claude`, `codex login`, `agy`. If a command isn’t found, check that `~/.local/bin` is in your `PATH`.
 
-**Step 3: open ZhongKong.** Double-click `_zhongkong/启动中控.command`. Your browser opens `http://127.0.0.1:7788`.
+**Step 3: open Yggdrasil.** Double-click `_zhongkong/启动中控.command`. Your browser opens `http://127.0.0.1:7788`.
 
 #### Windows
 
@@ -272,7 +266,7 @@ If `General` already has a `CLAUDE.md`, the third line skips it and you’ll nee
 
 **Step 3: sign in once to each.** In a new terminal window, run the ones you installed: `claude`, `codex login`, `agy` (or `agy login`).
 
-**Step 4: open ZhongKong.** Double-click `_zhongkong\启动中控.cmd`. Your browser opens `http://127.0.0.1:7788`.
+**Step 4: open Yggdrasil.** Double-click `_zhongkong\启动中控.cmd`. Your browser opens `http://127.0.0.1:7788`.
 
 For the desktop app and the pill at the screen edge: on Mac, double-click `_zhongkong/打包Mac软件.command`; on Windows, run `npm install` and `npm run build:win` inside `mac/`, then look in `mac/dist/`.
 
@@ -288,7 +282,7 @@ Click “＋” in the left column to create a project, open that folder in the 
 ## How it works
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "lineColor": "#8a93c8", "primaryColor": "#1b1e38", "primaryTextColor": "#f2f3fb", "primaryBorderColor": "#6f7dff", "clusterBkg": "transparent", "clusterBorder": "#8a93c8", "titleColor": "#8a93c8", "edgeLabelBackground": "#262a4a", "tertiaryTextColor": "#f2f3fb"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "lineColor": "#8fa39a", "primaryColor": "#16221f", "primaryTextColor": "#eceee6", "primaryBorderColor": "#4d6f66", "clusterBkg": "transparent", "clusterBorder": "#8fa39a", "titleColor": "#8fa39a", "edgeLabelBackground": "#22332f", "tertiaryTextColor": "#eceee6"}}}%%
 flowchart TB
   you(["You"]) -- "talk, decide" --> pm["Project manager<br/>Claude desktop app"]
   you -- "see it all, reply in a click" --> ui["Web page · Desktop app · pill"]
@@ -297,21 +291,21 @@ flowchart TB
     direction LR
     a["Claude Code"] ~~~ b["Codex"] ~~~ c["Antigravity"]
   end
-  ui <--> server["ZhongKong<br/>127.0.0.1:7788"]
+  ui <--> server["Yggdrasil<br/>127.0.0.1:7788"]
   server <--> state[("state/<br/>local files")]
   team -- "write code" --> copy["Isolated copy<br/>Git worktree"]
   team -- "progress, results" --> state
   copy -- "merged once it passes" --> repo["Your project"]
   pm <-. "tasks, results, your replies" .-> state
-  classDef hot fill:#ee5a24,stroke:#ffb067,color:#ffffff
-  classDef vio fill:#6a3fe0,stroke:#a9b6ff,color:#ffffff
+  classDef hot fill:#8a6c2a,stroke:#dcc27c,color:#ffffff
+  classDef vio fill:#1f5a52,stroke:#7fc7b8,color:#ffffff
   class you,repo hot
   class pm,server vio
 ```
 
-- **No remote server, no database.** The back end listens only on your own machine and uses only Node.js built-in modules. ZhongKong’s own task map, job records and decisions are plain files in `_zhongkong/state/`, and any roles you’ve edited are in `roles.json`. None of them go into the repository.
-- **Connects by itself.** It adds a few hooks to `~/.claude/settings.json` so new chats know about ZhongKong. Your existing settings stay as they are.
-- **Where data goes.** ZhongKong itself doesn’t upload usage analytics. A task brief goes to whichever AI takes the job. For a meeting, recent chats and the task map are summarised for the roles taking part. For the daily report, totalled usage figures go to the finance officer and the copywriter. All of this is handled under the terms of Claude Code, Codex or Antigravity.
+- **No remote server, no database.** The back end listens only on your own machine and uses only Node.js built-in modules. Yggdrasil’s own task map, job records and decisions are plain files in `_zhongkong/state/`, and any roles you’ve edited are in `roles.json`. None of them go into the repository.
+- **Connects by itself.** It adds a few hooks to `~/.claude/settings.json` so new chats know about Yggdrasil. Your existing settings stay as they are.
+- **Where data goes.** Yggdrasil itself doesn’t upload usage analytics. A task brief goes to whichever AI takes the job. For a meeting, recent chats and the task map are summarised for the roles taking part. For the daily report, totalled usage figures go to the finance officer and the copywriter. All of this is handled under the terms of Claude Code, Codex or Antigravity.
 
 ## FAQ
 
@@ -319,7 +313,7 @@ flowchart TB
 <summary><b>Does it cost extra?</b></summary>
 <br>
 
-ZhongKong itself is free. If you sign in as described in Quick start, it uses the quota you already have in each account, with no separate API keys. If your command-line tools are already set up with an API key, they bill the way that setup says. Several AIs working together will use quota faster; the usage page shows where it went.
+Yggdrasil itself is free. If you sign in as described in Quick start, it uses the quota you already have in each account, with no separate API keys. If your command-line tools are already set up with an API key, they bill the way that setup says. Several AIs working together will use quota faster; the usage page shows where it went.
 
 </details>
 
@@ -327,11 +321,11 @@ ZhongKong itself is free. If you sign in as described in Quick start, it uses th
 <summary><b>Could my account get suspended?</b></summary>
 <br>
 
-Nobody can promise it won’t. ZhongKong only starts the three official command-line tools under your own sign-in. It doesn’t read login tokens or call their APIs directly.
+Nobody can promise it won’t. Yggdrasil only starts the three official command-line tools under your own sign-in. It doesn’t read login tokens or call their APIs directly.
 
 **Be careful with Antigravity: our own account was suspended on December 23, 2026.** Its [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet forum users have been suspended after doing just that, and no reason was made public. Only Antigravity is affected, not the whole Google account. You can appeal, but [only once per account](https://github.com/google-antigravity/antigravity-cli/issues/1597). Don’t connect an account you can’t afford to lose.
 
-Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Team page (团队), and ZhongKong stops calling it in the background too.
+Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Team page (团队), and Yggdrasil stops calling it in the background too.
 
 Sources and safer habits are in [the reply to issue 1](https://github.com/SenmuuuuW/zhongkong/issues/1) (in Chinese).
 
@@ -341,7 +335,7 @@ Sources and safer habits are in [the reply to issue 1](https://github.com/Senmuu
 <summary><b>Can I use it with only Claude Code?</b></summary>
 <br>
 
-Yes. If you start with just Claude Code, ZhongKong automatically disables Codex and Antigravity and assigns their roles to Claude Code. You lose the relay, though: when its quota runs out, there is nobody to take over.
+Yes. If you start with just Claude Code, Yggdrasil automatically disables Codex and Antigravity and assigns their roles to Claude Code. You lose the relay, though: when its quota runs out, there is nobody to take over.
 
 </details>
 
@@ -354,7 +348,7 @@ Coding roles only edit isolated copies. By default, a merge requires a passing c
 </details>
 
 <details>
-<summary><b>If I close ZhongKong, does the work stop?</b></summary>
+<summary><b>If I close Yggdrasil, does the work stop?</b></summary>
 <br>
 
 Jobs that have started keep going. Each one is its own process, so closing the page or the back end doesn’t stop it, and the result is saved on your machine. While the back end is off, queued jobs don’t start, meetings are cut short, and reminders and scheduled reports wait until you open it again.
@@ -401,15 +395,15 @@ All in Chinese for now.
 
 ## Origins and thanks
 
-The first version was made by [HowToBeAWafer](https://github.com/HowToBeAWafer). The three-way split, the roles and their portraits, the task map, the meeting room, the to-do inbox and the daily report all started there.
+The first version, called ZhongKong (中控, “control room”), was made by [HowToBeAWafer](https://github.com/HowToBeAWafer). The three-way split, the roles and their portraits, the task map, the meeting room, the to-do inbox and the daily report all started there.
 
-I took over at version 26 and made another 140 commits by version 56. The quota and network relay, three levels of decisions with undo, the chief secretary, several chats claiming tasks on one project, switching an AI off and saving line-ups, separate portraits for each AI, the pill, the overview and today’s page layout came after that.
+I took over at version 26 and made another 140 commits by version 56. The quota and network relay, three levels of decisions with undo, the chief secretary, several chats claiming tasks on one project, switching an AI off and saving line-ups, separate portraits for each AI, the pill, the overview and today’s page layout came after that. Version 67 brought the tree and the name Yggdrasil; the repository address, the `zk` command and the `_zhongkong` folder keep their old names.
 
 Some of the rules for handing out work (reporting the evidence, no passing a job on, having several AIs do the same task to compare) are borrowed from [Agent Cast](https://github.com/KKKKhazix/khazix-skills/tree/main/agent-cast), an open-source project by 数字生命卡兹克 (KKKKhazix).
 
 The characters in the current portraits come from [ZipZipPipe](https://space.bilibili.com/4168597), a creator on Bilibili. The role portraits are my fan-made versions of them. Thank you to the original artist.
 
-Claude Code, Codex, ChatGPT and Antigravity are trademarks of their respective owners. ZhongKong is an independent personal project with no connection to Anthropic, OpenAI or Google, and the portraits are personifications, not official characters.
+Claude Code, Codex, ChatGPT and Antigravity are trademarks of their respective owners. Yggdrasil is an independent personal project with no connection to Anthropic, OpenAI or Google, and the portraits are personifications, not official characters.
 
 ## License
 
@@ -419,9 +413,9 @@ Claude Code, Codex, ChatGPT and Antigravity are trademarks of their respective o
 
 <div align="center">
 
-<img src="docs/logo.svg" width="56" alt="ZhongKong">
+<img src="docs/logo.svg" width="56" alt="Yggdrasil">
 
-**Talk to one. See them all.**
+**Talk to one. See the whole tree.**
 
 <a href="#readme-top">Back to top ↑</a>
 

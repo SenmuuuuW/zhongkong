@@ -258,3 +258,6 @@ html.is-app :is(.yg-say, .yg-tag, .yg-panel) { -webkit-app-region: no-drag; }
 html[data-platform="win"].is-app .yg-swap, html[data-platform="win"].is-app:not([data-rail]) .yg-rail { margin-right: calc(var(--wco-w) + 6px) !important; }
 html[data-platform="win"].is-app:not([data-page="overview"]):not([data-rail]) .main > .card > .card-head { padding-right: calc(var(--wco-w) + 70px) !important; }
 html[data-platform="win"].is-app .yg-panel { padding-top: calc(var(--wco-h) + 4px); }
+
+/* 阵型：压在折线上的「没过，再改」要有实底，不然线从字中间穿过去 */
+.fs-back > span { background: #18211f; border-radius: 6px; }
