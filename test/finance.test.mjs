@@ -1139,3 +1139,178 @@ test('给模型的输入用本机可读时间并附全期合计，提示词提�
   assert.equal(JSON.stringify(daily), dailyBefore);
   assert.equal(JSON.stringify(recent), recentBefore);
 });
+
+// 额度暂停的几条：打开暂停和接力，经真实的派单入口派给三家的假命令。
+// usage() 写各家 5 小时额度用了百分之几，没写的算 10；calls() 是三家各收到了什么
+async function quotaSetup(t) {
+  const f = await setup(t);
+  const { C } = f;
+  // 这台机器上真实的 Codex 会话记录不能影响测试
+  const codexHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = path.join(f.root, 'no-codex');
+  t.after(() => { if (codexHome == null) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = codexHome; });
+  const log = path.join(f.root, 'calls.jsonl');
+  const reply = {
+    claude: "console.log(JSON.stringify({ type: 'result', result: fenced, is_error: false }));",
+    codex: "fs.writeFileSync(args[args.indexOf('-o') + 1], text); console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 4 } }));",
+    gemini: "console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: fenced } }));",
+  };
+  const commands = Object.fromEntries(Object.entries(reply).map(([engine, say]) => [engine, { command: writeCommand(path.join(f.home, `fake-${engine}.mjs`), [
+    "const fs = require('node:fs'), args = process.argv.slice(2);",
+    "const prompt = args.includes('-p') ? args[args.indexOf('-p') + 1] : args.at(-1);",
+    `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ engine: '${engine}', prompt, schema: args.includes('--output-schema') }) + '\\n');`,
+    `const text = /的要点$/.test(prompt.split('\\n')[0]) ? ${JSON.stringify(JSON.stringify(cfo))} : ${JSON.stringify(JSON.stringify(copy))};`,
+    "const fenced = '写好了：\\n```json\\n' + text + '\\n```';",
+    say,
+  ].join('\n'), { promptInArgs: true }) }]));
+  const relay = (enabled) => f.config({ pause: { threshold: 90 }, failover: { enabled, order: ['claude', 'codex', 'gemini'] }, ...commands });
+  relay(true);
+  const usage = (used = {}) => {
+    const updated = Date.now(), resetsAt = updated + 3600000;
+    C.writeJSON(path.join(C.STATE, 'usage-claude.json'), { updated, rate_limits: { five_hour: { used_percentage: used.claude ?? 10, resets_at: Math.floor(resetsAt / 1000) } } });
+    for (const e of ['codex', 'gemini']) C.writeJSON(path.join(C.STATE, `usage-${e}.json`), { updated, short: { used: used[e] ?? 10, resetsAt }, long: null });
+  };
+  await api(f);
+  const { dispatchReport } = await import(pathToFileURL(path.join(f.home, 'app/server.mjs')));
+  transcript(f, 'quota', '甲', user(at(2, 10), '干活'), assistant(at(2, 10), 'a', 6, 4));
+  const notices = [];
+  const reports = () => [f.getReport('daily', '2025-06-02'), f.getReport('7d', '2025-05-27')];
+  // 两期这一步的单都做完了，按日报、最近 7 天的顺序给出来
+  const written = async (stage) => {
+    const jobs = () => reports().map((r) => C.getJob(r.jobs[stage]));
+    assert.ok(await until(() => jobs().every((j) => j?.status === 'done')), JSON.stringify(jobs().map((j) => [j?.status, j?.warnings])));
+    return jobs();
+  };
+  return { ...f, relay, usage, dispatchReport, notices, reports, written, tick: f.reportScheduler(dispatchReport, (...msg) => notices.push(msg)),
+    calls: () => C.readText(log).split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
+}
+
+test('财务官、文案高手用的那家额度暂停：报表换一家写，派活单一字不差，照样出完；只换这一单，不改职位、不算顶班', async (t) => {
+  const f = await quotaSetup(t);
+  const { C, tick, usage, reports, written, calls } = f;
+  usage({ codex: 91 });
+  tick(at(3, 8));
+  const first = await written('cfo');
+  // 文案那一步：Antigravity 暂停，排在最前面的 Claude Code 也暂停，轮到 Codex
+  usage({ gemini: 95, claude: 92 });
+  tick(at(3, 8, 1));
+  const second = await written('copy');
+  tick(at(3, 8, 2));
+  const done = reports();
+  assert.deepEqual(done.map((r) => [r.status, r.error, r.cfo, r.copy]), [['done', null, cfo, copy], ['done', null, cfo, copy]]);
+  assert.equal(f.notices.length, 2);
+
+  const cfg = C.loadConfig();
+  for (const [stage, jobs, from, to, model, note] of [
+    ['cfo', first, 'codex', 'claude', cfg.claude.model, /^Codex 的 5 小时额度已用 91%（约 \d\d:\d\d 恢复），已暂停派活，这一单换小时工来写。$/],
+    ['copy', second, 'gemini', 'codex', cfg.codex.review.model, /^Antigravity 的 5 小时额度已用 95%（约 \d\d:\d\d 恢复），已暂停派活，这一单换小时工（Codex）来写。$/],
+  ]) {
+    jobs.forEach((job, i) => {
+      assert.deepEqual([job.kind, job.model, job.failoverTried, job.warnings.length], [to, model, [from, to], 1]);
+      assert.match(job.warnings[0], note);
+      for (const key of ['coveringFor', 'handoff', 'handoffCard', 'lowQuota']) assert.equal(job[key], undefined, key);
+      assert.equal(job.task, f.reportPrompt(done[i], stage));
+    });
+  }
+  // 真正交给模型的也是派活单原文，前后什么都没加；文案高手的单在 Codex 上不带财务官的格式文件
+  assert.deepEqual(calls().map((c) => [c.engine, c.schema]), [['claude', false], ['claude', false], ['codex', false], ['codex', false]]);
+  assert.deepEqual(calls().map((c) => c.prompt).sort(), done.flatMap((r) => ['cfo', 'copy'].map((stage) => f.reportPrompt(r, stage))).sort());
+  assert.deepEqual(['cfo', 'copywriter'].map((id) => C.findRole(id).engine), ['codex', 'gemini']);
+  assert.equal(fs.existsSync(path.join(C.STATE, 'cover.json')), false);
+  // 外派记录里看得出换过人
+  const rows = f.H.callsPage(new URLSearchParams('role=cfo&project=__none__')).items;
+  assert.deepEqual(rows.map((c) => [c.engine, /已暂停派活/.test(c.warnings[0])]), [['claude', true], ['claude', true]]);
+});
+
+test('三家都暂停：报表停在那一步等着，不派单、不标失败、不重复记事；有一家恢复了，下一次检查就接着写完', async (t) => {
+  const f = await quotaSetup(t);
+  const { C, tick, usage, reports, written, calls } = f;
+  const all = { claude: 95, codex: 95, gemini: 95 };
+  const claimed = () => ['daily', '7d'].flatMap((kind) => fs.readdirSync(path.join(f.financeDir, kind))).filter((name) => name.endsWith('.claim'));
+  // 日报刚认领单号、还没派出去，三家就都暂停了：派单命令自己拦下，单号放掉。最近 7 天的认领之前就看得到，不认领
+  usage();
+  f.reportScheduler((...args) => { usage(all); return f.dispatchReport(...args); }, () => {})(at(3, 8));
+  const held = reports();
+  assert.deepEqual(held.map((r) => [r.status, r.jobs, r.error, r.numbers.total]),
+    [['cfo', { cfo: null, copy: null }, null, 10], ['cfo', { cfo: null, copy: null }, null, 10]], '数字照常在，停在写要点这一步');
+  assert.deepEqual([claimed(), C.readJobs(), calls()], [[], [], []]);
+  const events = f.H.historyEvents().length;
+  for (const minute of [1, 2, 3]) tick(at(3, 8, minute));
+  assert.deepEqual(reports(), held, '等着的时候不再写报表文件');
+  assert.deepEqual([claimed(), C.readJobs(), f.H.historyEvents().length, f.notices, C.listInbox()], [[], [], events, [], []]);
+
+  usage({ claude: 95, codex: 95 });
+  tick(at(3, 8, 4));
+  assert.deepEqual((await written('cfo')).map((j) => j.kind), ['gemini', 'gemini']);
+  // 要点写好了又都暂停：要点先存下，停在写文字这一步
+  usage(all);
+  tick(at(3, 8, 5));
+  const half = reports();
+  assert.deepEqual(half.map((r) => [r.status, r.cfo, r.jobs.copy, r.error]), [['copy', cfo, null, null], ['copy', cfo, null, null]]);
+  tick(at(3, 8, 6));
+  assert.deepEqual([reports(), C.readJobs().length], [half, 2]);
+
+  usage({ claude: 95, gemini: 95 });
+  tick(at(3, 8, 7));
+  assert.deepEqual((await written('copy')).map((j) => j.kind), ['codex', 'codex']);
+  tick(at(3, 8, 8));
+  assert.deepEqual(reports().map((r) => [r.status, r.copy]), [['done', copy], ['done', copy]]);
+  assert.deepEqual([C.readJobs().length, f.notices.length], [4, 2]);
+  assert.deepEqual(f.H.historyEvents().filter((e) => e.event === 'report').map((e) => [e.kind, e.status]), [['daily', 'done'], ['7d', 'done']]);
+});
+
+test('出报表的单：没暂停的由职位自己写；在冷却、停用的也换一家；断网重来的接着用原来那家；关掉接力的等它恢复，停用的照样换', async (t) => {
+  const f = await quotaSetup(t);
+  const { C, usage, dispatchReport, calls } = f;
+  const [R, Z] = await Promise.all(['relay', 'zk'].map((name) => import(pathToFileURL(path.join(f.home, 'lib', name + '.mjs')))));
+  fs.mkdirSync(f.financeDir, { recursive: true });
+  const prompt = f.reportPrompt(f.computeReport('daily', at(2)), 'cfo');
+  const settled = async (id) => {
+    assert.ok(await until(() => C.getJob(id)?.status === 'done'), JSON.stringify(C.getJob(id)));
+    return C.getJob(id);
+  };
+  const write = async (id) => {
+    const sent = dispatchReport('cfo', id, prompt);
+    assert.ok(sent.ok, sent.out);
+    return settled(id);
+  };
+  const off = (engine) => C.writeJSON(C.ENGINES_OFF_FILE, engine ? { [engine]: { at: Date.now(), changed: [] } } : {});
+
+  // 快满了但还没到暂停线：和以前一样，Codex 照旧带格式文件
+  usage({ codex: 89 });
+  const role = C.findRole('cfo');
+  const own = await write('cx-0603-080000-ab01');
+  assert.deepEqual([own.kind, own.model, own.effort, own.failoverTried, own.warnings], ['codex', role.model, role.effort, undefined, []]);
+  assert.deepEqual(calls(), [{ engine: 'codex', prompt, schema: true }]);
+
+  // Codex 在冷却，排在前面的 Claude Code 停用着：轮到 Antigravity
+  usage();
+  R.setCooldown('codex', { until: Date.now() + 3600000, reason: '额度用完了' });
+  off('claude');
+  const cooled = await write('cx-0603-080000-ab02');
+  assert.deepEqual([cooled.kind, cooled.failoverTried], ['gemini', ['codex', 'gemini']]);
+  assert.match(cooled.warnings[0], /^Codex 额度用完了（约 \d+ 分钟后恢复），这一单换小时工（Antigravity）来写。$/);
+
+  // 职位用的那家停用着
+  R.clearCooldown('codex');
+  off('codex');
+  const swapped = await write('cx-0603-080000-ab03');
+  assert.deepEqual([swapped.kind, swapped.warnings], ['claude', ['Codex 已停用，这一单换小时工来写。']]);
+
+  // 已经派出去、断网重来的：三家都暂停也接着用原来那家，不会被拦下
+  usage({ claude: 95, codex: 95, gemini: 95 });
+  const retry = await settled(Z.followJob(swapped, swapped.task, {}, { netRetryCount: 1, fresh: true }).id);
+  assert.deepEqual([retry.kind, retry.source, retry.task, retry.warnings], ['claude', 'finance', prompt, []]);
+
+  // 关掉接力：暂停的等它自己恢复，停用的照样换
+  f.relay(false);
+  off(null);
+  usage({ codex: 95 });
+  assert.equal(R.reportSeat('codex').engine, null);
+  const refused = dispatchReport('cfo', 'cx-0603-080000-ab04', prompt);
+  assert.equal(refused.ok, false);
+  assert.match(refused.out, /^Codex 的 5 小时额度已用 95%.+现在换不了别家，这份报表先不派。$/m);
+  assert.equal(C.getJob('cx-0603-080000-ab04'), null);
+  off('codex');
+  assert.equal(R.reportSeat('codex').engine, 'claude');
+});
