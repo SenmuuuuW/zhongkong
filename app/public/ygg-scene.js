@@ -174,8 +174,12 @@ window.yggScene = (() => {
     const byLimb = limbs.map(() => []);
     strands.forEach((s, i) => { s.i = i; byLimb[s.limb].push(s); });
     limbs.forEach((L, li) => {
-      const list = byLimb[li], js = L.jobs;
+      const list = byLimb[li], js = L.jobs, dx = Math.sin(L.ang), dy = Math.cos(L.ang), near = [];
+      const lie = list.map((s) => { const p = L.nodes[s.tip].p, x = p[0], y = p[1] - 0.62; return [x * dx + y * dy, Math.abs(x * dy - y * dx), p]; }), whole = Math.max(0.1, ...lie.map((q) => q[0]));
+      // 最近几件要长在枝头正中：灯一亮，旁边就是它自己的名字，不会跑到邻居那边去
+      js.slice(-4).forEach((j) => { let b = -1, bd = 1e9; lie.forEach(([a, c, p], i) => { if (list[i].job) return; const d = Math.abs(a / whole - 0.86) + 1.5 * c / whole + near.reduce((m, q) => m + Math.max(0, 0.16 - Math.hypot(q[0] - p[0], q[1] - p[1])) * 4, 0); if (d < bd) { bd = d; b = i; } }); if (b >= 0) { list[b].job = j; j.strand = list[b].i; near.push(lie[b][2]); } });
       js.forEach((j, k) => {
+        if (j.strand != null) return;
         let at = Math.floor(list.length * (js.length === 1 ? 0.9 : mix(0.12, 0.995, Math.pow(k / Math.max(1, js.length - 1), 0.7))));
         while (list[at]?.job && at > 0) at -= 1;
         const s = list[at];
@@ -333,18 +337,18 @@ void main(){vec3 p=sway(aP.xyz,uT);float d=distance(uEye,p);gl_Position=uVP*vec4
  float up=smoothstep(1.0,2.1,p.y);vec3 c=mix(vec3(.13,.24,.20),mix(vec3(.13,.21,.30),mix(vec3(.24,.22,.38),vec3(.38,.24,.27),step(.8,aC.x)),smoothstep(.3,.8,aC.z)),up);
  float hi=uFocus.x<.5?0.:uFocus.x<1.5?step(abs(aC.w-uFocus.y),.5):0.;
  float far=clamp((d-distance(uEye,vec3(0.,.6,0.)))*.6+.45,0.,1.);
- vC=vec4(c*(.35+.65*aC.y)*mix(1.,.35,far)*mix(1.,mix(.30,1.5,hi),uHi)*step(.93,uGrow),1.);
+ vC=vec4(c*(.35+.65*aC.y)*mix(1.,.35,far)*mix(1.,mix(.30,1.5,hi),uHi),1.)*smoothstep(.90,1.04,uGrow);
  gl_PointSize=clamp(aP.w/(d*uPx),1.,9.);}`,
-    `${HEAD}in vec4 vC;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;float a=1.-r*r;o=vec4(vC.rgb*a*.62,a*.30);}`],
+    `${HEAD}in vec4 vC;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;float a=1.-r*r;o=vec4(vC.rgb*a*.62,a*.30*vC.a);}`],
     // 枝头的芽：一粒是一次派活。做完的只是一粒素的，正在做、等用户的才亮
     bud: [`${HEAD}${SWAY}
 layout(location=0)in vec4 aP;layout(location=1)in vec4 aC;uniform mat4 uVP;uniform vec3 uEye;uniform float uT,uPx,uHi,uGrow,uDpr;out vec4 vC;out float vS;
 void main(){vec3 p=sway(aP.xyz,uT);gl_Position=uVP*vec4(p,1.);float st=aC.w;vS=st;
- vC=vec4(aC.rgb,st<.5?mix(.42,.18,uHi):1.)*step(.96,uGrow);
+ vC=vec4(aC.rgb,(st<.5?mix(.42,.18,uHi):st>2.5&&st<3.5?mix(1.,.72,uHi):1.)*smoothstep(.92,1.04,uGrow));
  gl_PointSize=(st<.5?3.2:st<1.5?11.:st<2.5?20.+3.*sin(uT*3.):st<3.5?30.+3.*sin(uT*1.5):18.)*uDpr*aP.w;}`,
     `${HEAD}in vec4 vC;in float vS;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;float r=length(q);if(r>1.)discard;
- if(vS<.5){float a=smoothstep(1.,.55,r);o=vec4(vC.rgb*a*vC.a,a*.5);return;}
- float core=smoothstep(.30,.20,r),halo=pow(1.-r,2.6);o=vec4((vC.rgb*halo*.55+mix(vC.rgb,vec3(1.),.45)*core*1.1)*vC.a,core);}`],
+ if(vS<.5){float a=smoothstep(1.,.55,r);o=vec4(vC.rgb*a*vC.a,a*vC.a*.8);return;}
+ float core=smoothstep(.30,.20,r),halo=pow(1.-r,2.6);o=vec4((vC.rgb*halo*.55+mix(vC.rgb,vec3(1.),.45)*core*1.1)*vC.a,core*vC.a);}`],
     back: [`${HEAD}out vec2 uv;void main(){vec2 p=vec2(float(gl_VertexID==1),float(gl_VertexID==2))*4.-1.;uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}`,
     `${HEAD}${NOISE}
 in vec2 uv;uniform sampler2D uDeep;uniform vec4 uCam;uniform vec2 uAsp,uMid;uniform float uT;out vec4 o;
@@ -585,8 +589,8 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     // 刚派出去的活：在它那根枝上找一根素的丝，从根长到枝头
     sprout(j, li) {
       const list = tree?.byLimb[li]; if (!list || j.strand != null) return;
-      const T = tree.limbs[li].tip, whole = Math.hypot(T[0], T[1] - 0.62), reach = (q) => (q.end[0] * T[0] + (q.end[1] - 0.62) * (T[1] - 0.62)) / whole / whole; // 长在枝头里面一点，别顶着名字
-      const s = list.slice(Math.floor(list.length * 0.55)).filter((q) => !q.job && !q.frame && q.eng === j.eng).sort((a, b) => Math.abs(reach(a) - 0.84) - Math.abs(reach(b) - 0.84))[0] || list.findLast((q) => !q.job);
+      const T = tree.limbs[li].tip, whole = Math.hypot(T[0], T[1] - 0.62), ux = T[0] / whole, uy = (T[1] - 0.62) / whole, off = (q) => Math.abs((q.end[0] * ux + (q.end[1] - 0.62) * uy) / whole - 0.84) + 1.5 * Math.abs(q.end[0] * uy - (q.end[1] - 0.62) * ux) / whole; // 长在枝头里面一点，别顶着名字
+      const s = list.filter((q) => !q.job && !q.frame && q.eng === j.eng).sort((a, b) => off(a) - off(b))[0] || list.findLast((q) => !q.job);
       if (!s) return; s.job = j; j.strand = s.i; j.at = s.end; if (!calm.matches) { tree.info[s.i * 4 + 3] = 0; growing.push({ i: s.i, v: 0 }); }
     },
     pick(x, y) { // 鼠标底下是哪根枝、哪条根、还是主干

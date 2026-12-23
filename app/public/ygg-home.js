@@ -16,7 +16,10 @@
   const ask = el('form', 'yg-ask'), panel = el('aside', 'yg-panel'); panel.hidden = true; panel.setAttribute('aria-live', 'polite');
   const swap = el('div', 'yg-swap'); swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', '右边看什么');
   const swapBtns = [['now', '今天'], ['team', '成员']].map(([k, t]) => { const b = button('', t, () => side(root.dataset.side === k ? '' : k)); b.dataset.k = k; swap.append(b); return b; });
-  home.append(head, tags, ask); app.append(home, panel, swap);
+  // 其他页：额度和成员那一栏平时收着，要看时点右上角
+  const rail = button('yg-rail', '成员', () => { const on = !root.hasAttribute('data-rail'); root.toggleAttribute('data-rail', on); rail.setAttribute('aria-pressed', on); try { localStorage.setItem('zk.ygg.rail', on ? '1' : ''); } catch { /* 存不了就算了 */ } }); rail.title = '看三家的额度、每个人在做什么';
+  try { root.toggleAttribute('data-rail', localStorage.getItem('zk.ygg.rail') === '1'); } catch { /* 读不到就当收着 */ } rail.setAttribute('aria-pressed', root.hasAttribute('data-rail'));
+  home.append(head, tags, ask); app.append(home, panel, swap, rail);
 
   const ok = scene.start(document.body); root.classList.toggle('no-gl', !ok);
   let all = [], limbs = [], shape = '', picked = null, over = null, runs = [], tree = null;
@@ -45,7 +48,7 @@
       const by = new Map(limbs.map((L) => [L.id, L]));
       for (const j of raw.sort((a, b) => Date.parse(a.started) - Date.parse(b.started))) { const L = by.get(roleForJob(j)?.id); if (L) L.jobs.push(add(j, L)); }
       if (ok) tree = scene.plant(limbs, all);
-      nameTags();
+      nameTags(); const moved = limbs.findIndex((L) => old.has(L.id) && old.get(L.id).eng !== L.eng); if (moved >= 0 && page === 'overview') choose('limb', moved); // 换了工具：把它和新的根一起点亮
       return;
     }
     const by = new Map(limbs.map((L, i) => [L.id, [L, i]]));
@@ -214,17 +217,17 @@
   let dragging = null;
   function graft(t, L) {
     let from = null;
-    t.addEventListener('pointerdown', (e) => { if (e.button) return; from = [e.clientX, e.clientY]; t.dragged = false; });
+    t.addEventListener('pointerdown', (e) => { if (e.button) return; from = [e.clientX, e.clientY]; t.dragged = false; t.setPointerCapture(e.pointerId); });
     t.addEventListener('pointermove', (e) => {
       if (!from) return; if (!dragging && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 7) return;
-      if (!dragging) { dragging = { L, ghost: el('div', 'yg-ghost', L.name) }; t.setPointerCapture(e.pointerId); home.append(dragging.ghost); home.classList.add('graft'); }
+      if (!dragging) { dragging = { L, ghost: el('div', 'yg-ghost', L.name) }; home.append(dragging.ghost); home.classList.add('graft'); }
       const b = home.getBoundingClientRect(); dragging.ghost.style.transform = `translate(${e.clientX - b.left + 12}px,${e.clientY - b.top + 10}px)`;
       const hit = nearRoot(e.clientX, e.clientY); if (hit !== dragging.to) { dragging.to = hit; rootTags.forEach((q, i) => q.classList.toggle('drop', i === hit)); point(hit == null ? { kind: 'limb', i: limbs.indexOf(L) } : { kind: 'root', i: hit }); }
     });
     const end = (e) => {
       if (!from) return; from = null; if (!dragging) return; const { to, ghost } = dragging; dragging = null; ghost.remove(); home.classList.remove('graft'); rootTags.forEach((q) => q.classList.remove('drop')); point(null); t.dragged = true; setTimeout(() => { t.dragged = false; }, 0);
       if (e.type !== 'pointerup' || to == null) return; const r = roleById(L.id), k = ENGS[to]; if (!r || r.engine === k) return;
-      if (S.enginesOff?.[k]) return toast(`${ENGINE_NAME[k]} 停用着，先启用再换`, true); window.teamSwitch.openRolePop(r, rootTags[to], { engine: k });
+      if (S.enginesOff?.[k]) return toast(`${ENGINE_NAME[k]} 停用着，先启用再换`, true); setTimeout(() => window.teamSwitch.openRolePop(r, rootTags[to], { engine: k }), 0); // 等松手带出来的那一下点击过去，不然会被它关掉
     };
     t.addEventListener('pointerup', end); t.addEventListener('pointercancel', end);
   }
@@ -243,7 +246,7 @@
   function fit(s) { ruler.textContent = s.selectedOptions[0]?.textContent || ''; const w = `${ruler.offsetWidth + 28}px`; if (s.style.width !== w) s.style.width = w; } // 选单只占它那几个字的宽
   function fillAsk() {
     const rs = (S.roles || []).filter(onLimb).sort((a, b) => rank(a) - rank(b)), ps = S.projects || [], k = JSON.stringify([rs.map((r) => [r.id, r.name]), ps.map((p) => p.name)]);
-    if (k === ways) return; ways = k; const w = who.value || 'backend', p = where.value || localStorage.getItem('zk.ygg.where') || ps.find((q) => q.state === 'working')?.name || currentProject()?.name;
+    if (k === ways) return; ways = k; const w = who.value || 'backend', p = where.value || localStorage.getItem('zk.ygg.where') || (S.jobs || []).find((j) => j.mode === 'write' && ps.some((q) => q.name === j.project))?.project || ps.find((q) => q.state === 'working')?.name || currentProject()?.name;
     who.replaceChildren(...rs.map((r) => new Option(r.name, r.id))); where.replaceChildren(...ps.map((q) => new Option(q.name, q.name)));
     who.value = rs.some((r) => r.id === w) ? w : (rs.find((r) => r.mode === 'write') || rs[0])?.id; if (ps.some((q) => q.name === p)) where.value = p; ask.hidden = !ps.length || !rs.length; syncAsk();
   }
