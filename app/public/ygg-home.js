@@ -62,7 +62,7 @@
 
   // ---------- 现在有什么事 ----------
   const live = (j) => j.status === 'running' || j.status === 'queued';
-  const titleOf = (j, n = 40) => firstLine(String(titles.get(`${j.project}\0${j.taskId}`) || j.title || j.task || '').replace(/^目标[：:]\s*/, ''), n) || '一件活';
+  const titleOf = (j, n = 40) => firstLine(String(titles.get(`${j.project}\0${j.taskId}`) || j.title || j.task || '').replace(/^目标[：:]\s*/, '').replace(/(?:\/[^\s\/，。；、]+){2,}\/([^\s\/，。；、]+)/g, '$1'), n) || '一件活';
   const titles = new Map(); let titled = 0, named = 0;
   async function loadTitles() { // 任务的名字比派活单的第一句好认
     titled = Date.now();
@@ -243,7 +243,7 @@
   function setWho(id) { if ([...who.options].some((o) => o.value === id)) { who.value = id; syncAsk(); } }
   function syncAsk() { send.textContent = sending ? '正在交…' : writer() ? '开工' : '记下'; send.disabled = sending || !what.value.trim() || !where.value; fit(who); fit(where); }
   const ruler = el('span', 'yg-ruler'); ask.append(ruler);
-  function fit(s) { ruler.textContent = s.selectedOptions[0]?.textContent || ''; const w = `${ruler.offsetWidth + 28}px`; if (s.style.width !== w) s.style.width = w; } // 选单只占它那几个字的宽
+  function fit(s) { ruler.textContent = s.selectedOptions[0]?.textContent || ''; if (!ruler.offsetWidth) return; const w = `${ruler.offsetWidth + 28}px`; if (s.style.width !== w) s.style.width = w; } // 选单只占它那几个字的宽
   function fillAsk() {
     const rs = (S.roles || []).filter(onLimb).sort((a, b) => rank(a) - rank(b)), ps = S.projects || [], k = JSON.stringify([rs.map((r) => [r.id, r.name]), ps.map((p) => p.name)]);
     if (k === ways) return; ways = k; const w = who.value || 'backend', p = where.value || localStorage.getItem('zk.ygg.where') || (S.jobs || []).find((j) => j.mode === 'write' && ps.some((q) => q.name === j.project))?.project || ps.find((q) => q.state === 'working')?.name || currentProject()?.name;

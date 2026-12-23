@@ -245,6 +245,6 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 /* 报表和当前进展：框线去掉，用留白分 */
 :is(.rp-card, .rp-hero, .rp-kpi, .rp-stat) { box-shadow: none; }
 
-[data-page="overview"] .toasts { bottom: 92px; }
+[data-page="overview"] .toasts { bottom: 124px; }
 /* 纸飞机飞向右边那一栏的头像；那一栏收着时不飞，树上的光已经说了同一件事 */
 [data-page="overview"]:not([data-side="team"]) #planes, :root:not([data-page="overview"]):not([data-rail]) #planes { display: none; }
