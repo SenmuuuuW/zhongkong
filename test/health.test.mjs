@@ -735,7 +735,7 @@ test('syncHealthInbox：去重、发一次通知、修好自动关、用户/总�
   assert.equal(r1.opened.length, 1);
   assert.equal(r1.resolved.length, 0);
   assert.equal(notices.length, 1);
-  assert.match(notices[0][0], /中控自查/);
+  assert.match(notices[0][0], /系统检查/);
   assert.match(notices[0][1], /后端大师的模型「gpt-bad」不能用/);
   assert.ok(C.listInbox().some((i) => i.key === 'health:model:backend'));
   assert.ok(C.listInbox().some((i) => i.key === 'health:job:cx-old-fail'), '超 3 天但仍失败的链不被误关');
@@ -854,7 +854,7 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
   });
 
   // 没有访问任何页面，zk health 先刷新再判断，不误报也不入箱
-  assert.equal(zk(['health']).trim(), '中控自查：一切正常');
+  assert.equal(zk(['health']).trim(), '系统检查：一切正常');
   assert.equal(C.readJSON(file).versions.codex, '0.177.4');
   assert.ok(C.readJSON(file).codex.some((m) => m.id === 'gpt-6.3-astra'));
   assert.ok(!C.listInbox(true).some((i) => i.key === 'health:model:backend'));
@@ -867,7 +867,7 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
 
   // zk health 打印异常、页面修法与终端命令，并写入 health:model:backend 待处理（待处理里不带命令和模型 id）
   const badOut = zk(['health']);
-  assert.match(badOut, /中控自查：发现 1 个问题/);
+  assert.match(badOut, /系统检查：发现 1 个问题/);
   assert.match(badOut, /后端大师的模型「GPT-9\.9 Ghost」不能用/);
   assert.match(badOut, /在团队页把「后端大师」换成 GPT-6\.3 Astra/);
   assert.match(badOut, /命令：zk role set 后端大师 codex --model gpt-6\.3-astra/);
@@ -902,7 +902,7 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
   // 用 zk role set 换回可用模型：对应待处理立刻自动关掉，/api/state 缓存因职位表版本变化立即失效
   zk(['role', 'set', '后端大师', 'codex', '--model', 'gpt-6.3-astra']);
   assert.equal(C.listInbox().find((i) => i.key === 'health:model:backend'), undefined, '改回可用模型后应自动关掉待处理');
-  assert.equal(zk(['health']).trim(), '中控自查：一切正常');
+  assert.equal(zk(['health']).trim(), '系统检查：一切正常');
   assert.deepEqual((await request('/api/state')).body.health, []);
 
   // 启用时间之前结束的历史失败单：zk health 照样打印出来并带命令，但不进待处理

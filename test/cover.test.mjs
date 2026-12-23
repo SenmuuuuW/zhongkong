@@ -95,7 +95,7 @@ test('快用完时按预设换人顶班，没预设的同一家合成一条进�
     `Codex 的 5 小时额度已用 90%（约 ${R.clock(resetsAt)} 恢复）。`,
     '要问的职位：审查官、财务官。',
     `可以先交给小时工顶班，约 ${R.clock(resetsAt)} 自动换回来；选「以后都这样」的，以后额度快用完时直接交给那一家，不再问。`,
-    '不换的话照常用到额度用完，用完了中控会自动换小时工接着做。',
+    '不换的话照常用到额度用完，用完了会自动换小时工接着做。',
   ].join('\n'));
   const both = ['reviewer', 'cfo'];
   const cover = (engine) => ({ action: 'cover', roles: both, engine, from: 'codex', until: resetsAt, reason });

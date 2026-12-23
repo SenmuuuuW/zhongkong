@@ -64,7 +64,7 @@
       })
       .catch((e) => {
         // 页面更新了、后台还没重开过，就还没有这个接口
-        c.error = e.status === 404 ? '中控更新过了，重新打开中控就能看到' : e.message || SERVER_ERROR_TEXT;
+        c.error = e.status === 404 ? 'Yggdrasil 更新过了，重新打开就能看到' : e.message || SERVER_ERROR_TEXT;
         partsFailed(KEY);
       })
       .then(() => {

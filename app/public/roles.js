@@ -89,12 +89,12 @@
     const status = err?.status;
     const msg = String(err?.message || '').trim();
     if (!msg || /^请求失败（\d+）$/.test(msg) || !/[\u4e00-\u9fff]/.test(msg)) {
-      return status >= 500 ? '中控后台暂时出错，请稍后重试' : '连不上中控后台，请确认中控正在运行后重试';
+      return status >= 500 ? '后台暂时出错，请稍后重试' : '连不上后台，请确认 Yggdrasil 正在运行后重试';
     }
     return msg;
   }
   function dispatchNoteFor(engine, mode) {
-    const who = `派给它时，中控在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
+    const who = `派给它时，Yggdrasil 在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
     if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它跑不了命令，测试由项目经理验收时跑。'}`;
     if (engine === 'claude' && ['read', 'consult', 'plan', 'copy', 'ask'].includes(mode)) {
       return `${who}，只读：看文件、能上网搜索，白名单里的网站能打开读全文，不改文件。`;
@@ -322,7 +322,7 @@
   // ---------- 职位 | 技能库 ----------
   const SUB = {
     roles: '给不同工作分配合适的 AI 模型；在对话里输入 @职位名 即可点名处理。',
-    skills: '看 Claude Code、Codex、Antigravity 和当前项目各自装了什么技能、每个职位实际能用哪些；在「中控分配」里把技能分给职位。',
+    skills: '看 Claude Code、Codex、Antigravity 和当前项目各自装了什么技能、每个职位实际能用哪些；在「Yggdrasil 分配」里把技能分给职位。',
   };
   function showTab(t) {
     tab = t;
@@ -375,7 +375,7 @@
               'div',
               { class: 'empty-card' },
               icon('folder', 'i sk-empty-icon'),
-              h('h2', { text: '中控技能库还是空的' }),
+              h('h2', { text: '技能库还是空的' }),
               h('p', { text: '可以把技能的链接或文件发给项目经理，让它帮你安装；也可以把包含技能说明文件（SKILL.md）的文件夹放进技能目录。' }),
               h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
             ),
@@ -410,7 +410,7 @@
     return h(
       'div',
       { class: 'skill-item' },
-      h('h3', { text: s.name, title: `中控技能库里的文件夹：${s.id}` }),
+      h('h3', { text: s.name, title: `技能库里的文件夹：${s.id}` }),
       h('button', { class: 'btn small danger', type: 'button', text: `移到${TRASH}`, 'data-key': `${s.id}::trash`, onclick: () => trashSkill(s) }),
       h('p', { class: 'sk-desc', text: s.description || '暂无技能说明', title: s.description || null }),
       h('div', { class: 'sk-who-row' }, h('span', { class: 'lbl', text: '分配给' }), h('div', { class: 'sk-chips' }, chips)),
@@ -436,7 +436,7 @@
       try {
         const st = await api('/api/state');
         const lib = new Set((st.skills || []).map((x) => x.id));
-        if (!lib.has(s.id)) throw new Error(`中控技能库里已经没有「${s.name}」了`);
+        if (!lib.has(s.id)) throw new Error(`技能库里已经没有「${s.name}」了`);
         if (!st.roles.some((x) => x.id === role.id)) throw new Error(`职位「${role.name}」已经不在了`);
         const roles = st.roles.map(clean).map((x) => {
           if (x.id !== role.id) return x;
@@ -927,7 +927,7 @@
       h('div', { class: 'lbl' }, '技能', libSkills.length ? h('small', { text: '勾选的技能会在合适场景下自动使用' }) : null),
       libSkills.length
         ? h('div', { class: 'skill-pick' }, skillBoxes)
-        : h('p', { class: 'role-skills-empty' }, h('span', { text: '中控技能库还是空的' }), h('button', { class: 'link', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
+        : h('p', { class: 'role-skills-empty' }, h('span', { text: '技能库还是空的' }), h('button', { class: 'link', type: 'button', text: '打开技能目录', onclick: openSkillFolder })),
       canUseRow,
     );
     const err = h('p', { class: 'form-error' });

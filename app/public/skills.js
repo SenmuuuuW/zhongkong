@@ -9,9 +9,9 @@
   const ENGINE_LABEL = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity' };
   // 「按来源看」那一排
   const SOURCES = ['all', 'claude', 'codex', 'gemini', 'project', 'zk'];
-  const SOURCE_LABEL = { all: '全部', claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', project: '当前项目', zk: '中控分配' };
+  const SOURCE_LABEL = { all: '全部', claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', project: '当前项目', zk: 'Yggdrasil 分配' };
   // 技能是从哪来的（后台的 scope）；列表按这个顺序分组，只有名字的自带技能排在「自带」后面
-  const SCOPE_LABEL = { user: '个人', project: '项目', shared: '共用', synced: '账号同步', plugin: '插件', admin: '管理员', system: '自带', zk: '中控' };
+  const SCOPE_LABEL = { user: '个人', project: '项目', shared: '共用', synced: '账号同步', plugin: '插件', admin: '管理员', system: '自带', zk: 'Yggdrasil' };
   const SCOPE_ORDER = ['user', 'project', 'shared', 'synced', 'plugin', 'admin', 'system', 'zk'];
   // 摘要那一行的四类
   const KINDS = ['everywhere', 'conflict', 'sameName', 'problem'];
@@ -499,7 +499,7 @@
       h('b', { text: role.name }),
       `坐在 ${ENGINE_LABEL[sum.engine] || sum.engine} 上，能用 `,
       h('b', { text: String(sum.total) }),
-      ` 个技能，其中中控分配 ${sum.assigned} 个${tail}`,
+      ` 个技能，其中 Yggdrasil 分配 ${sum.assigned} 个${tail}`,
     );
   }
 

@@ -445,7 +445,7 @@
         { class: 'empty-card' },
         h('div', { class: 'empty-faces' }, teamFaces()),
         h('h2', { text: '还没有项目' }),
-        h('p', { text: '点「新建项目」创建一个，或者直接把已有文件夹加入中控。' }),
+        h('p', { text: '点「新建项目」创建一个，或者直接把已有文件夹加入 Yggdrasil。' }),
         h('div', { class: 'acts' }, h('button', { class: 'btn primary', type: 'button', text: '新建项目', onclick: () => openNewProject() })),
       ),
     );
@@ -466,7 +466,7 @@
         h(
           'div',
           { class: 'ov-state' },
-          h('b', { text: '未连接到中控后台' }),
+          h('b', { text: '未连接到后台' }),
           h('span', { text: hint }),
           h('button', {
             class: 'btn small',

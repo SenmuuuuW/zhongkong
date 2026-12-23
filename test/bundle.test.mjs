@@ -674,7 +674,7 @@ test('打开软件：记着的位置打不开先问；接上以后「再试一�
   const r = f.run({ answers: [{ click: 0 }, { click: 0, move: [away, path.dirname(real)] }] });
   assert.deepEqual(r.end, f.starts(real));
   assert.equal(r.boxes.length, 2, '没接上就再问一遍');
-  assert.equal(r.boxes[0].message, `原来的中控在 ${real}，现在打不开`);
+  assert.equal(r.boxes[0].message, `原来的 Yggdrasil（以前叫中控）在 ${real}，现在打不开`);
   assert.match(r.boxes[0].detail, /硬盘没插上.*挪走.*权限/);
   assert.deepEqual([r.boxes[0].buttons, r.boxes[0].defaultId], [['再试一次', '选文件夹…', '重新放一份'], 0]);
 });

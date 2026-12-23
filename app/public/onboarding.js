@@ -976,7 +976,7 @@
             ? `第一句已经复制好。${inMainApp('里')}选「${p.name}」文件夹，新开对话，粘贴、回车。`
             : `打开后，${inMainApp('里')}选「${p.name}」文件夹，新开对话，粘贴第一句、回车。`;
         } else if (fail.needTrust) {
-          openedMsg = '第一句已经填好，按回车就行。它会问要不要信任中控的钩子，点信任。';
+          openedMsg = '第一句已经填好，按回车就行。它会问要不要信任 Yggdrasil 的钩子，点信任。';
         } else if (isClaudeApp) {
           openedMsg = `${appName}${appSp}会问要不要信任这个文件夹，点信任。第一句已经填好，按回车就开工。`;
         } else {
@@ -985,7 +985,7 @@
       } else if (fail.copy) {
         openedMsg = `已打开 ${appName}，选「${p.name}」文件夹后在里面接着说就行。`;
       } else if (fail.needTrust) {
-        openedMsg = `已打开 ${appName}，它会问要不要信任中控的钩子，点信任就能接着说。`;
+        openedMsg = `已打开 ${appName}，它会问要不要信任 Yggdrasil 的钩子，点信任就能接着说。`;
       } else if (isClaudeApp) {
         openedMsg = `${appName}${appSp}会问要不要信任这个文件夹，点信任就能接着说。`;
       } else {

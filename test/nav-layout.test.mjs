@@ -2268,7 +2268,7 @@ test('高危命令：动态里一行写清命令、原因、是先问还是拦�
   assert.deepEqual(line({ command: 'git push --force', reason: '强推', decision: 'deny' }), ['老王', '要跑高危命令，已拦下：git push --force（强推）', 'bad']);
   assert.equal(line({})[1], '要跑高危命令，先问你', '字段缺了也不报错');
   run("globalThis.L = eventLine({ event: 'setup-install', t: Date.now(), tool: 'claude', ok: true, text: '装好了 Claude Code' })");
-  assert.deepEqual([run('L.who.name'), run('L.text'), run('L.cls')], ['中控', '装好了 Claude Code', 'good']);
+  assert.deepEqual([run('L.who.name'), run('L.text'), run('L.cls')], ['Yggdrasil', '装好了 Claude Code', 'good']);
   assert.equal(run("importantEvent({ event: 'guard' })"), true);
   assert.match(fs.readFileSync(path.join(PUBLIC, 'history.js'), 'utf8'), /\['ask,answered,permission,guard', '待处理与批准'\]/);
 });
@@ -2811,7 +2811,7 @@ test('分工只有项目经理的明细时照样有用量和「用了什么」�
   assert.equal(textOf(block('main')), '项目经理 用量 1.2 万 用了什么 工具 2 次 · 技能 1 个');
   assert.equal(doc.activeElement, block('main'));
   used('main').querySelector('button').fire('click');
-  assert.deepEqual(used('main').querySelectorAll('.pu').map(textOf), ['工具 Read 2', '技能 技能甲 中控技能库']);
+  assert.deepEqual(used('main').querySelectorAll('.pu').map(textOf), ['工具 Read 2', '技能 技能甲 技能库']);
   await run('clock += 65000; views.flow.update()');
   await settle();
   press('t1');
@@ -2861,7 +2861,7 @@ test('清单只有外派，明细补项目经理并排第一，保留外派本�
   assert.equal(doc.activeElement, block('backend'));
   used('backend').querySelector('button').fire('click');
   assert.deepEqual(used('backend').querySelectorAll('.pu-skill').map((el) => [textOf(el), el.getAttribute('title')]),
-    [['技能甲 中控技能库 · 已使用（已分配）', '读取 SKILL.md']]);
+    [['技能甲 技能库 · 已使用（已分配）', '读取 SKILL.md']]);
 });
 
 test('分工的键盘顺序：回车、空格都先到第一人，Tab 依次经过每个人，局部和整块重画都留在同一个人', async () => {
@@ -3071,7 +3071,7 @@ test('点清单里某个人的那一行：面板打开、「分工」展开并�
   assert.equal(textOf(src.querySelector('.fold-h')), 'demo 的工具 6 次', '同一个来源的并成一行');
   src.querySelector('.fold-h').fire('click');
   assert.deepEqual(rows[0].querySelector('.tool-src').querySelectorAll('.tool-chip').map((el) => textOf(el)), ['put 4', 'get 2']);
-  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => [el.className, textOf(el), el.getAttribute('title')]), [['pu-skill is-ok', '技能甲 中控技能库 · 已使用（已分配）', '读了 SKILL.md']]);
+  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => [el.className, textOf(el), el.getAttribute('title')]), [['pu-skill is-ok', '技能甲 技能库 · 已使用（已分配）', '读了 SKILL.md']]);
   assert.equal(rows[2].querySelectorAll('.pu-file').length, 8, '文件先列 8 个');
   assert.deepEqual([textOf(rows[2].querySelector('.pu-file')), rows[2].querySelector('.pu-file').getAttribute('title')], ['app/public/some/long/dir/ file0.js', files[0]], '路径长了省略目录那一段，完整的停上去看');
   assert.equal(textOf(rows[2].querySelector('.pu-rest').querySelector('.fold-h')), '还有 2 个');
@@ -3167,7 +3167,7 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   const rows = used('main').querySelectorAll('.pu');
   assert.deepEqual(rows.map((el) => textOf(el.querySelector('.pu-k'))), ['工具', '技能', '跑的检查']);
   assert.deepEqual(rows[0].querySelectorAll('.tool-chip').map((el) => textOf(el)), ['Bash 4', 'Read 2']);
-  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => textOf(el)), ['技能甲 中控技能库', 'helper 工具自带']);
+  assert.deepEqual(rows[1].querySelectorAll('.pu-skill').map((el) => textOf(el)), ['技能甲 技能库', 'helper 工具自带']);
   assert.deepEqual(rows[2].querySelectorAll('.pu-check').map((el) => [el.querySelector('.pl-mk').className, textOf(el), el.getAttribute('title')]),
     [['pl-mk is-bad', `${longCmd} 没过`, longCmd], ['pl-mk is-ok', 'node --test test/*.test.mjs 通过', 'node --test test/*.test.mjs']], '命令长了省略，完整的停上去看');
   assert.equal(textOf(used('main').querySelector('.parts-note')), '更早的没有记录');

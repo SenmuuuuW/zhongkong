@@ -96,7 +96,7 @@ function validateZkHome(dir, { existsSync = fs.existsSync, platform = process.pl
   const cleaned = stripQuotes(dir);
   const p = pathApiFor(platform);
   if (!cleaned) {
-    return { ok: false, missing: ['文件夹路径为空'], hint: '请选择中控的 _zhongkong 文件夹。' };
+    return { ok: false, missing: ['文件夹路径为空'], hint: '请选择 Yggdrasil 的 _zhongkong 文件夹。' };
   }
   if (!existsSync(cleaned)) {
     return { ok: false, missing: [cleaned], hint: '找不到这个文件夹，请重新选择。' };
@@ -107,7 +107,7 @@ function validateZkHome(dir, { existsSync = fs.existsSync, platform = process.pl
     const rel = platform === 'win32' ? 'app\\server.mjs' : 'app/server.mjs';
     const hint = existsSync(nested)
       ? `这个文件夹里缺少 ${rel}。你选的像是它的上一层文件夹，请点进去选择里面的 _zhongkong。`
-      : `这个文件夹里缺少 ${rel}，请确认选的是中控的 _zhongkong 文件夹。`;
+      : `这个文件夹里缺少 ${rel}，请确认选的是 Yggdrasil 的 _zhongkong 文件夹。`;
     return { ok: false, missing: [rel], hint };
   }
   return { ok: true, home: cleaned };

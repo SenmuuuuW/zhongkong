@@ -163,7 +163,7 @@ test('各种失败原因说法：curl 网络退出码、断网文案、磁盘满
   assert.equal(wingetMissing.missingWinget, true);
   assert.match(wingetMissing.why, /winget/);
   assert.deepEqual(I.manualFor('git', 'win', wingetMissing), {
-    text: '打开下载页面安装 Git，装完重开中控',
+    text: '打开下载页面安装 Git，装完重开 Yggdrasil',
     command: '',
     url: 'https://git-scm.com/download/win',
   });
@@ -245,7 +245,7 @@ test('startInstall：不接 stdin、隐藏窗口、并发 409、成功补 PATH �
   missingChild.emit('close', 0, null);
   assert.ok(await until(() => I.getInstallState()?.status === 'failed'));
   const miss = I.getInstallState();
-  assert.equal(miss.why, '装完了却找不到 Claude Code，重开中控再检查一次');
+  assert.equal(miss.why, '装完了却找不到 Claude Code，重开 Yggdrasil 再检查一次');
   assert.equal(miss.manual.command, 'curl -fsSL https://claude.ai/install.sh | bash');
   assert.equal(events.at(-1).ok, false);
 
@@ -260,7 +260,7 @@ test('startInstall：不接 stdin、隐藏窗口、并发 409、成功补 PATH �
   });
   unkEmpty.emit('close', 0, null);
   assert.ok(await until(() => I.getInstallState()?.status === 'failed'));
-  assert.equal(I.getInstallState().why, '装完了却找不到 Antigravity，重开中控再检查一次');
+  assert.equal(I.getInstallState().why, '装完了却找不到 Antigravity，重开 Yggdrasil 再检查一次');
 
   const unkWithVer = makeFakeChild();
   I.startInstall('gemini', {
@@ -635,7 +635,7 @@ test('登录脚本与启动命令：带空格、单引号、中文、$ 路径转
   assert.match(macScript, /^#!\/bin\/bash\n/);
   assert.match(macScript, /^trap 'rm -f -- /m);
   assert.ok(macScript.includes(`${f.C.shQuote(macExe)} 'auth' 'login'`));
-  assert.equal(macScript.trim().split('\n').at(-1), "echo '登录好了就可以关掉这个窗口，回到中控'");
+  assert.equal(macScript.trim().split('\n').at(-1), "echo '登录好了就可以关掉这个窗口，回到 Yggdrasil'");
   if (process.platform !== 'win32') {
     fs.mkdirSync(specialDir, { recursive: true });
     fs.writeFileSync(macScriptPath, macScript, { mode: 0o700 });
@@ -655,7 +655,7 @@ test('登录脚本与启动命令：带空格、单引号、中文、$ 路径转
   assert.ok(!winScript.replace(/\r\n/g, '').includes('\n'));
   assert.ok(winScript.includes("& 'C:\\Program Files\\node.exe' 'C:\\Users\\Alice''s 中文\\dir\\codex.js' 'login'"));
   assert.ok(winScript.includes(`Remove-Item -LiteralPath 'C:\\Users\\Alice''s 中文\\dir\\登录-codex.ps1'`));
-  assert.ok(winScript.includes('登录好了就可以关掉这个窗口，回到中控'));
+  assert.ok(winScript.includes('登录好了就可以关掉这个窗口，回到 Yggdrasil'));
 
   const winGemini = I.buildWinLoginScript('gemini', { file: 'C:\\agy\\agy.exe', args: [] }, 'C:\\tmp\\登录-gemini.ps1', 'win');
   assert.ok(winGemini.includes("& 'C:\\agy\\agy.exe' 'login'"));

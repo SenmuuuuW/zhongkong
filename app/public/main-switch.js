@@ -639,7 +639,7 @@
         } else {
           lines.push(`已打开 ${toName}。在 ${toName} 里选「${projName}」文件夹，直接开始对话就行。`);
         }
-        if (r.needTrust) lines.push('它会问要不要信任中控的钩子，点信任。');
+        if (r.needTrust) lines.push('它会问要不要信任 Yggdrasil 的钩子，点信任。');
         feedback = h(
           'div',
           { class: 'msw-feedback' + (r.copyFailed ? ' is-warn' : ' is-ok'), role: 'status', 'aria-live': 'polite' },
@@ -648,7 +648,7 @@
         );
       } else if (r.how === 'link') {
         const lines = [r.prompt ? '第一句已经填好，按回车就行。' : `已打开 ${toName}。`];
-        if (r.needTrust) lines.push('它会问要不要信任中控的钩子，点信任。');
+        if (r.needTrust) lines.push('它会问要不要信任 Yggdrasil 的钩子，点信任。');
         feedback = h(
           'div',
           { class: 'msw-feedback is-ok', role: 'status', 'aria-live': 'polite' },
@@ -656,7 +656,7 @@
         );
       } else {
         const lines = [`已打开 ${toName}。`];
-        if (r.needTrust) lines.push('它会问要不要信任中控的钩子，点信任。');
+        if (r.needTrust) lines.push('它会问要不要信任 Yggdrasil 的钩子，点信任。');
         feedback = h(
           'div',
           { class: 'msw-feedback is-ok', role: 'status', 'aria-live': 'polite' },

@@ -141,7 +141,7 @@ function checkParents(home, rel, fs) {
   const parts = rel.split('/').slice(0, -1);
   for (let i = 1; i <= parts.length; i++) {
     const dir = parts.slice(0, i).join('/');
-    if (lstat(fs, path.join(home, dir))?.isSymbolicLink()) throw new Error(`「${dir}」是一个链接，指向中控外面，没有往里写`);
+    if (lstat(fs, path.join(home, dir))?.isSymbolicLink()) throw new Error(`「${dir}」是一个链接，指向 Yggdrasil 外面，没有往里写`);
   }
 }
 
@@ -211,7 +211,7 @@ function updateState({ bundleDir, home, fs = nodeFs, alive = pidAlive }) {
 // 先在旁边的临时文件夹里放齐，再整个改名过去：中途失败或被杀掉，home 都不会是半份
 function placeCode({ bundleDir, home, fs = nodeFs, platform = process.platform }) {
   const manifest = readManifest(bundleDir, { fs });
-  if (!manifest) throw new Error('软件里没带中控的代码，或者清单坏了');
+  if (!manifest) throw new Error('软件里没带 Yggdrasil 的代码，或者清单坏了');
   for (const f of manifest.files) checkPath(f.path);
 
   const st = lstat(fs, home);
@@ -294,7 +294,7 @@ async function ensureNode({ bundleDir, home, fs = nodeFs, platform = process.pla
   const manifest = readManifest(bundleDir, { fs });
   if (!manifest) throw new Error('软件里没带 Node，或者清单坏了');
   const dir = runtimeDir(home);
-  if (lstat(fs, dir)?.isSymbolicLink()) throw new Error('「runtime」是一个链接，指向中控外面，没有往里写');
+  if (lstat(fs, dir)?.isSymbolicLink()) throw new Error('「runtime」是一个链接，指向 Yggdrasil 外面，没有往里写');
   cleanOldNode(home, { fs });
   const target = path.join(dir, nodeName(platform));
   const have = lstat(fs, target) ? readJson(nodeInfoFile(home), fs)?.version : null;
@@ -479,7 +479,7 @@ function updateCode({ bundleDir, home, fs = nodeFs, platform = process.platform,
   const from = homeVersion(home, { fs });
   const next = readManifest(bundleDir, { fs });
   const to = next?.version || '';
-  if (!next) return { ok: false, from, to, reason: '软件里没带中控的代码，或者清单坏了', restored: true };
+  if (!next) return { ok: false, from, to, reason: '软件里没带 Yggdrasil 的代码，或者清单坏了', restored: true };
   if (readJson(updateFile(home), fs)?.status === 'running') {
     return { ok: false, from, to, reason: '上次更新到一半，还没还原', restored: false };
   }

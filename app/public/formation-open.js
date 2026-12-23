@@ -277,7 +277,7 @@ window.formationOpen = (host) => {
     // 没做成：已经换去看别的了，说清是哪一件（what）。403 是中控重开过，这一页用不了了，框里的字要先拿出来
     function explain(e, mine, what) {
       const text = !still(mine) ? `${what}：${e.message}`
-        : e.status === 403 ? '中控刚重开过。先把派活单复制出来，再刷新这一页。' : e.message;
+        : e.status === 403 ? '后台刚重启过。先把派活单复制出来，再刷新这一页。' : e.message;
       report(text, true, 6000);
     }
     function shut() {
