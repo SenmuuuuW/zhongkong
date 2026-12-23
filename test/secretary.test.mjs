@@ -348,7 +348,7 @@ test('rebuild 自动确认：只看 Contents/Info.plist 或 Contents/MacOS 可�
   assert.equal(C.getInbox(id).status, 'open');
 
   // 2) 只有 .app 目录本身修改时间晚于提醒且满 60 秒（里面没有 Info.plist 和 MacOS 可执行文件）：不关
-  const appDir = path.join(f.home, 'mac', 'dist', 'mac-arm64', '中控.app');
+  const appDir = path.join(f.home, 'mac', 'dist', 'mac-arm64', 'Yggdrasil.app');
   fs.mkdirSync(appDir, { recursive: true });
   const dirNewer = new Date(askedAt + 5000);
   fs.utimesSync(appDir, dirNewer, dirNewer);
@@ -360,7 +360,7 @@ test('rebuild 自动确认：只看 Contents/Info.plist 或 Contents/MacOS 可�
   const macosDir = path.join(contentsDir, 'MacOS');
   fs.mkdirSync(macosDir, { recursive: true });
   const plist = path.join(contentsDir, 'Info.plist');
-  const exe = path.join(macosDir, '中控');
+  const exe = path.join(macosDir, 'Yggdrasil');
   fs.writeFileSync(plist, '<plist/>');
   const older = new Date(askedAt - 5000);
   fs.utimesSync(plist, older, older);
@@ -379,6 +379,12 @@ test('rebuild 自动确认：只看 Contents/Info.plist 或 Contents/MacOS 可�
   fs.utimesSync(exe, new Date(exeAt), new Date(exeAt));
   assert.deepEqual(await S.checkAutoConfirm({ zkHome: f.home, nowMs: exeAt + 59_000 }), []);
   assert.equal(C.getInbox(id).status, 'open');
+
+  // 改名前打包的「中控.app」也认
+  const oldName = path.join(path.dirname(appDir), '中控.app');
+  fs.renameSync(appDir, oldName);
+  assert.equal(Math.round(S.latestDistAppMtime(f.home)), exeAt);
+  fs.renameSync(oldName, appDir);
 
   // 6) 晚于提醒且距最新文件修改时间满 60 秒：自动关掉、记动态、递话一次
   const confirmed = await S.checkAutoConfirm({ zkHome: f.home, nowMs: exeAt + 60_000 });
