@@ -105,7 +105,8 @@ test('Mac 参数逐字回归：三家在 buildCommand、seatCommand、meeting、
     '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit',
     // 改文件的工具不在放行名单里：写进去就能改副本以外的文件
     '--allowedTools', 'Read', 'Glob', 'Grep',
-    '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit',
+    // 最后一条拦的是自动记忆：Claude Code 自己放行那个文件夹
+    '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)',
     // 不读 settings.local.json：中控在那里面放行了中控目录
     '--setting-sources', 'user,project',
   ]);

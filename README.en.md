@@ -12,9 +12,9 @@ Claude Code, Codex and Antigravity each get a seat. You talk to one project mana
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-65-6f7dff?style=flat-square&labelColor=2b3054" alt="version 65"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-400%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="400+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-66-6f7dff?style=flat-square&labelColor=2b3054" alt="version 66"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-5b6478?style=flat-square&labelColor=2b3054" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-2ea44f?style=flat-square&labelColor=2b3054" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f7dff?style=flat-square&labelColor=2b3054" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-2ea44f?style=flat-square&labelColor=2b3054&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
-[Quick start](#quick-start) · [Five ideas](#five-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
+[Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
 </div>
 
@@ -33,6 +33,7 @@ Work with several AIs at once and you end up as their messenger: copying between
 | | A few AI windows | With ZhongKong |
 | --- | --- | --- |
 | **Handing out work** | Copy, paste, repeat | Say it once; the project manager splits and assigns it |
+| **How many AIs to use** | Go by feel, open a few more | See what makes the job hard, pick a formation, get a one-page receipt at the end |
 | **Checking progress** | Ask in every window | One page shows who is on what, and how far along |
 | **Quota runs out** | Wait, or start over with another AI | If another AI is free, a stand-in continues in the same copy of the code |
 | **Changing code** | AIs overwrite each other’s edits | Each works in its own copy, merged only once it passes |
@@ -58,9 +59,38 @@ In the afternoon, an orange number lights up on the pill at the edge of your scr
 
 By evening the changes are checked, reviewed and merged. You can look up who did each step and the reasons behind recorded decisions. If you don’t like a merge, you can undo it.
 
-## Five ideas
+## Six ideas
 
-### 1. You hire a role, not a model
+### 1. If one AI can finish it, don’t send two
+
+More AIs isn’t always better. It depends on what makes the job hard. ZhongKong has four ready-made formations (阵型): pick a task, pick a formation, click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
+
+| Formation | How it works | Use it for |
+| --- | --- | --- |
+| **Solo** (单挑) | One AI does it from start to finish | Jobs that aren’t hard. Start here |
+| **Write-review-fix** (写审改) | One writes, one reviews, then one round of fixes; writer and reviewer can be different AIs | Jobs you can’t afford to get wrong |
+| **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept | Jobs where tests can tell right from wrong |
+| **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once | Jobs that split into unrelated pieces |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-loop-dark.webp">
+  <img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
+</picture>
+
+We asked a swarm to add sign-in, sign-up and password-reset pages to a small website. The lead saw that all three shared the same styles and validation script, so each clone would only be copying the same thing. It wrote them itself. Then we asked for the home page in English, Japanese and Korean. Those had nothing to do with each other, so three clones went to work at once.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/formation-swarm-dark.webp">
+  <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
+</picture>
+
+We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
+
+The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
+
+Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm for now. Each run stops at 3 million tokens by default, and finished work is kept.
+
+### 2. You hire a role, not a model
 
 “Back-end engineer” is a job with a description and a standard for what counts as done. Codex may sit in that chair today, Antigravity or Claude Code tomorrow. If one of them is having a bad day, switch it off in a click and the work it was assigned moves to the others. Save a line-up you like and bring it back any time. When you’re unsure, have several AIs do the same task separately and compare.
 
@@ -71,7 +101,7 @@ Each has its own look: orange-haired Claude Code, silver-haired Codex with horns
   <img src="docs/team.webp" alt="Team page: every role has its own badge" width="100%">
 </picture>
 
-### 2. Someone drops out, the work goes on
+### 3. Someone drops out, the work goes on
 
 Running out of quota isn’t an accident. It happens every day. There are four layers of cover:
 
@@ -85,7 +115,7 @@ Running out of quota isn’t an accident. It happens every day. There are four l
   <img src="docs/time.webp" alt="Timeline: the back-end engineer is rate-limited and a stand-in takes over" width="100%">
 </picture>
 
-### 3. Small things don’t bother you, big things can be undone
+### 4. Small things don’t bother you, big things can be undone
 
 | Decision | For example | What happens |
 | --- | --- | --- |
@@ -102,7 +132,7 @@ Everything waiting on you, from every project, sits on one page. Click an option
   <img src="docs/overview.webp" alt="Overview: everything waiting on you across all projects" width="100%">
 </picture>
 
-### 4. Work lives on a map, not at the bottom of a chat
+### 5. Work lives on a map, not at the bottom of a chat
 
 Each task is a card. From left to right you see what’s in progress, what’s ready, what’s next and what comes later, with lines showing what waits for what. Switch to the by-person view (按人) and drag a card to another row to change its owner, or freeze it if it shouldn’t start yet. Several chats can push the same project forward, and a task claimed by one won’t be repeated by another.
 
@@ -111,7 +141,7 @@ Each task is a card. From left to right you see what’s in progress, what’s r
   <img src="docs/flow.webp" alt="Task map: in progress, next and later from left to right, with finished work tucked away on the left" width="100%">
 </picture>
 
-### 5. Nobody signs off their own work
+### 6. Nobody signs off their own work
 
 Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: ZhongKong has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and only changes you can’t afford to get wrong go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
 
@@ -128,7 +158,7 @@ Every coding role works in an isolated copy that is merged only after it passes.
 
 For a hard call, pull several roles into the **meeting room**. You get minutes afterwards, and the items you tick go straight onto the task map.
 
-A new installation uses these defaults when all three tools are available. Existing role settings are preserved.
+A new installation uses these defaults when all three tools are available. Existing role settings are preserved. When a newer model in the same series comes out, roles you haven’t pinned move to it, and you can undo that.
 
 | Tool | Roles and default models |
 | --- | --- |
@@ -180,7 +210,7 @@ You’ll need:
 
 - A Mac, or a Windows 10 1809 (Build 17763) / Windows 11 PC (Windows support is currently in **beta**, runs natively without WSL).
 - The [Claude desktop app](https://claude.com/download) and a Claude subscription. Claude Code plays the project manager.
-- Codex (sign in with ChatGPT) and Antigravity (sign in with Google) are recommended. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
+- Codex (sign in with ChatGPT) is recommended. Antigravity (sign in with Google) works too, but read “Could my account get suspended?” in the FAQ below first. You can start without them: later, click “安装” (Install) next to either one in the right column, and it switches on once you’ve signed in.
 
 ### Mac
 
@@ -299,7 +329,9 @@ ZhongKong itself is free. If you sign in as described in Quick start, it uses th
 
 Nobody can promise it won’t. ZhongKong only starts the three official command-line tools under your own sign-in. It doesn’t read login tokens or call their APIs directly.
 
-The three companies word it differently (checked 2026-12-21). Antigravity’s [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet one forum user was suspended after running it from their own script, and no reason was made public. Codex and Claude Code don’t say which side a local tool like this falls on. Don’t start with an account you can’t afford to lose, and send one job at a time at first. You can turn any of the three off on the Roles page (职位).
+**Be careful with Antigravity: our own account was suspended on December 23, 2026.** Its [terms](https://antigravity.google/terms) allow other tools to call the unmodified `agy`, yet forum users have been suspended after doing just that, and no reason was made public. Only Antigravity is affected, not the whole Google account. You can appeal, but [only once per account](https://github.com/google-antigravity/antigravity-cli/issues/1597). Don’t connect an account you can’t afford to lose.
+
+Codex and Claude Code don’t say which side a local tool like this falls on (checked 2026-12-21). So far we’ve had no warnings or suspensions from either. Send one job at a time at first. You can turn any of the three off on the Team page (团队), and ZhongKong stops calling it in the background too.
 
 Sources and safer habits are in [the reply to issue 1](https://github.com/SenmuuuuW/zhongkong/issues/1) (in Chinese).
 
