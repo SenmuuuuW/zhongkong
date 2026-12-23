@@ -10,6 +10,14 @@ const { spawn, execFileSync } = require('child_process');
 const P = require('./platform.js');
 const B = require('./bundle.js');
 
+// 软件改名叫 Yggdrasil 以后，设置还放在原来的文件夹（叫「中控」）里：老用户换上新软件什么都不丢，
+// 新旧两个软件也不会同时开着。要在用到这个文件夹之前就定好
+const SETTINGS_DIR = path.join(app.getPath('appData'), '中控');
+try {
+  fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+} catch {}
+app.setPath('userData', SETTINGS_DIR);
+
 if (P.IS_WIN) {
   app.setAppUserModelId('local.zhongkong.app');
 }
@@ -512,8 +520,8 @@ function showTrayHintOnce() {
   if (typeof tray.displayBalloon === 'function') {
     try {
       tray.displayBalloon({
-        title: '中控还在后台运行',
-        content: '点一下右下角托盘图标可重新打开，右键可退出中控。',
+        title: 'Yggdrasil 还在后台运行',
+        content: '点一下右下角托盘图标可重新打开，右键可退出。',
       });
     } catch {}
   }
@@ -540,7 +548,7 @@ function createWindow() {
       height: bounds.height,
       minWidth: 980,
       minHeight: 620,
-      title: '中控',
+      title: 'Yggdrasil',
       icon: appIconPath(),
       titleBarStyle: 'hidden',
       titleBarOverlay: P.titleBarOverlayForTheme(dark),
@@ -575,7 +583,7 @@ function createWindow() {
       height: 900,
       minWidth: 980,
       minHeight: 620,
-      title: '中控',
+      title: 'Yggdrasil',
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 22, y: 22 },
       transparent: true,
@@ -782,7 +790,7 @@ function refreshTrayMenu() {
   const autoLaunch = getAutoLaunch();
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: '打开中控', click: () => showMainWindow() },
+      { label: '打开 Yggdrasil', click: () => showMainWindow() },
       {
         label: '显示侧边胶囊',
         type: 'checkbox',
@@ -800,7 +808,7 @@ function refreshTrayMenu() {
       },
       { type: 'separator' },
       {
-        label: '退出中控',
+        label: '退出 Yggdrasil',
         click: () => {
           isQuitting = true;
           app.quit();
@@ -814,7 +822,7 @@ function createTray() {
   if (!P.IS_WIN || (tray && !tray.isDestroyed())) return;
   const img = nativeImage.createFromPath(appIconPath());
   tray = new Tray(img);
-  tray.setToolTip('中控');
+  tray.setToolTip('Yggdrasil');
   tray.on('click', () => showMainWindow());
   refreshTrayMenu();
 }
@@ -824,12 +832,12 @@ function buildMenu() {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
-          label: '中控',
+          label: 'Yggdrasil',
           submenu: [
             { label: '在文件资源管理器中打开 _zhongkong', click: () => shell.openPath(ZK) },
             { type: 'separator' },
             {
-              label: '退出中控',
+              label: '退出 Yggdrasil',
               accelerator: 'CmdOrCtrl+Q',
               click: () => {
                 isQuitting = true;
@@ -873,17 +881,17 @@ function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: '中控',
+        label: 'Yggdrasil',
         submenu: [
-          { role: 'about', label: '关于中控' },
+          { role: 'about', label: '关于 Yggdrasil' },
           { type: 'separator' },
           { label: '在访达中显示 _zhongkong', click: () => shell.openPath(ZK) },
           { type: 'separator' },
-          { role: 'hide', label: '隐藏中控' },
+          { role: 'hide', label: '隐藏 Yggdrasil' },
           { role: 'hideOthers', label: '隐藏其他' },
           { role: 'unhide', label: '全部显示' },
           { type: 'separator' },
-          { role: 'quit', label: '退出中控' },
+          { role: 'quit', label: '退出 Yggdrasil' },
         ],
       },
       {

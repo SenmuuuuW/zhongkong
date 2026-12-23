@@ -605,7 +605,7 @@ const cp = require('child_process');
 cp.execFileSync = () => { throw new Error('测试里不跑'); };
 cp.spawn = (cmd, args, opts) => end({ start: opts.cwd });
 const app = {
-  isPackaged: o.packaged, getPath: () => o.userData, requestSingleInstanceLock: () => true, isReady: () => true,
+  isPackaged: o.packaged, getPath: () => o.userData, setPath() {}, requestSingleInstanceLock: () => true, isReady: () => true,
   whenReady: () => Promise.resolve(), setAppUserModelId() {}, setAsDefaultProtocolClient() {}, on() {}, quit: () => end({ quit: true }),
 };
 const dialog = {

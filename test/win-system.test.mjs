@@ -273,6 +273,9 @@ test('secretary Windows rebuild：文案内涵与安装目录版本/修改时间
     version: '0.2.1',
     installLocation: 'C:\\Users\\Alice\\AppData\\Local\\Programs\\中控',
   });
+  // 改名以后的也认；同名的别家软件不认
+  assert.equal(parseWinUninstallReg(regOut.replace('中控 0.2.1', 'Yggdrasil 67.0.0')).displayName, 'Yggdrasil 67.0.0');
+  assert.equal(parseWinUninstallReg(regOut.replace('中控 0.2.1', 'Yggdrasil Network')), null);
 
   const cands = winInstallCandidates({
     env: { LOCALAPPDATA: 'C:\\Users\\A\\AppData\\Local', ProgramFiles: 'C:\\Program Files' },

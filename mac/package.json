@@ -1,8 +1,8 @@
 {
   "name": "zhongkong",
-  "productName": "中控",
+  "productName": "Yggdrasil",
   "version": "0.2.0",
-  "description": "管 Claude Code、Codex、Antigravity 一起干活的中控",
+  "description": "Yggdrasil：让 Claude Code、Codex、Antigravity 一起干活",
   "main": "main.js",
   "private": true,
   "license": "MIT",
@@ -20,12 +20,12 @@
   },
   "build": {
     "appId": "local.zhongkong.app",
-    "productName": "中控",
+    "productName": "Yggdrasil",
     "files": ["main.js", "platform.js", "bundle.js", "sidebar-preload.js", "sidebar-size.js", "icon.png", "zk-home.json", "package.json"],
     "extraResources": [{ "from": "bundle", "to": "bundle" }],
     "afterPack": "./after-pack.js",
     "directories": { "output": "dist" },
-    "protocols": [{ "name": "中控", "schemes": ["zhongkong"] }],
+    "protocols": [{ "name": "Yggdrasil", "schemes": ["zhongkong"] }],
     "mac": {
       "target": "dir",
       "category": "public.app-category.developer-tools",
@@ -34,6 +34,7 @@
       "darkModeSupport": true
     },
     "win": {
+      "executableName": "中控",
       "target": [
         {
           "target": "nsis",
@@ -49,7 +50,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "中控",
+      "shortcutName": "Yggdrasil",
       "installerLanguages": ["zh_CN"],
       "language": "2052",
       "deleteAppDataOnUninstall": false,
