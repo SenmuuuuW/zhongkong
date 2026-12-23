@@ -276,7 +276,8 @@
     const b = home.getBoundingClientRect(), right = picked || root.dataset.side ? 356 : 0, w = Math.max(320, b.width - right), cx = b.left + w / 2, tall = innerHeight - 40;
     scene.view('overview', { x: cx / innerWidth * 2 - 1, y: 0.035, span: Math.max(1, tall / w * 1.12) });
   }
-  const real = showPage; showPage = function (p) { real(p); if (p !== 'overview' && picked) { picked = null; panel.hidden = true; } aim(); point(null); };
+  const real = showPage; const hint = () => { for (const t of document.querySelectorAll('.card-head .head-title')) { const h = t.querySelector('h1'), q = t.querySelector('.sub'); if (h && q) h.title = q.textContent; } }; // 说明不占地方，停在标题上看
+  showPage = function (p) { real(p); hint(); if (p !== 'overview' && picked) { picked = null; panel.hidden = true; } aim(); point(null); };
   addEventListener('resize', () => requestAnimationFrame(aim));
   const PANES = [['.side', 0.66, 5, 1], ['.main > .card', 0.86, 5, 1], ['#hud', 0.84, 5, 1], ['#meetSide', 0.84, 5, 1], ['.yg-panel', 0.80, 5, 1], ['.yg-ask', 0.58, 4, 0.8]];
   scene.panels = () => { const out = []; for (const [q, tint, frost, shade] of PANES) for (const e of document.querySelectorAll(q)) { if (e.hidden) continue; const c = getComputedStyle(e); if (c.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; out.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: parseFloat(c.borderTopLeftRadius) || 0, tint, frost, shade }); } return out; };
