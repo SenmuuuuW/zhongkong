@@ -84,6 +84,8 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
   <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 </picture>
 
+We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
+
 The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
 
 Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm for now. Each run stops at 3 million tokens by default, and finished work is kept.
