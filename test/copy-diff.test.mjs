@@ -9,7 +9,7 @@ import { api, fakeGit, until } from './fixture.mjs';
 import { setup } from './formation-fixture.mjs';
 
 const ID = 'cx-1222-000000-0001';
-const ENV = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'PATH', 'PATHEXT'];
+const ENV = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'PATH', 'PATHEXT', 'GIT_CONFIG_VALUE_0'];
 
 // 按名字写一批文件，null 是删掉
 function write(dir, files) {
@@ -78,9 +78,13 @@ function slowGit(f, which) {
 
 const rows = (n, text = '') => Array.from({ length: n }, (_, i) => `第 ${i + 1} 行${text}\n`).join('');
 const png = (n) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, n]);
-const item = (name, state, add, del, more) => ({ path: name, state, add, del, test: false, cut: 0, ...more });
+const item = (name, state, add, del, more) => ({ path: name, state, add, del, test: false, cut: 0, long: 0, ...more });
 // 一个文件一段，每段是一行行的
 const sections = (diff) => diff.split(/^(?=diff --git )/m).map((part) => part.replace(/\n$/, '').split('\n'));
+// 没放全的，写在这个文件末尾的话
+const cutNote = (n) => `（这个文件太长，还有 ${n} 行没放进来）`;
+const longNote = (n) => `（有 ${n} 行太长，只放了前面 2000 个字）`;
+const long = (char) => '+' + char.repeat(1999) + '…'; // 一行全是同一个字，截短以后的样子。前面的加号也算一个字
 
 test('没超长的，diff 和直接跑 git diff 一字不差；每个文件一项：新加、改了、删了、改名，图片没有行数，测试文件标出来', async (t) => {
   const f = await copy(t, {
@@ -136,44 +140,50 @@ test('太长的文件只放前面一段，写清还有几行没放进来；别�
   const { code, diff, tree, files } = await f.look();
   assert.equal(code, 200);
   const [all, got] = [f.raw(tree), diff].map(sections);
-  const note = (n) => `（这个文件太长，还有 ${n} 行没放进来）`;
-  assert.deepEqual(got[0], [...all[0].slice(0, 2000), note(3006)]);
+  assert.deepEqual(got[0], [...all[0].slice(0, 2000), cutNote(3006)]);
   // 这个是先到 200 KB 的：再放一行就超了
   const kept = got[2].length - 1;
   const size = (n) => Buffer.byteLength(all[2].slice(0, n).join('\n') + '\n');
   assert.ok(size(kept) <= 200 * 1024 && size(kept + 1) > 200 * 1024, `放了 ${kept} 行，${size(kept)} 字节`);
-  assert.deepEqual(got[2], [...all[2].slice(0, kept), note(1006 - kept)]);
+  assert.deepEqual(got[2], [...all[2].slice(0, kept), cutNote(1006 - kept)]);
   assert.deepEqual([got.length, got[1], got[3]], [4, all[1], all[3]]);
   assert.deepEqual(files.map((x) => [x.path, x.add, x.del, x.cut]),
     [['1 行多.txt', 5000, 0, 3006], ['2 小的.txt', 1, 1, 0], ['3 字多.txt', 1000, 0, 1006 - kept], ['4 刚好.txt', 1994, 0, 0]]);
 });
 
-test('一行特别长的截到 2000 个字，后面的行照样在；改动文字超过 64 MB 也看得了', async (t) => {
+test('一行特别长的截到 2000 个字，末尾写清截短了几行，后面的行照样在；改动文字超过 64 MB 也看得了', async (t) => {
   const f = await copy(t);
+  const wide = '宽'.repeat(3000) + '\n';
   f.put({
     '1 压缩过.js': Buffer.concat([Buffer.alloc(65 * 1024 * 1024, 'x'), Buffer.from('\n短的\n')]),
     '2 中文.txt': '字'.repeat(100000), '3 表情.txt': '😀'.repeat(2100), '4 刚好.txt': 'y'.repeat(1999) + '\n',
+    '5 又长又多.txt': wide.repeat(2) + rows(3000) + wide,
   });
   const { code, diff, files } = await f.look();
   assert.equal(code, 200);
-  const long = (char) => '+' + char.repeat(1999) + '…'; // 前面的加号也算一个字
   const noEnd = '\\ No newline at end of file';
-  assert.deepEqual(sections(diff).map((part) => part.slice(6)),
-    [[long('x'), '+短的'], [long('字'), noEnd], [long('😀'), noEnd], ['+' + 'y'.repeat(1999)]]);
-  assert.deepEqual(files.map((x) => [x.add, x.cut]), [[2, 0], [1, 0], [1, 0], [1, 0]]);
+  const got = sections(diff).map((part) => part.slice(6));
+  assert.deepEqual(got.slice(0, 4),
+    [[long('x'), '+短的', longNote(1)], [long('字'), noEnd, longNote(1)], [long('😀'), noEnd, longNote(1)], ['+' + 'y'.repeat(1999)]]);
+  // 行数也太多的，先说还有几行，再说截短了几行。最后那一行没放进来，不算截短
+  assert.deepEqual(got[4],
+    [long('宽'), long('宽'), ...rows(1992).trimEnd().split('\n').map((line) => '+' + line), cutNote(1009), longNote(2)]);
+  assert.deepEqual(files.map((x) => [x.add, x.cut, x.long]), [[2, 0, 1], [1, 0, 1], [1, 0, 1], [1, 0, 0], [3003, 1009, 2]]);
 });
 
-test('加起来太多：放不下的文件只留一行，排在它后面的再小也一样', async (t) => {
+test('加起来太多：放不下的文件只留一行，也不说截短了几行；排在它后面的再小也一样', async (t) => {
   const f = await copy(t);
   const names = Array.from({ length: 12 }, (_, i) => `大 ${String(i + 1).padStart(2, '0')}.txt`);
-  const big = ('x'.repeat(500) + '\n').repeat(400); // 一个约 196 KB，10 个放得下，11 个就过 2 MB 了
+  // 一个约 198 KB，10 个放得下，11 个就过 2 MB 了。内容的第一行特别长，前面有 6 行：diff --git、new file mode、index、---、+++、@@
+  const big = 'y'.repeat(3000) + '\n' + ('x'.repeat(500) + '\n').repeat(399);
   f.put(Object.fromEntries([...names.map((name) => [name, big]), ['小的.txt', '一行\n']]));
   const { code, diff, tree, files } = await f.look();
   assert.equal(code, 200);
   const [all, got] = [f.raw(tree), diff].map(sections);
-  assert.deepEqual(got.slice(0, 10), all.slice(0, 10));
+  assert.deepEqual(got.slice(0, 10), all.slice(0, 10).map((part) => [...part.with(6, long('y')), longNote(1)]));
   assert.deepEqual(got.slice(10), all.slice(10).map(([head]) => [head, '（改动太多，这个文件没放进来）']));
-  assert.deepEqual(files.map((x) => [x.path, x.add, x.cut]), [...names.map((name, i) => [name, 400, i < 10 ? 0 : 405]), ['小的.txt', 1, 6]]);
+  assert.deepEqual(files.map((x) => [x.path, x.add, x.cut, x.long]),
+    [...names.map((name, i) => [name, 400, ...(i < 10 ? [0, 1] : [405, 0])]), ['小的.txt', 1, 6, 0]]);
 });
 
 test('看改动、收下要算很久的时候，别的请求照常马上返回', async (t) => {
@@ -241,14 +251,49 @@ test('git 一直不返回：到时候停掉、报错，临时文件清干净；�
   assert.deepEqual(left(), []);
 });
 
-test('用户自己的 git 设了带颜色、换别的工具来比、不认改名、不写 a/ b/：看到的还是平常的样子', async (t) => {
-  const f = await copy(t, { '旧名字.txt': rows(10) });
-  f.put({ 'a.txt': '改了\n', '旧名字.txt': null, '新名字.txt': rows(10) });
+test('用户自己的 git 怎么设，看到的都是平常的样子：带颜色、换别的工具来比、不认改名、不写 a/ b/、不看子模块、先转成别的文字再比', async (t) => {
+  const f = await copy(t, { '.gitattributes': '*.dat diff=zk\n', 'b.dat': '原来\n', '旧名字.txt': rows(10) });
+  f.put({ 'a.txt': '改了\n', 'b.dat': '改了\n', '旧名字.txt': null, '新名字.txt': rows(10) });
+  f.initRepo(path.join(f.worktree, '子模块'));
   const before = await f.look();
-  assert.deepEqual(before.files.map((x) => [x.path, x.state]), [['a.txt', 'changed'], ['新名字.txt', 'renamed']]);
-  fs.writeFileSync(path.join(f.root, '.gitconfig'), '[color]\n\tui = always\n[diff]\n\texternal = zk-no-such-tool\n\trenames = false\n\tnoprefix = true\n');
-  assert.notEqual(f.raw(before.tree), before.diff, '这份设置没起作用，测不出什么');
-  assert.deepEqual(await f.look(), before);
+  assert.deepEqual(before.files.map((x) => [x.path, x.state]),
+    [['a.txt', 'changed'], ['b.dat', 'changed'], ['子模块', 'added'], ['新名字.txt', 'renamed']]);
+  assert.equal(before.diff, f.raw(before.tree));
+  for (const [what, config] of [
+    ['带颜色', '[color]\n\tui = always'],
+    ['换别的工具来比', '[diff]\n\texternal = zk-no-such-tool'],
+    ['不认改名', '[diff]\n\trenames = false'],
+    ['不写 a/ b/', '[diff]\n\tnoprefix = true'],
+    ['不看子模块', '[diff]\n\tignoreSubmodules = all'],
+    ['先转成别的文字再比', '[diff "zk"]\n\ttextconv = git hash-object'],
+  ]) {
+    fs.writeFileSync(path.join(f.root, '.gitconfig'), config + '\n');
+    assert.notEqual(f.raw(before.tree), before.diff, `${what}：这份设置没起作用，测不出什么`);
+    assert.deepEqual(await f.look(), before, what);
+  }
+});
+
+test('treeOf 和 checkTree 算出来的指纹一样：跟踪以后又忽略的、CRLF 换行的、加了可执行权限的、删掉的、没提交的新文件；开着 autocrlf 也一样', async (t) => {
+  const f = await copy(t, {
+    '.gitattributes': '*.txt text\n', '1 又忽略了.log': '一\n', '2 换行.txt': '一\n', '3 加了权限.sh': '一\n', '4 删掉.md': '一\n',
+  });
+  f.put({ '.gitignore': '*.log\n', '1 又忽略了.log': '二\n', '2 换行.txt': '二\r\n', '4 删掉.md': null, '5 新的.md': '新的\r\n' });
+  const win = platformName() === 'win'; // Windows 上没有可执行权限，只少这一样
+  if (!win) fs.chmodSync(path.join(f.worktree, '3 加了权限.sh'), 0o755);
+  const { treeOf } = await f.mod('copy-diff');
+  const trees = [];
+  for (const autocrlf of ['false', 'true']) {
+    process.env.GIT_CONFIG_VALUE_0 = autocrlf; // core.autocrlf 是在 fixture.mjs 里用环境变量定的
+    trees.push(await treeOf(f.worktree));
+    assert.equal(trees.at(-1), f.C.checkTree(f.worktree),
+      `core.autocrlf=${autocrlf} 时不一样了：lib/core.mjs 的 checkTree 和 lib/copy-diff.mjs 的 treeOf 要改一起改`);
+  }
+  // 几样都真的算进了指纹，autocrlf 也真的起了作用，上面才不是白比
+  assert.deepEqual((await f.look()).files.map((x) => [x.path, x.state]), [
+    ['.gitignore', 'added'], ['1 又忽略了.log', 'changed'], ['2 换行.txt', 'changed'],
+    ...(win ? [] : [['3 加了权限.sh', 'changed']]), ['4 删掉.md', 'deleted'], ['5 新的.md', 'added'],
+  ]);
+  assert.notEqual(trees[0], trees[1]);
 });
 
 test('没有改动时 files 是空的；审查单、处理过的、副本不在了的只有 diff', async (t) => {
