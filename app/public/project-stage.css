@@ -2,7 +2,7 @@
 :root {
   --stage-wait: #d05e0a;
 }
-@media (prefers-color-scheme: dark) {
+@media all {
   :root {
     --stage-wait: #f59042;
   }

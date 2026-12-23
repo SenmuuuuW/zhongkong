@@ -1,0 +1,260 @@
+/* Yggdrasil 的外观。排在所有样式后面，只换颜色、材质、字和总览的排法，不动各页的结构。
+   面板本身是透明的：玻璃的折射、磨砂和高光边由 ygg-scene.js 画在背后那张画布上，光从树那边来。
+   画不出来的机器（html.no-gl）退回普通的 CSS 磨砂。 */
+:root {
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  --carve: Optima, "Palatino Nova", "Palatino Linotype", Candara, var(--serif);
+  --wall: #050b0d;
+  --glass: rgba(170, 214, 204, 0.045);
+  --glass-strong: rgba(190, 226, 214, 0.085);
+  --glass-edge: rgba(214, 236, 222, 0.10);
+  --glass-shade: rgba(0, 4, 6, 0.5);
+  --card: #0d1618;
+  --sunk: rgba(176, 214, 204, 0.055);
+  --hover: rgba(190, 226, 214, 0.065);
+  --line: rgba(196, 226, 214, 0.085);
+  --line2: rgba(200, 228, 216, 0.17);
+  --ink: #e9ece6;
+  --ink2: #aab3ae;
+  --ink3: #89938e;
+  --accent: #d9bd74;
+  --accent-soft: rgba(217, 189, 116, 0.13);
+  --claude: #e2723a;
+  --codex: #2aa9bd;
+  --gemini: #8f78f0;
+  --user: #d9bd74;
+  --st-todo: #82908a;
+  --st-doing: #7cc7d6;
+  --st-review: #dba24a;
+  --st-done: #7fb98a;
+  --st-blocked: #e0685c;
+  --frozen: #7cc7d6;
+  --q-ok: #7fb98a;
+  --q-warn: #dbb04a;
+  --q-hot: #e0685c;
+  --r-card: 20px;
+  --r-panel: 20px;
+  --r-ctl: 9px;
+}
+html, body { background: #050b0d; }
+html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
+#yggCanvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+.no-gl #yggCanvas { display: none; }
+.app { position: relative; z-index: 1; grid-template-columns: 212px minmax(0, 1fr) 300px; gap: 12px; padding: 12px; }
+
+/* ---------- 面板：材质交给画布 ---------- */
+:is(.side, .hud).glass, html.is-app:not([data-platform="win"]) :is(.side, .hud).glass, .main > .card { background: none; border: 0; box-shadow: none; border-radius: var(--r-panel); }
+:root:not(.gl-on) :is(.side, .hud).glass, :root:not(.gl-on) .main > .card { background: rgba(14, 24, 26, 0.86); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+/* 浮在内容上面的（菜单、弹窗、抽屉）还是得自己磨砂 */
+.menu.glass, .glass-dlg, .job-sheet { background: rgba(15, 25, 27, 0.80); backdrop-filter: blur(26px) saturate(1.35); -webkit-backdrop-filter: blur(26px) saturate(1.35); border: 1px solid var(--glass-edge); box-shadow: inset 0 1px 0 rgba(226, 240, 226, 0.13), 0 24px 70px rgba(0, 3, 5, 0.6); }
+.glass-dlg::backdrop { background: rgba(3, 8, 9, 0.55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+
+/* ---------- 字：标题用宋体，像刻上去的；数字和正文照旧，好读 ---------- */
+.head-title h1, .glass-dlg h3, .yg-head h1, .yg-sheet h2 { font-family: var(--carve); font-weight: 600; letter-spacing: 0.02em; }
+.head-title h1 { font-size: 21px; }
+.card-head { min-height: 62px; padding-left: 24px; }
+.hud-title, .side-proj-name { font-weight: 500; letter-spacing: 0; }
+
+/* ---------- 左栏 ---------- */
+.yg-brand { display: flex; align-items: center; gap: 11px; padding: 8px 10px 18px; }
+.yg-brand img { flex: none; display: block; } .yg-word { transform: translateY(1.5px); }
+.side-item { border-radius: 9px; color: var(--ink2); transition: color 0.18s, background 0.18s; }
+.side-item:hover { color: var(--ink); }
+.side-item.on { color: var(--ink); background: linear-gradient(180deg, rgba(226, 240, 222, 0.135), rgba(226, 240, 222, 0.06)); box-shadow: inset 0 1px 0 rgba(236, 244, 226, 0.2), inset 0 0 0 1px rgba(226, 240, 222, 0.05), 0 2px 8px rgba(0, 4, 6, 0.35); }
+.side-item.on .i { color: var(--accent); }
+.side-item .count { background: var(--accent); color: #1a1608; }
+
+/* ---------- 按钮：凸出来的一小片玻璃，按下去会陷 ---------- */
+.btn { background: linear-gradient(180deg, rgba(226, 240, 226, 0.115), rgba(226, 240, 226, 0.05)); border: 0; box-shadow: inset 0 1px 0 rgba(236, 246, 232, 0.17), inset 0 0 0 1px rgba(226, 240, 226, 0.055), 0 1px 3px rgba(0, 4, 6, 0.4); color: var(--ink); transition: background 0.16s, transform 0.08s, box-shadow 0.16s; }
+.btn:hover { background: linear-gradient(180deg, rgba(226, 240, 226, 0.17), rgba(226, 240, 226, 0.085)); }
+.btn:active { transform: translateY(0.5px); box-shadow: inset 0 1px 4px rgba(0, 4, 6, 0.55); }
+.btn.primary { background: linear-gradient(180deg, #e6cd8b, #c9a95c); color: #1d1806; box-shadow: inset 0 1px 0 rgba(255, 250, 226, 0.65), 0 2px 10px rgba(0, 4, 6, 0.45); }
+.btn.primary:hover { background: linear-gradient(180deg, #efd89a, #d3b468); }
+.seg { background: rgba(0, 6, 8, 0.32); box-shadow: inset 0 1px 3px rgba(0, 3, 5, 0.6), inset 0 0 0 1px rgba(196, 226, 214, 0.05); }
+.seg button.on { background: linear-gradient(180deg, rgba(226, 240, 222, 0.2), rgba(226, 240, 222, 0.1)); color: var(--ink); box-shadow: inset 0 1px 0 rgba(236, 246, 226, 0.24), 0 1px 4px rgba(0, 4, 6, 0.5); }
+
+/* ---------- 总览：树就是操作台。平时只有名字和一行输入，点了哪里右边才出来 ---------- */
+#yggHome, .yg-swap, .yg-panel { display: none; }
+[data-page="overview"] .app { grid-template-columns: 208px minmax(0, 1fr) 344px; }
+[data-page="overview"] .side { grid-area: 1 / 1; }
+[data-page="overview"] #yggHome { display: block; grid-area: 1 / 2 / auto / 4; position: relative; min-width: 0; margin: -12px -12px -12px 0; user-select: none; -webkit-user-select: none; }
+[data-page="overview"] :is(.main, #hud), [data-page="overview"] .yg-panel:not([hidden]) { grid-area: 1 / 3; z-index: 2; }
+[data-page="overview"] .yg-panel:not([hidden]) { display: block; }
+[data-page="overview"]:not([data-side="now"]) .main, [data-page="overview"]:not([data-side="team"]) #hud { visibility: hidden; pointer-events: none; }
+[data-page="overview"] #hud .hud-scroll { padding-top: 50px; }
+[data-page="overview"] #overviewView .card-head { padding: 8px 14px 6px 18px; min-height: 54px; border: 0; justify-content: flex-start; }
+[data-page="overview"] #overviewView .head-title { display: none; }
+[data-page="overview"] #overviewView .head-acts { flex: none; }
+[data-page="overview"] .yg-swap { display: flex; gap: 2px; grid-area: 1 / 3; justify-self: end; align-self: start; margin: 12px 12px 0 0; z-index: 3; }
+.yg-panel:not([hidden]) ~ .yg-swap { visibility: hidden; }
+.yg-swap button { border: 0; background: none; padding: 5px 11px; border-radius: 9px; font-size: 13px; color: var(--ink2); transition: color 0.16s, background 0.16s; }
+.yg-swap button:hover { color: var(--ink); }
+.yg-swap button.on { color: var(--ink); background: rgba(226, 236, 230, 0.10); }
+
+.yg-head { position: absolute; z-index: 2; left: 20px; top: 20px; max-width: 340px; pointer-events: none; }
+.yg-say { display: block; margin: 0; padding: 0; border: 0; background: none; text-align: left; font: 600 25px/1.3 var(--serif); letter-spacing: 0.01em; color: var(--ink); pointer-events: auto; }
+.yg-say:disabled { color: var(--ink); opacity: 1; cursor: default; }
+.yg-say:not(:disabled) { color: #edcf8c; }
+.yg-say:not(:disabled):hover { color: #f8e2ad; }
+.yg-head p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 5px 0 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
+.yg-tags { position: absolute; inset: 0; }
+.yg-tag { position: absolute; left: 0; top: 0; display: grid; gap: 1px; padding: 1px 5px; border: 0; background: none; white-space: nowrap; text-align: left; color: var(--ink2); text-shadow: 0 0 4px #060b0c, 0 0 10px #060b0c; transition: color 0.18s, opacity 0.25s; touch-action: none; cursor: pointer; }
+.yg-tag b { font: 500 13.5px/1.4 var(--sans, inherit); }
+.yg-tag span { font-size: 12px; line-height: 1.35; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.yg-tag span:empty { display: none; }
+.yg-tag:is(:hover, .on) { color: #fff; }
+.yg-tag[data-st="run"] { color: var(--ink); } .yg-tag[data-st="run"] span { color: var(--st-doing); }
+.yg-tag[data-st="wait"], .yg-tag[data-st="wait"] span { color: #edcf8c; }
+.yg-tag[data-st="bad"] span, .yg-tag[data-st="low"] span { color: #e58a7c; }
+.yg-tag[data-st="off"] { color: var(--ink3); }
+.yg-root { text-align: center; }
+#yggHome.aim .yg-tag:not(.on) { opacity: 0.38; }
+#yggHome.graft { cursor: grabbing; } #yggHome.graft .yg-root { opacity: 1; }
+.yg-root.drop b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1.5px; }
+.yg-ghost { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; padding: 5px 11px; border-radius: 9px; font-size: 13px; color: var(--ink); background: rgba(34, 46, 47, 0.94); box-shadow: 0 8px 24px rgba(0, 3, 4, 0.5); }
+
+.yg-ask { position: absolute; left: 0; right: 356px; bottom: 24px; margin: 0 auto; width: min(620px, calc(100% - 392px)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 16px; transition: right 0.3s; }
+.yg-ask[hidden] { display: none; }
+:root:not([data-open]) .yg-ask { right: 0; width: min(620px, calc(100% - 48px)); }
+.yg-ask input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; box-shadow: none; padding: 0 8px; font-size: 14.5px; color: var(--ink); user-select: text; -webkit-user-select: text; }
+.yg-ask input::placeholder { color: var(--ink3); }
+.yg-ask select { appearance: none; -webkit-appearance: none; height: 32px; border: 0; outline-offset: 0; background: none; padding: 0 12px; border-radius: 10px; font-size: 13px; color: var(--ink2); text-overflow: ellipsis; max-width: 150px; cursor: pointer; transition: color 0.16s, background 0.16s; }
+.yg-ask select:hover { color: var(--ink); background: rgba(226, 236, 230, 0.07); }
+.yg-ask select:first-child { color: var(--ink); font-weight: 600; }
+.yg-ask .btn { height: 34px; padding: 0 16px; border-radius: 11px; margin-left: 4px; }
+.yg-ask .btn:disabled { background: none; box-shadow: none; color: var(--ink3); opacity: 1; }
+.yg-ask-note { position: absolute; left: 14px; right: 14px; bottom: calc(100% + 8px); margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); text-align: center; text-shadow: 0 0 6px #060b0c, 0 0 12px #060b0c; }
+.yg-ask-note.bad { color: #eda294; }
+.yg-ask-note button { font-size: 13px; color: var(--accent); }
+.yg-ruler { position: absolute; visibility: hidden; white-space: nowrap; font-size: 13px; font-weight: 600; pointer-events: none; }
+
+/* 右边那一块 */
+.yg-panel { align-self: start; max-height: 100%; overflow-y: auto; padding: 20px 20px 22px; border-radius: var(--r-panel); font-size: 13.5px; }
+.yg-panel header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.yg-panel header > div:not(.av) { flex: 1; min-width: 0; }
+.yg-panel header .av { width: 38px; height: 38px; flex: none; }
+.yg-panel h2 { margin: 0; font: 600 19px/1.35 var(--serif); color: var(--ink); }
+.yg-panel header p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
+.yg-panel h3 { margin: 22px 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+.yg-x { flex: none; border: 0; background: none; padding: 4px 0; font-size: 12.5px; color: var(--ink3); }
+.yg-x:hover { color: var(--ink); }
+.yg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ink2); }
+.yg-row b { font-weight: 600; color: var(--ink); }
+.yg-none { margin: 18px 0 0; font-size: 13px; line-height: 1.65; color: var(--ink2); }
+.yg-job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; color: var(--ink); transition: background 0.14s; }
+.yg-job:hover { background: rgba(226, 236, 230, 0.055); }
+.yg-job .t { grid-column: 1 / -1; font-size: 13.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yg-job :is(.s, time) { font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.yg-job .s.is-running { color: var(--st-doing); } .yg-job .s:is(.is-failed, .is-lost) { color: #e58a7c; }
+.yg-now { display: flex; align-items: center; gap: 14px; } .yg-now .yg-job { flex: 1; min-width: 0; width: auto; margin-right: 0; }
+.yg-wait { padding: 10px 0 14px; } .yg-wait + .yg-wait { border-top: 1px solid var(--line); }
+.yg-wait > b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.5; color: #edcf8c; }
+.yg-detail { margin: 4px 0 0; font-size: 13px; line-height: 1.65; color: var(--ink2); overflow-wrap: anywhere; }
+.yg-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.yg-bars { display: grid; gap: 14px; }
+.yg-bar { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.yg-bar u { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: 3px; background: rgba(226, 236, 230, 0.10); overflow: hidden; }
+.yg-bar u::before { content: ""; display: block; width: var(--v); height: 100%; border-radius: 3px; background: var(--c); }
+.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--gemini); }
+.yg-bar b { justify-self: end; font-weight: 600; color: var(--ink); } .yg-bar.hot b { color: #e58a7c; }
+.yg-bar time { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; }
+.yg-chips { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.yg-chips button { border: 0; background: none; padding: 4px 0; font-size: 13.5px; color: var(--ink); }
+.yg-chips button:hover { color: #edcf8c; }
+@media (max-width: 1180px) { [data-page="overview"] .app { grid-template-columns: 188px minmax(0, 1fr) 320px; } }
+
+/* ---------- 一层玻璃就够：里面不再套一堆小卡片，用留白和细线分 ---------- */
+* { scrollbar-width: thin; scrollbar-color: rgba(200, 228, 216, 0.2) transparent; }
+:is(#overviewView, #recordsView, #formationsView, #reportView, #meetingView, #rolesView) { --card: rgba(6, 14, 16, 0.30); }
+:is(.mc-at, .tl-tip, .menu, .glass-dlg, .job-sheet) { --card: #111d1f; }
+:is(.ov-row, .dc-row, .hk, .ml-row, .hs-row) { box-shadow: none; }
+.ov-row.ov-row { background: none; border: 0; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--line); padding: 11px 2px; }
+.ov-row.ov-row:last-child { border-bottom: 0; }
+.ov-row.ov-row::before { display: none; }
+.ov-list { gap: 0; }
+.ov-row.clickable:hover { background: linear-gradient(90deg, transparent, rgba(226, 240, 226, 0.05) 12%, rgba(226, 240, 226, 0.05) 88%, transparent); }
+.ov-main { display: flex; flex-direction: column; min-width: 0; }
+.ov-row .ov-title { order: -1; font-weight: 500; font-size: 13.5px; line-height: 1.5; margin: 0; }
+.ov-id { font-size: 12px; color: var(--ink3); }
+.ov-meta { font-size: 12px; color: var(--ink3); margin-top: 3px; }
+.ov-meta :is(.ov-tag-muted, .ov-who, .ov-badge) { background: none; padding: 0; font-weight: 400; font-size: 12px; }
+.ov-row.is-wait .ov-title { font-weight: 600; font-size: 14.5px; }
+.ov-summary { display: none; }
+.ov-sec-head h2 { font-family: var(--serif); font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.ov-sec-count, .ov-sec-wait .ov-sec-count { background: none; padding: 0; color: var(--accent); font-weight: 600; }
+.ov-empty { background: none; box-shadow: none; padding: 4px 2px; }
+.ob-page-tip { background: none; border-bottom: 1px solid var(--line); }
+.engine .ring .track { stroke: rgba(200, 228, 216, 0.12); }
+.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
+.dec-list { gap: 0; }
+.dec-row.dec-row { background: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--line); padding: 13px 6px; }
+.dec-row.dec-row::before { display: none; }
+.dec-row.dec-row:hover { background: linear-gradient(90deg, transparent, rgba(226, 240, 226, 0.045) 10%, rgba(226, 240, 226, 0.045) 90%, transparent); }
+:is(.dec-day, .hs-day) { background: rgba(13, 25, 27, 0.86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 8px; font-family: var(--serif); font-size: 14px; color: var(--ink2); padding: 5px 11px; width: fit-content; margin: 6px 0 2px; }
+
+/* 第一次用、还没设置好：引导卡要宽一点的地方 */
+[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) .main { grid-area: 1 / 2 / auto / 4; }
+[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) .main { visibility: visible; pointer-events: auto; }
+[data-page="overview"]:has(#overviewView .ob-card:not([hidden])) :is(#yggHome, .yg-swap, .yg-panel) { display: none; }
+#projectView { --card: rgba(6, 14, 16, 0.32); }
+#projectView :is(#flowCanvas, .flow-canvas, #flowPanel, .tl-track, .pt-wrap, .pt, .col-menu) { --card: #0e181a; }
+/* 画不出实时画面的机器：换成一张静止的树 */
+.no-gl body { background: #000 url(/ygg/tree.jpg) 44% 40% / auto 86% no-repeat; }
+:root:not(.gl-on):not(.no-gl) .yg-tags { visibility: hidden; }
+/* 画不出树的机器：名字排成一列，照样能点 */
+.no-gl .yg-tags { inset: 100px 20px auto; display: flex; flex-wrap: wrap; gap: 10px 22px; } .no-gl .yg-tag { position: static; }
+:root:not(.gl-on) :is(.yg-panel, .yg-ask) { background: rgba(12, 21, 23, 0.88); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+#yggCanvas { opacity: 0; transition: opacity 0.9s ease-out; }
+.gl-on #yggCanvas { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #yggCanvas { transition: none; } }
+/* 提示条在总览上浮在树的上方正中，切到「额度和成员」也看得见 */
+[data-page="overview"] .ob-global-banner { position: fixed; z-index: 5; top: 14px; left: calc((100vw - 136px) / 2); transform: translateX(-50%); width: max-content; max-width: 44vw; margin: 0; visibility: visible; pointer-events: auto; background: rgba(38, 33, 18, 0.92); }
+
+/* ---------- 减法：功能一个不少，只是平时不抢眼 ---------- */
+/* 右边那栏收着，正文拿回四分之一的宽度 */
+:root:not([data-page="overview"]) .app { grid-template-columns: 212px minmax(0, 1fr); }
+:root:not([data-page="overview"]) :is(.side, .main, .hud) { grid-row: 1; }
+:root:not([data-page="overview"]) .side { grid-column: 1; }
+:root:not([data-page="overview"]) .main { grid-column: 2; }
+:root:not([data-page="overview"]) .hud { grid-column: 3; }
+:root:not([data-page="overview"]):not([data-rail]) #hud { display: none; }
+:root:not([data-page="overview"]):is([data-rail], :has(#meetSide:not([hidden]))) .app { grid-template-columns: 212px minmax(0, 1fr) 300px; }
+.yg-rail { display: none; }
+:root:not([data-page="overview"]):not(:has(#meetSide:not([hidden]))) .yg-rail { display: block; grid-area: 1 / 2; justify-self: end; align-self: start; z-index: 3; margin: 16px 16px 0 0; }
+:is(.yg-swap button, .yg-rail) { -webkit-app-region: no-drag; padding: 5px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink3); font: 13px/20px inherit; font-family: inherit; cursor: pointer; }
+:is(.yg-swap button, .yg-rail):hover { color: var(--ink); }
+.yg-rail[aria-pressed="true"] { color: var(--ink); background: var(--glass-strong); }
+:root:not([data-page="overview"]):not(:has(#meetSide:not([hidden]))) .main > .card > .card-head { padding-right: 74px; }
+/* 标题旁边那句说明不再占一行，鼠标停在标题上能看到 */
+:is(.roles-page, .fm-page, .rec-page) .head-title .sub { display: none; }
+/* 药丸全部变成字：颜色还在，底色和边框都不要 */
+:is(.pill, .tag, .dec-badge, .ptag, .pill2, .skl-eng, .mt-imp, .mt-reply, .nt-chip, .ck-brief, .rp-mood, .engine .etag, .sess-tag, .route .cap, .route-fold):not(#\9) { background: none; box-shadow: none; border: 0; padding: 0; }
+.tag { color: var(--ink3); }
+.dec-meta { gap: 4px 12px; } .dec-who { font-weight: 400; color: var(--ink3); } .dec-badge.lv-small { color: var(--ink3); } .dec-badge.lv-big { color: var(--accent); }
+.dec-refs { opacity: 0.62; transition: opacity 0.16s; } .dec-row:is(:hover, :focus-within) .dec-refs { opacity: 1; }
+.dec-revert { opacity: 0.55; } .dec-row:is(:hover, :focus-within) .dec-revert { opacity: 1; }
+/* 团队：挂绳和标签降下来，让人物当主角 */
+.lanyard { filter: saturate(0.42) brightness(0.8); }
+.engine-tag.engine-tag { background: rgba(8, 16, 18, 0.62); color: #e6ebe4; font-weight: 500; box-shadow: none; }
+.badge-card { box-shadow: inset 0 0 0 1px rgba(214, 236, 222, 0.07); }
+#teamSwitchBar :is(.ts-act, .btn):not(:hover) { background: none; box-shadow: none; color: var(--ink3); }
+#teamSwitchBar .ts-cap { background: none; box-shadow: none; padding-left: 0; }
+/* 阵型：还没开放的只留一行字 */
+.fm-cards.is-later { display: flex; flex-wrap: wrap; gap: 4px 26px; } .fm-cards.is-later > * { background: none; box-shadow: none; border: 0; padding: 0; min-height: 0; opacity: 0.6; }
+.fm-tip { background: none; box-shadow: none; border: 0; padding-left: 2px; padding-right: 2px; }
+/* 报表和当前进展：框线去掉，用留白分 */
+:is(.rp-card, .rp-hero, .rp-kpi, .rp-stat) { box-shadow: none; }
+
+[data-page="overview"] .toasts { bottom: 124px; }
+/* 纸飞机飞向右边那一栏的头像；那一栏收着时不飞，树上的光已经说了同一件事 */
+[data-page="overview"]:not([data-side="team"]) #planes, :root:not([data-page="overview"]):not([data-rail]) #planes { display: none; }
+
+/* ---------- 软件窗口 ----------
+   总览没有页头，顶上留一条能拖窗口的；名字和标题压在它上面，照样能点能拖 */
+.yg-grip { position: absolute; left: 0; right: 0; top: -10px; height: 34px; }
+html.is-app .yg-grip { -webkit-app-region: drag; }
+html.is-app :is(.yg-say, .yg-tag, .yg-panel) { -webkit-app-region: no-drag; }
+/* Windows：右上角是系统的三个窗口按钮，右边那栏平时又收着，页头和右上角的字往左让 */
+html[data-platform="win"].is-app .yg-swap, html[data-platform="win"].is-app:not([data-rail]) .yg-rail { margin-right: calc(var(--wco-w) + 6px) !important; }
+html[data-platform="win"].is-app:not([data-page="overview"]):not([data-rail]) .main > .card > .card-head { padding-right: calc(var(--wco-w) + 70px) !important; }
+html[data-platform="win"].is-app .yg-panel { padding-top: calc(var(--wco-h) + 4px); }

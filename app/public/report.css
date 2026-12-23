@@ -11,7 +11,7 @@
   --rp-surface: #ffffff;
   --rp-val-w: 104px;
 }
-@media (prefers-color-scheme: dark) {
+@media all {
   .rp-page {
     --rp-claude: #d9732f;
     --rp-codex: #2b8fc4;
