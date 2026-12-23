@@ -25,9 +25,10 @@ html[data-platform="win"] ::-webkit-scrollbar-thumb:hover { background-color: co
 html[data-platform="win"] :is(
   .side-scroll, .hud-scroll, .job-sheet .sb, .flow-panel, .mon-panel,
   .ov-scroll, .view-scroll, .roles-scroll, .fm-scroll, .rp-scroll, .dec-scroll, .hs-body, .hd-body, .st-body,
-  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg, .fm-dlg-body
+  .meet-screen, .meet-lobby, .member-pop, .ts-pop, #roleDlg, .meet-dlg .dlg, .fm-dlg-body, .diff
 ) { scrollbar-gutter: stable; }
 html[data-platform="win"] .side-scroll { margin-right: calc(0px - var(--bar)); padding-right: 0; }
+html[data-platform="win"] .diff { margin-right: calc(0px - var(--bar)); }
 html[data-platform="win"] .hud-scroll,
 html[data-platform="win"] .job-sheet .sb,
 html[data-platform="win"] .mon-panel,
