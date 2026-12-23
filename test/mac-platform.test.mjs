@@ -130,7 +130,7 @@ test('找中控的顺序（Windows）：ZK_HOME > userData/home.json > %USERPROF
 });
 
 test('找中控的顺序（Mac）：ZK_HOME > userData/home.json > zk-home.json > ~/General/_zhongkong > 没打包时的上一层，不碰「文稿」', () => {
-  const appDir = '/Applications/中控.app/Contents/Resources/app.asar';
+  const appDir = '/Applications/Yggdrasil.app/Contents/Resources/app.asar';
   const userDataDir = '/Users/me/Library/Application Support/中控';
   const files = {
     '/tmp/env-zk/app/server.mjs': '// env',

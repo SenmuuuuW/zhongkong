@@ -761,13 +761,13 @@ async function installer(t, { arch = 'arm64', sums, macos = '15.1' } = {}) {
   const apps = path.join(root, 'apps');
   const log = path.join(root, 'log.txt');
   for (const dir of [web, bin, home, apps]) fs.mkdirSync(dir);
-  const make = (text) => {
+  const make = (text, name = 'Yggdrasil') => {
     const src = path.join(root, 'src');
     fs.rmSync(src, { recursive: true, force: true });
-    put(src, { '中控.app/Contents/MacOS/中控': text });
+    put(src, { [`${name}.app/Contents/MacOS/${name}`]: text });
     const zip = path.join(web, `ZhongKong-mac-${arch}.zip`);
     fs.rmSync(zip, { force: true });
-    execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', path.join(src, '中控.app'), zip]);
+    execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', path.join(src, `${name}.app`), zip]);
     fs.writeFileSync(path.join(web, 'SHA256SUMS'), sums || `${sha(fs.readFileSync(zip))}  ZhongKong-mac-${arch}.zip\n`);
   };
   make('第一版');
@@ -797,27 +797,82 @@ async function installer(t, { arch = 'arm64', sums, macos = '15.1' } = {}) {
     child.on('close', (code) => resolve({ code, out }));
     child.stdin.end(script);
   });
-  return { root, home, apps, make, run, installed: () => fs.readFileSync(path.join(apps, '中控.app/Contents/MacOS/中控'), 'utf8'),
+  const trash = path.join(home, '.Trash');
+  return { root, home, apps, make, run, fake,
+    // 「应用程序」和废纸篓里的软件，名字去掉时间：{ 'Yggdrasil.app': 里面的程序写着什么 }
+    installed: () => programs(apps),
+    trashed: () => (fs.existsSync(trash) ? programs(trash) : {}),
+    savedHome: () => readJSON(path.join(home, 'Library/Application Support/中控/home.json')).home,
     log: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '') };
 }
+
+function programs(dir) {
+  return Object.fromEntries(fs.readdirSync(dir).map((entry) => {
+    const name = entry.replace(/( \d{8}-\d{6})?\.app$/, '');
+    return [`${name}.app`, fs.readFileSync(path.join(dir, entry, 'Contents/MacOS', name), 'utf8')];
+  }));
+}
+
+const packedHome = (home) => `main.js…{ "home": "${home}" }\n…`; // 自己打包的软件里写着中控在哪
 
 test('install.sh：装好、打开；再装一次旧的进废纸篓；记下自己打包的旧软件用的位置', MAC_ONLY, async (t) => {
   const f = await installer(t);
   const first = await f.run();
   assert.equal(first.code, 0, first.out);
-  assert.equal(f.installed(), '第一版');
-  assert.match(f.log(), /open .*apps\/中控\.app/);
-  assert.deepEqual(fs.readdirSync(f.apps), ['中控.app'], '不留临时的');
+  assert.deepEqual(f.installed(), { 'Yggdrasil.app': '第一版' }, '不留临时的');
+  assert.match(f.log(), /open .*apps\/Yggdrasil\.app/);
 
-  put(f.apps, { '中控.app/Contents/Resources/app.asar': 'main.js…{ "home": "/Users/x/Documents/General/_zhongkong" }\n…' });
+  put(f.apps, { 'Yggdrasil.app/Contents/Resources/app.asar': packedHome('/Users/x/Documents/General/_zhongkong') });
   f.make('第二版');
   const second = await f.run();
   assert.equal(second.code, 0, second.out);
-  assert.equal(f.installed(), '第二版');
-  const trash = fs.readdirSync(path.join(f.home, '.Trash'));
-  assert.equal(trash.length, 1);
-  assert.equal(fs.readFileSync(path.join(f.home, '.Trash', trash[0], 'Contents/MacOS/中控'), 'utf8'), '第一版');
-  assert.deepEqual(readJSON(path.join(f.home, 'Library/Application Support/中控/home.json')), { home: '/Users/x/Documents/General/_zhongkong' });
+  assert.deepEqual(f.installed(), { 'Yggdrasil.app': '第二版' });
+  assert.deepEqual(f.trashed(), { 'Yggdrasil.app': '第一版' });
+  assert.equal(f.savedHome(), '/Users/x/Documents/General/_zhongkong');
+});
+
+test('install.sh：开着的旧「中控.app」升级成 Yggdrasil.app：先请它退出、记下位置、进废纸篓，只剩新的', MAC_ONLY, async (t) => {
+  const f = await installer(t);
+  put(f.apps, {
+    '中控.app/Contents/MacOS/中控': '旧的',
+    '中控.app/Contents/Resources/app.asar': packedHome('/Users/x/Documents/General/_zhongkong'),
+  });
+  const quit = path.join(f.root, 'quit');
+  f.fake('pgrep', `case "$2" in */中控.app/*) [ ! -e '${quit}' ] ;; *) exit 1 ;; esac`);
+  f.fake('osascript', `echo "$*" > '${quit}'`);
+  const r = await f.run();
+  assert.equal(r.code, 0, r.out);
+  assert.match(fs.readFileSync(quit, 'utf8'), /application id "local\.zhongkong\.app" to quit/);
+  assert.deepEqual(f.installed(), { 'Yggdrasil.app': '第一版' });
+  assert.deepEqual(f.trashed(), { '中控.app': '旧的' });
+  assert.equal(f.savedHome(), '/Users/x/Documents/General/_zhongkong');
+});
+
+test('install.sh：压缩包里还是「中控.app」也能装，不改它的名字', MAC_ONLY, async (t) => {
+  const f = await installer(t);
+  f.make('还没改名的', '中控');
+  const r = await f.run();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(f.installed(), { '中控.app': '还没改名的' });
+  assert.match(f.log(), /open .*apps\/中控\.app/);
+});
+
+test('install.sh：新旧两个名字都装着时一起换掉；有一个挪不走就都放回原样', MAC_ONLY, async (t) => {
+  const f = await installer(t);
+  const before = { 'Yggdrasil.app': '上一版', '中控.app': '旧的' };
+  put(f.apps, { 'Yggdrasil.app/Contents/MacOS/Yggdrasil': '上一版', '中控.app/Contents/MacOS/中控': '旧的' });
+  f.fake('mv', 'case "$1" in */apps/中控.app) exit 1 ;; esac\nexec /bin/mv "$@"');
+  const bad = await f.run();
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /中控\.app 挪不进废纸篓，没有换/);
+  assert.deepEqual(f.installed(), before);
+  assert.deepEqual(f.trashed(), {});
+
+  f.fake('mv', 'exec /bin/mv "$@"');
+  const ok = await f.run();
+  assert.equal(ok.code, 0, ok.out);
+  assert.deepEqual(f.installed(), { 'Yggdrasil.app': '第一版' });
+  assert.deepEqual(f.trashed(), before);
 });
 
 test('install.sh：英特尔芯片下载 x64', MAC_ONLY, async (t) => {
@@ -834,7 +889,7 @@ test('install.sh：低于 macOS 13.5 就停下，什么都不下载', MAC_ONLY, 
     assert.equal(r.code, 1, macos);
     assert.match(r.out, /要 macOS 13\.5 或更新/);
     assert.match(r.out, /https:\/\/github\.com\/SenmuuuuW\/zhongkong/);
-    assert.doesNotMatch(r.out, /下载中控/);
+    assert.doesNotMatch(r.out, /1\/4/);
     assert.deepEqual(fs.readdirSync(f.apps), []);
   }
   for (const macos of ['13.5', '13.10', '26.0']) assert.equal((await (await installer(t, { macos })).run()).code, 0, macos);
