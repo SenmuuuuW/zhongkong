@@ -246,3 +246,5 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 :is(.rp-card, .rp-hero, .rp-kpi, .rp-stat) { box-shadow: none; }
 
 [data-page="overview"] .toasts { bottom: 92px; }
+/* 纸飞机飞向右边那一栏的头像；那一栏收着时不飞，树上的光已经说了同一件事 */
+[data-page="overview"]:not([data-side="team"]) #planes, :root:not([data-page="overview"]):not([data-rail]) #planes { display: none; }

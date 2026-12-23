@@ -125,7 +125,7 @@
     if (hold && byId.has(hold)) lit.set(hold, lit.get(hold) || 1);
     if (ok) { scene.light(lit); scene.vital(ENGS.map((k) => { const [st] = rootState(k), w = used(k); return st === 'off' ? 0.12 : w ? 0.25 + 0.75 * Math.sqrt(Math.max(0, 1 - w[0].used / 100)) : 1; })); }
     const today = all.filter((j) => new Date(j.t).toDateString() === new Date().toDateString()).length;
-    h1.textContent = W.length ? `${W.length} 件事等你` : run.length ? `${run.length} 个 AI 在干活` : '现在很安静'; h1.disabled = !W.length;
+    h1.textContent = W.length ? `${W.length} 件事等你` : run.length ? `${run.length} 个 AI 在干活` : runs.some((r) => r.status === 'running') ? '快好了，正在收尾' : '现在很安静'; h1.disabled = !W.length;
     sub.textContent = W.length ? (W.length > 1 ? `先看：${W[0].title}` : W[0].title) : today ? `今天派出去 ${today} 次活。` : all.length ? '今天还没派过活。' : '在下面写一句，派出第一件活。';
     fit(who); fit(where); const n = $('inboxCount'); if (n) { n.hidden = !W.length; n.textContent = W.length; }
     const s = JSON.stringify([picked, W.map((q) => [q.key, q.title, q.it?.detail]), run.map((j) => j.id), S.roles?.map((r) => [r.id, r.name, r.engine, r.model]), S.usage, S.enginesOff, S.jobs?.slice(0, 60).map((j) => [j.id, j.status, j.outcome]), did, named]);
@@ -295,6 +295,6 @@
   function sync() { if (!S.roles) return; build(); fillAsk(); if (Date.now() - titled > 60000) loadTitles().then(paint); const hot = runs.some((r) => r.status === 'running'); if (Date.now() - ranAt > (hot ? 3000 : 15000)) loadRuns().then(paint); paint(); }
   const again = refresh; refresh = async function () { const r = await again(); sync(); return r; };
   try { root.dataset.side = localStorage.getItem('zk.ygg.side') || ''; } catch { root.dataset.side = ''; }
-  syncSwap(); aim(); sync(); setInterval(() => { if (!document.hidden) paint(); }, 1000);
+  syncSwap(); aim(); sync(); setInterval(() => { if (document.hidden) return; paint(); if (Date.now() - ranAt > 1500 && runs.some((r) => r.status === 'running')) loadRuns().then(paint); }, 1000); // 有局在走就勤着问，一做完灯马上亮
   window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs };
 })();
