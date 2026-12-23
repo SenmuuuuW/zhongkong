@@ -27,7 +27,7 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
+@media all {
   :root {
     --sb-cap-bg: rgba(20, 21, 28, 0.9);
     --sb-cap-edge: rgba(255, 255, 255, 0.14);

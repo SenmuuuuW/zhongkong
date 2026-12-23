@@ -47,7 +47,7 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
+@media all {
   :root {
     --wall: #12141b;
     --glass: rgba(36, 38, 48, 0.55);
@@ -86,7 +86,7 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
-@media (prefers-color-scheme: dark) {
+@media all {
   body {
     background:
       radial-gradient(60vw 50vh at 8% 6%, #1f2b52 0%, transparent 60%),
