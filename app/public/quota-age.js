@@ -34,9 +34,11 @@
     return make(age < EXPIRED_MS ? 'old' : 'expired', `${clock(t, now)} 查的`);
   }
 
-  // 多久更新一次。auto：后台能不能自己查 Codex 的额度；没有这个字段（旧后台、老版本的 Codex）按不能算
+  // 多久更新一次。auto：后台能不能自己查 Codex 的额度；没有这个字段（旧后台、老版本的 Codex）按不能算。
+  // Antigravity 不定时查（定时去读可能让账号被停用），用一次读一次
   function refreshHow(engine, auto) {
     if (engine === 'claude') return '活跃时每 5 分钟自动更新';
+    if (engine === 'gemini') return '用一次 Antigravity 才更新';
     if (engine === 'codex' && auto !== true) return '用一次 Codex 才更新';
     return '每 10 分钟自动查一次';
   }

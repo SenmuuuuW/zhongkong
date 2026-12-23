@@ -17,7 +17,7 @@
     if (st.cls === 'busy') return '工作中';
     if (st.cls === 'needs') {
       if (st.job?.status === 'queued') return queueText(st.job);
-      if (S.cooldowns?.[r.engine] && !r.main) return '额度用完';
+      if (S.cooldowns?.[r.engine] && !r.main) return S.cooldowns[r.engine].suspended ? '账号被停用' : '额度用完';
       if (st.text.startsWith('已暂停派活')) return '已暂停派活';
       return st.text.startsWith('额度快用完') ? '额度快用完' : '等你批准';
     }
@@ -82,7 +82,7 @@
       if (cov && !S.pauses?.[cov.engine]?.paused) notes.push({ text: `现在由${standIn(cov.engine)}顶班，约 ${hhmm(cov.until)} 换回来` });
       if (cool && !r.main) {
         const mins = Math.max(1, Math.ceil((cool.until - Date.now()) / 60000));
-        notes.push({ text: `${ENGINE_NAME[r.engine]} 额度用完，约 ${mins} 分钟后恢复${cov ? '' : `，派来的活由${tempName()}接替`}` });
+        notes.push({ text: `${ENGINE_NAME[r.engine]} ${cool.suspended ? '说账号被停用了' : '额度用完'}，约 ${mins} 分钟后${cool.suspended ? '再试' : '恢复'}${cov ? '' : `，派来的活由${tempName()}接替`}` });
       }
       if (pause?.paused && !r.main && !cool) {
         notes.push({

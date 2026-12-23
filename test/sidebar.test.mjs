@@ -701,9 +701,10 @@ test('额度是什么时候查的：30 分钟内是新的，满 30 分钟是旧�
     assert.deepEqual(quotaAge({ updated, has: true }, QUOTA_AT), { state: 'old', tag: '旧数据', text: '不知道什么时候查的' }, String(updated));
   }
 
-  // 多久更新一次：Codex 看 auto，没有这个字段按不能自动查算
+  // 多久更新一次：Codex 看 auto，没有这个字段按不能自动查算；Antigravity 不定时查，用一次读一次
   assert.equal(refreshHow('claude'), '活跃时每 5 分钟自动更新');
-  assert.equal(refreshHow('gemini'), '每 10 分钟自动查一次');
+  assert.equal(refreshHow('gemini'), '用一次 Antigravity 才更新');
+  assert.equal(refreshHow('gemini', true), '用一次 Antigravity 才更新');
   assert.equal(refreshHow('codex', true), '每 10 分钟自动查一次');
   assert.equal(refreshHow('codex', false), '用一次 Codex 才更新');
   assert.equal(refreshHow('codex'), '用一次 Codex 才更新');

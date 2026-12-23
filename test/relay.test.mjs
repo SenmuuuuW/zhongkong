@@ -1,4 +1,4 @@
-// 接力：有人额度用完了换一家接着做；团队共享上下文
+// 接力：有人额度用完、账号被停用了换一家接着做；团队共享上下文
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -310,4 +310,229 @@ test('跨项目额度接替：原单带 fromProject，接替单和事件都保�
   assert.ok(origEvs.every((e) => e.project === '甲' && e.fromProject === '乙'));
   assert.ok(subEvs.some((e) => e.event === 'dispatch'));
   assert.ok(subEvs.every((e) => e.project === '甲' && e.fromProject === '乙'));
+});
+
+// ---------- 账号被停用 ----------
+// Antigravity 真碰上的报错（2026 年 12 月 23 日），假命令照着报
+const SAID = 'This service has been disabled in this account for violation of Terms of Service.';
+const APPEAL = 'https://antigravity.google.com/appeal';
+const SUSPENDED_ERROR = [
+  `error: ${SAID} Please submit an appeal to continue using this product.`,
+  '',
+  `Submit Appeal: ${APPEAL}`,
+  `AGY_ERROR: ${JSON.stringify({ short_error: `PERMISSION_DENIED (code 403): ${SAID} Please submit an appeal to continue using this product.`, status: 'PERMISSION_DENIED', error_code: 403 })}`,
+].join('\n');
+const ONE_APPEAL = 'Google 的人说过，每个账号只能申诉一次，恢复后再犯就是永久停用（2026 年 11 月 17 日的说法），想清楚再交。';
+
+// 假的 Antigravity：写代码时先在副本里留一个半成品，等 go 文件出现再报账号被停用，好让几张单一起失败
+const fakeSuspendedAgy = (calls, go) => [
+  "const fs = require('node:fs');",
+  'const args = process.argv.slice(2);',
+  `fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');`,
+  "if (args.includes('accept-edits')) fs.writeFileSync('half.txt', 'Antigravity 写了一半');",
+  'const end = Date.now() + 20000;',
+  `while (!fs.existsSync(${JSON.stringify(go)}) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);`,
+  `console.error(${JSON.stringify(SUSPENDED_ERROR)});`,
+  'process.exitCode = 1;',
+].join('\n');
+
+async function suspendedSetup(t) {
+  const f = await setup(t);
+  const { C, home, config } = f;
+  const calls = path.join(home, 'agy-calls.jsonl');
+  const go = path.join(home, 'go');
+  const agy = writeCommand(path.join(home, 'fake-agy.mjs'), fakeSuspendedAgy(calls, go));
+  const { codex, claude } = C.loadConfig();
+  config({ failover: { enabled: true, writeOrder: ['claude'] }, codex: { command: codex.command }, claude, gemini: { command: agy } });
+  return { ...f, go, agyCalls: () => C.readText(calls).split('\n').filter(Boolean).length, idOf: (out) => out.match(/工单号：(\S+)/)[1] };
+}
+
+test('认出账号被停用：三家的原话都认得，申诉网址只认那几个域名；权限不够、正常的话、额度用完都不算', async (t) => {
+  const { home } = await fixture(t);
+  const { detectSuspended } = await import(pathToFileURL(path.join(home, 'lib/relay.mjs')));
+  const reason = '说账号被停用了';
+  assert.deepEqual(detectSuspended(SUSPENDED_ERROR), { reason, said: SAID, appeal: APPEAL });
+  // 只剩 AGY_ERROR 那一行也认得，原话里不带后面的 JSON
+  assert.deepEqual(detectSuspended(SUSPENDED_ERROR.split('\n').at(-1)), { reason, said: SAID, appeal: null });
+  assert.deepEqual(detectSuspended("Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"),
+    { reason, said: "Your account is on hold and can't use Claude Code.", appeal: 'https://claude.ai/restricted' });
+  assert.deepEqual(detectSuspended('API Error: 403 This organization has been disabled.'), { reason, said: 'This organization has been disabled.', appeal: null });
+  // Codex 的没见过真报错，照服务器多半会返回的样子写
+  assert.equal(detectSuspended('{"error":{"message":"Your OpenAI account has been deactivated, please check your email.","code":"account_deactivated"}}').said,
+    'Your OpenAI account has been deactivated, please check your email.');
+  assert.deepEqual(detectSuspended('unexpected status 401: account_deactivated'), { reason, said: 'account_deactivated', appeal: null });
+  // 原话太长只留 200 字
+  assert.equal(detectSuspended(`This organization has been disabled ${'for some reason '.repeat(30)}`).said.length, 200);
+
+  const appeal = (text) => detectSuspended(`This organization has been disabled. Appeal: ${text}`).appeal;
+  for (const url of ['https://antigravity.google/appeal', 'https://claude.ai/restricted?from=cli', 'https://help.openai.com/en/articles/1']) assert.equal(appeal(url), url);
+  assert.equal(appeal('https://claude.ai/restricted.'), 'https://claude.ai/restricted', '句末的标点不算');
+  assert.equal(appeal('https://example.com/a or https://claude.ai/restricted'), 'https://claude.ai/restricted');
+  for (const url of ['http://claude.ai/restricted', 'https://example.com/appeal', 'https://google.com/appeal', 'https://claude.ai.example.com/x',
+    'https://notclaude.ai/x', 'https://claude.ai@example.com/x', 'https://user:pw@claude.ai/x']) assert.equal(appeal(url), null, url);
+  assert.equal(detectSuspended('See https://claude.ai/docs\nThis organization has been disabled.').appeal, null, '那句话前面的网址不相干');
+
+  for (const text of [
+    '', undefined, '403 Forbidden', 'EACCES: permission denied, open notes.txt',
+    'AGY_ERROR: {"short_error":"PERMISSION_DENIED (code 403): The caller does not have permission","status":"PERMISSION_DENIED","error_code":403}',
+    '## 改了什么\n- login.js：account disabled 时显示「账号已停用」，this service is disabled 也一样\n- the user has been deactivated by an admin',
+    "You've hit your usage limit. Try again in 2 hours.", 'Claude AI usage limit reached|1764633600', '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}',
+    'API Error: 402 insufficient balance', 'Error: 额度不足，请充值',
+  ]) assert.equal(detectSuspended(text), null, text);
+});
+
+// Codex 会把被拒的命令原样打进标准错误：它改中控自己时，命令里就可能写着那几句原话
+const REJECTED = `ERROR codex_core::exec: exec rejected: rg "${SAID}|account_deactivated" test`;
+
+test('认账号被停用只看最后让它失败的那条：前面被拒的命令里写着那句话不算；真碰上的报错照样认得出，申诉网址从整份报错里找', async (t) => {
+  const { home } = await fixture(t);
+  const lib = (name) => import(pathToFileURL(path.join(home, `lib/${name}.mjs`)));
+  const { detectSuspended } = await lib('relay');
+  const { FATAL_PREFIX, finalErrorText, isNetworkError } = await lib('net-retry');
+  const seen = (engine, log) => detectSuspended(finalErrorText(engine, log), log);
+  // 任务运行时攒下的诊断：标准错误原样，出错的 JSON 前面带 FATAL_PREFIX
+  const codex = (message) => `${REJECTED}\nerror: ${message}\n${FATAL_PREFIX}${JSON.stringify({ message })}`;
+  assert.ok(detectSuspended(codex('')), '看整份就会认错');
+  for (const message of ["You've hit your usage limit. Try again in 2 hours.", 'stream disconnected before completion', 'invalid model']) {
+    assert.equal(seen('codex', codex(message)), null, message);
+  }
+  assert.equal(isNetworkError('codex', codex('stream disconnected before completion'), 1), true, '断网照样重试');
+  assert.equal(seen('codex', codex('Your OpenAI account has been deactivated.')).said, 'Your OpenAI account has been deactivated.');
+
+  assert.equal(finalErrorText('gemini', SUSPENDED_ERROR), SUSPENDED_ERROR.split('\n').at(-1), '网址不在最后那条里');
+  assert.deepEqual(seen('gemini', SUSPENDED_ERROR), { reason: '说账号被停用了', said: SAID, appeal: APPEAL });
+});
+
+test('Codex 的标准错误里有那句话、最后是额度用完：照额度用完换人接着做，不停用它', async (t) => {
+  const { C, R, zk, home, project, settled } = await setup(t);
+  writeCommand(path.join(home, 'fake-codex.mjs'), [
+    `console.error(${JSON.stringify(REJECTED)});`,
+    // 隔一会儿再失败：标准错误和标准输出是两条管道，挨着写不保证先后
+    'setTimeout(() => {',
+    "  const message = \"You've hit your usage limit. Try again in 2 hours.\";",
+    "  console.log(JSON.stringify({ type: 'error', message }));",
+    "  console.log(JSON.stringify({ type: 'turn.failed', error: { message } }));",
+    '  process.exitCode = 1;',
+    '}, 300);',
+  ].join('\n'));
+  const id = zk(['codex', 'write', project, '做个功能']).match(/工单号：(\S+)/)[1];
+  assert.ok(await until(() => C.getJob(id)?.substitutedBy), '没换人');
+  const orig = C.getJob(id);
+  assert.equal((await settled(orig.substitutedBy)).kind, 'claude');
+  assert.ok(C.readText(C.jobLog(id)).includes(REJECTED));
+  assert.deepEqual([orig.quota.reason, orig.quota.suspended, R.cooldowns().codex.reason], ['套餐额度用完了', undefined, '套餐额度用完了']);
+  assert.deepEqual([C.enginesOff(), C.listInbox(true)], [{}, []]);
+});
+
+test('写代码的单报账号被停用：停用这一家、换掉它的职位、放一条待处理，在同一个副本里换人接着做；第二张一起失败也照常换人，不报错、不重试', async (t) => {
+  const { C, R, zk, project, settled, go, agyCalls, idOf } = await suspendedSetup(t);
+  C.addTask('甲', { title: '做个功能', who: 'partner' });
+  const ids = [idOf(zk(['gemini', 'write', project, '做个功能', '--task', 't1'])), idOf(zk(['gemini', 'write', project, '另一件']))];
+  fs.writeFileSync(go, '');
+  const subs = [];
+  for (const id of ids) {
+    assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人：' + id);
+    const orig = C.getJob(id);
+    const sub = await settled(orig.substitutedBy);
+    subs.push(sub.id);
+    assert.deepEqual([orig.status, orig.quota], ['failed', { reason: '说账号被停用了', until: null, suspended: true }]);
+    for (const k of ['failingOver', 'networkError', 'netRetryAt', 'retrying', 'retriedBy']) assert.equal(orig[k], undefined, k);
+    assert.deepEqual([sub.kind, sub.mode, sub.coveringFor, sub.substituteFor, sub.worktree, sub.role.id, sub.status],
+      ['claude', 'write', 'gemini', id, orig.worktree, 'partner', 'done']);
+    assert.deepEqual(sub.changes.sort(), ['?? half.txt', '?? rest.txt'], '接着前一位留下的改');
+    assert.match(sub.handoff, /「后端搭档」这个位子原来由 Antigravity 在做，它说账号被停用了，中途停了，现在换你接着做。/);
+    const log = C.readText(C.jobLog(id));
+    assert.match(log, new RegExp(`# Antigravity 说账号被停用了，换 Claude Code 接着做：${sub.id}`));
+    assert.doesNotMatch(log, /没能停用它/);
+  }
+  assert.equal(C.readJobs().length, 4, '一张单只多出接替的那一张');
+  assert.equal(agyCalls(), 2, '停用以后没再叫过它');
+
+  const off = C.enginesOff().gemini;
+  assert.deepEqual([off.why, off.appeal, 'auto' in off, off.changed.map((c) => c.id)], ['suspended', APPEAL, false, ['partner', 'ideas', 'copywriter']]);
+  assert.deepEqual(off.changed.map((c) => C.findRole(c.id).engine), ['claude', 'claude', 'claude']);
+  assert.deepEqual(R.cooldowns(), {}, '停用了就不另外冷却');
+  const inbox = C.listInbox(true);
+  assert.deepEqual(inbox.map((i) => [i.key, i.status, i.title]), [['suspended:gemini', 'open', 'Antigravity 说你的账号被停用了']]);
+  assert.deepEqual(inbox[0].detail.split('\n'), [
+    `它的原话：${SAID}`,
+    '中控已经不再叫它干活，后端搭档、点子王、文案高手换成了 Claude Code，别的照常。',
+    `要恢复得你自己去申诉：${APPEAL}`,
+    ONE_APPEAL,
+    '申诉通过以后，在「团队」页点「启用」，换掉的职位会自动换回来。',
+  ]);
+
+  const [task] = C.loadTasks('甲').tasks;
+  assert.deepEqual([task.status, task.jobs], ['review', [ids[0], subs[0]]]);
+  assert.match(zk(['wait', ids[0]]), new RegExp(`^注意：${ids[0]} 中途换过人（${ids[0]} → ${subs[0]}）：Antigravity 说账号被停用了，换 Claude Code 接着做。`));
+  assert.match(zk(['result', ids[0]]), new RegExp(`Antigravity 说账号被停用了，换人接着做了：${subs[0]}`));
+  // 新开的对话：写明是它说账号被停用、要用户自己申诉，不写成用户停用的
+  const brief = JSON.parse(zk(['hook', 'start'], '{"session_id":"main"}')).hookSpecificOutput.additionalContext;
+  const line = brief.split('\n').find((l) => l.startsWith('Antigravity 说用户的账号被停用了'));
+  assert.ok(line?.includes(APPEAL) && line.includes('不要替用户启用'), brief);
+  assert.doesNotMatch(brief, /用户停用了/);
+});
+
+test('出报表的单报账号被停用：这一家照样停用、职位换走，不换人接；普通的「外派失败」留着，照它重新写一次就能写成', async (t) => {
+  const { C, zk, settled, go } = await suspendedSetup(t);
+  fs.writeFileSync(go, '');
+  const fin = path.join(C.STATE, 'finance');
+  fs.mkdirSync(path.join(fin, 'daily'), { recursive: true });
+  const id = 'gm-1223-080001-ab12';
+  C.writeJSON(path.join(fin, 'daily', '2026-12-22.json'), { kind: 'daily', id: '2026-12-22', status: 'copy', jobs: { cfo: 'cx-1223-080000-ab12', copy: id } });
+  const write = (jobId) => zk(['role', '文案高手', fin, '写日报（2026-12-22）的文字'], undefined, { ZK_FINANCE_JOB: jobId });
+  write(id);
+  const job = await settled(id);
+  assert.deepEqual([job.status, job.source, job.quota, job.failingOver, job.substitutedBy], ['failed', 'finance', undefined, undefined, undefined]);
+  assert.deepEqual([C.enginesOff().gemini?.why, C.findRole('copywriter').engine], ['suspended', 'claude']);
+  const inbox = C.listInbox();
+  assert.deepEqual(inbox.map((i) => i.key).sort(), [`health:job:${id}`, 'suspended:gemini']);
+  assert.match(inbox.find((i) => i.key.startsWith('health:')).detail, /重新写一次/);
+  // 文案高手已经换了一家，再派一次就写得成
+  write('cc-1223-080200-ab12');
+  const again = await settled('cc-1223-080200-ab12');
+  assert.deepEqual([again.kind, again.status], ['claude', 'done']);
+  assert.equal(C.readJobs().length, 2);
+});
+
+test('账号被停用的是项目经理在用的工具：停用不了，先冷却 10 小时，活照样换人接；解除冷却，或者冷却到点以后又做成了一张，那条待处理都收掉', async (t) => {
+  const { C, R, zk, home, project, settled, go, agyCalls, idOf } = await suspendedSetup(t);
+  C.saveRoles(C.loadRoles().map((r) => (r.mode === 'self' ? { ...r, engine: 'gemini', model: 'gemini-4-neon-high' } : r)));
+  assert.equal(C.mainEngine(), 'gemini');
+  fs.writeFileSync(go, '');
+  const id = idOf(zk(['gemini', 'write', project, '做个功能']));
+  assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
+  const sub = await settled(C.getJob(id).substitutedBy);
+  assert.deepEqual([sub.kind, sub.coveringFor, sub.status], ['claude', 'gemini', 'done']);
+  assert.deepEqual([C.enginesOff(), C.findRole('partner').engine], [{}, 'gemini'], '没停用，职位也没换');
+  const cool = R.cooldowns().gemini;
+  assert.deepEqual([cool.reason, cool.suspended, cool.job], ['说账号被停用了', true, id]);
+  assert.ok(Math.abs(cool.until - Date.now() - 10 * 3600000) < 60000);
+  const inbox = C.listInbox();
+  assert.deepEqual(inbox.map((i) => [i.key, i.title]), [['suspended:gemini', 'Antigravity 说你的账号被停用了']]);
+  assert.deepEqual(inbox[0].detail.split('\n'), [
+    `它的原话：${SAID}`,
+    '它是项目经理在用的工具，中控没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
+    `要恢复得你自己去申诉：${APPEAL}`,
+    ONE_APPEAL,
+    '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear gemini。',
+  ]);
+  // 冷却期间派给它的活换别家做；到点只是再试一次，不说成恢复
+  const second = zk(['gemini', 'write', project, '第二件事']);
+  assert.match(second, /注意：Antigravity 说账号被停用了（约 \d+ 分钟后再试），这一单换 Claude Code 接替来做。/);
+  assert.equal((await settled(idOf(second))).kind, 'claude');
+  assert.equal(agyCalls(), 1);
+  assert.match(zk(['cooldown']), /Antigravity：说账号被停用了，约 \d+ 分钟后再试/);
+  assert.match(zk(['cooldown', 'clear', 'gemini']), /已解除 Antigravity 的冷却/);
+  assert.deepEqual([R.cooldowns(), C.listInbox()], [{}, []]);
+
+  // 又说一次账号被停用；冷却到点以后再派给它，这回做成了
+  const third = idOf(zk(['gemini', 'write', project, '第三件事']));
+  assert.ok(await until(() => C.getJob(third)?.substitutedBy), '没换人');
+  await settled(C.getJob(third).substitutedBy);
+  assert.deepEqual(C.listInbox().map((i) => i.key), ['suspended:gemini'], '接替的那张做成了不算，不是它做的');
+  C.writeJSON(path.join(C.STATE, 'cooldown.json'), { gemini: { ...R.cooldowns().gemini, until: Date.now() - 1 } });
+  writeCommand(path.join(home, 'fake-agy.mjs'), "console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: '做好了' } }));");
+  const last = await settled(idOf(zk(['gemini', 'write', project, '第四件事'])));
+  assert.deepEqual([last.kind, last.status, C.listInbox(), C.enginesOff()], ['gemini', 'done', [], {}]);
 });

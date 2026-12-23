@@ -125,6 +125,12 @@ test('其余通知：标题是「项目 · 发送者：短事由」，发送者�
   for (const id of ['backend', 'frontend']) {
     assert.match(jobNotice(job({ role: { id }, mode: 'write' }), null, { roles: renamed }).body, /等经理验收/);
   }
+  // 账号被停用；换不了人时写清是哪一家，额度用完的照旧
+  assert.deepEqual(notice('suspended', { 内容: 'Antigravity 说你的账号被停用了' }, roles),
+    { title: '中控 · 项目经理：有一家的账号被停用了', body: 'Antigravity 说你的账号被停用了，点开看怎么恢复。', sender: 'pm' });
+  assert.equal(notice('failover-none', { 职位: '后端搭档', 任务: '做个功能', 内容: '后端搭档的 Antigravity 说账号被停用了' }, roles).body,
+    '后端搭档的 Antigravity 说账号被停用了，别家也接不了，「做个功能」先停下。点开看。');
+  assert.equal(notice('failover-none', { 职位: '后端搭档', 任务: '做个功能' }, roles).body, '后端搭档额度用完了，别家也接不了，「做个功能」先停下。点开看。');
   assert.throws(() => notice('没有这种'), /没有这种通知/);
   // 同一项目开着几个主控对话：完成通知写是哪个对话；只有一个对话时不写
   assert.equal(notice('main-done', { 项目: '甲', 对话: '额度显示改进' }, roles).body, '「额度显示改进」这轮活已处理完，去 Claude 桌面软件看结果。');

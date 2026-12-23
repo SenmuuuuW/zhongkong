@@ -339,6 +339,24 @@ test('/api/state 的 main 形状和 suggest、POST /api/main、POST /api/project
   assert.equal(fullSt.options[1].full, true);
   assert.equal(fullSt.suggest, null, 'Codex 满且 Gemini 没装时不推荐');
 
+  // 账号被停用：停用了的和停不了、先冷却着的都标出来；项目经理在用的那家出事时，建议里照实写原因
+  const ready = { state: 'ready', fix: null };
+  const suspendedSt = MS.mainState({
+    now,
+    roles: C.loadRoles(),
+    off: { gemini: { at: now, why: 'suspended', changed: [] } },
+    cool: { claude: { until: now + 10 * HOUR, reason: '说账号被停用了', suspended: true } },
+    setup: { claude: ready, codex: ready, gemini: ready },
+    usage: { claude: null, codex: null, gemini: null },
+    pauses: { claude: { paused: false }, codex: { paused: false }, gemini: { paused: true, window: 'off' } },
+  });
+  assert.deepEqual(suspendedSt.options.map((o) => o.suspended), [true, undefined, true]);
+  assert.deepEqual(suspendedSt.suggest, { engine: 'codex', reason: 'Claude Code 说账号被停用了' });
+  const status = MS.formatMainStatus(suspendedSt);
+  assert.match(status, /claude +Claude Code：当前、账号被停用$/m);
+  assert.match(status, /codex +Codex：可用$/m);
+  assert.match(status, /gemini +Antigravity：账号被停用$/m);
+
   // 网页接口：/api/state、/api/main、/api/projects/甲/open-main
   // api(f) 在当前进程里加载 app/server.mjs：把 HOME / USERPROFILE / CODEX_HOME 指到临时目录，绝不碰用户真实的 ~/.gemini 和 ~/.codex
   const savedEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CODEX_HOME: process.env.CODEX_HOME };
