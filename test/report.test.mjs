@@ -169,7 +169,7 @@ test('最近 7 天补写出错用页面提示，409 跟进真实进度，晚到�
   assert.equal(p.button(), undefined);
   await p.open(recent);
   await p.button().onclick();
-  assert.deepEqual(p.messages[0], ['连不上中控后台，请确认中控正在运行后重试', true]);
+  assert.deepEqual(p.messages[0], ['连不上后台，请确认 Yggdrasil 正在运行后重试', true]);
   assert.equal(p.button().disabled, false);
   Object.assign(recent, { status: 'copy', textRetryAt: Date.now() });
   await p.button().onclick();

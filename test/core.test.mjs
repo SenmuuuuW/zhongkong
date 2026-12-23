@@ -21,7 +21,7 @@ test('技能库跳过符号链接指到库外的技能，库外的不能移到�
   const lib = C.skillLibrary();
   assert.deepEqual(lib.skills.map((s) => s.id), [path.join('合集', 'y')]);
   assert.deepEqual(lib.missing, ['空合集']);
-  assert.throws(() => C.trashSkill(path.join('合集', 'skills', 'x')), /中控技能库里没有这个技能/);
+  assert.throws(() => C.trashSkill(path.join('合集', 'skills', 'x')), /技能库里没有这个技能/);
   assert.ok(fs.existsSync(path.join(outside, 'x', 'SKILL.md')));
 });
 
@@ -179,7 +179,7 @@ test('技能扫描不顺着库里的符号链接找，同一个真实文件夹�
   const lib = C.skillLibrary();
   assert.deepEqual(lib.skills.map((s) => s.id).sort(), [path.join('合集乙', 'x'), path.join('合集甲', 'y')].sort());
   assert.deepEqual(lib.missing, []);
-  assert.throws(() => C.trashSkill(path.join('合集甲', 'skills', 'x')), /中控技能库里没有这个技能/);
+  assert.throws(() => C.trashSkill(path.join('合集甲', 'skills', 'x')), /技能库里没有这个技能/);
 });
 
 test('职位表按给的顺序存，分组名去掉首尾空格、最多 12 个字，空分组不存；默认职位里有大贤者和财务官', async (t) => {

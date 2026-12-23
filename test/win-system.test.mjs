@@ -248,9 +248,9 @@ test('选文件夹结果解析：中文和空格路径不丢，取消/超时/出
 
 test('secretary Windows rebuild：文案内涵与安装目录版本/修改时间检查，Mac 说法保持不变', (t) => {
   assert.deepEqual(checkKinds('mac').rebuild, { label: '重新打包 Mac 软件', doneAction: '重新打包了 Mac 软件' });
-  assert.deepEqual(checkKinds('win').rebuild, { label: '重新安装中控软件', doneAction: '重新安装了中控软件' });
+  assert.deepEqual(checkKinds('win').rebuild, { label: '重新安装 Yggdrasil', doneAction: '重新安装了 Yggdrasil' });
   assert.equal(autoConfirmNoticeText('rebuild', 'mac'), '用户已经重新打包了 Mac 软件，接着做');
-  assert.equal(autoConfirmNoticeText('rebuild', 'win'), '用户已经重新安装了中控软件，接着做');
+  assert.equal(autoConfirmNoticeText('rebuild', 'win'), '用户已经重新安装了 Yggdrasil，接着做');
 
   assert.equal(compareSemver('0.2.0', '0.2.1'), -1);
   assert.equal(compareSemver('0.2.0', '0.2.0'), 0);

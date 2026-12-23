@@ -487,10 +487,10 @@ test('账号被停用：停用这一家、换掉它的职位、放一条待处�
   // 动态、决定记录、命令行、侧边栏
   const events = C.recentEvents().filter((e) => e.event === 'engine-off');
   assert.deepEqual(events.map((e) => [e.engine, e.why]), [['gemini', 'suspended']]);
-  assert.match(events[0].text, /^Antigravity 说账号被停用了，中控停用了它：后端搭档换成 Claude Code · Opus 5\.5 \/ xhigh/);
+  assert.match(events[0].text, /^Antigravity 说账号被停用了，Yggdrasil 停用了它：后端搭档换成 Claude Code · Opus 5\.5 \/ xhigh/);
   const decisions = C.readText(path.join(C.STATE, 'decisions.jsonl'), '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.equal(decisions.length, 1);
-  assert.match(decisions[0].what, /^Antigravity 说账号被停用了，中控停用了它：/);
+  assert.match(decisions[0].what, /^Antigravity 说账号被停用了，Yggdrasil 停用了它：/);
   assert.doesNotMatch(decisions[0].what + decisions[0].why, /用户停用了/);
   assert.match(zk(['engine']), /Antigravity：账号被停用（\d\d-\d\d 起，申诉通过以后用 zk engine on gemini 启用）/);
   assert.match(zk(['pause']), /Antigravity：账号被停用（\d\d-\d\d 起），申诉通过以后用 zk engine on gemini 启用/);
@@ -524,7 +524,7 @@ test('已经停用着的那家报账号被停用：只补记原因，换掉的�
     // 这次没换职位，不提换人
     assert.deepEqual(C.listInbox().map((i) => i.detail.split('\n')), [[
       `它的原话：${SUSPENDED.said}`,
-      '中控已经不再叫它干活，别的照常。',
+      'Yggdrasil 已经不再叫它干活，别的照常。',
       `要恢复得你自己去申诉：${SUSPENDED.appeal}`,
       ONE_APPEAL,
       '申诉通过以后，在「团队」页点「启用」。',
@@ -550,7 +550,7 @@ test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它�
   assert.deepEqual(C.listInbox().map((i) => [i.title, ...i.detail.split('\n')]), [[
     'Claude Code 说你的账号被停用了',
     `它的原话：${claude.said}`,
-    '它是项目经理在用的工具，中控没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
+    '它是项目经理在用的工具，Yggdrasil 没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
     `要恢复得你自己去申诉：${claude.appeal}`,
     '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear claude。',
   ]]);
@@ -566,7 +566,7 @@ test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它�
   assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex'], true]);
   assert.deepEqual(last.item.detail.split('\n'), [
     `它的原话：${SUSPENDED.said}`,
-    '别家都停用着，只剩它开着，中控没法停用它。现在派的活多半做不成，先在「团队」页启用一家别的，之后 10 小时里的活会换给那家做。',
+    '别家都停用着，只剩它开着，Yggdrasil 没法停用它。现在派的活多半做不成，先在「团队」页启用一家别的，之后 10 小时里的活会换给那家做。',
     ONE_APPEAL,
     '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear gemini。',
   ]);

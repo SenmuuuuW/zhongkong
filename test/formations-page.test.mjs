@@ -805,7 +805,7 @@ test('没有局、没读到：页面不空、不报错，说得清下一步；�
   // 页面更新了、后台还没重开过：没有这个接口
   const old = pageHarness({ data: null });
   await old.open();
-  assert.deepEqual(old.page.children.filter((el) => !el.hidden).map(old.textOf), ['没读到阵型：中控更新过了，重新打开中控就能看到 重试']);
+  assert.deepEqual(old.page.children.filter((el) => !el.hidden).map(old.textOf), ['没读到阵型：Yggdrasil 更新过了，重新打开就能看到 重试']);
   for (let i = 0; i < 4; i++) await old.tick(6000);
   assert.equal(old.reads(), 1);
   old.state.data = DATA;

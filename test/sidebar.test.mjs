@@ -1058,7 +1058,7 @@ test('侧边栏：后台重启后 /api/sidebar 回 403，问 /healthz 活着就�
   // 重新载入后的页面马上又是 403：30 秒内不再重载，顶栏写「中控刚重启过，正在重新连接…」
   clock.now = NOW + 2_000;
   const second = sidebarPage({ storage, respond, clock });
-  assert.ok(await until(() => second.$('sbSummary').textContent === '中控刚重启过，正在重新连接…'));
+  assert.ok(await until(() => second.$('sbSummary').textContent === '后台刚重启过，正在重新连接…'));
   assert.ok(second.calls.includes('/healthz'));
   assert.equal(second.reloads, 0);
   // 过了 30 秒还是 403：再自动载入一次
@@ -1069,11 +1069,11 @@ test('侧边栏：后台重启后 /api/sidebar 回 403，问 /healthz 活着就�
   // 第 2 次载入后还是 403：不再自动载入，写「页面过期了，请重新打开中控」
   clock.now = NOW + 34_000;
   const third = sidebarPage({ storage, respond, clock });
-  assert.ok(await until(() => third.$('sbSummary').textContent === '页面过期了，请重新打开中控'));
+  assert.ok(await until(() => third.$('sbSummary').textContent === '页面过期了，请重新打开 Yggdrasil'));
   clock.now = NOW + 10 * MIN;
   await third.refresh();
   assert.equal(third.reloads, 0, '连续第 2 次过期后不再自动重载');
-  assert.equal(third.$('sbSummary').textContent, '页面过期了，请重新打开中控');
+  assert.equal(third.$('sbSummary').textContent, '页面过期了，请重新打开 Yggdrasil');
 
   // 连不上（网络错）：照旧「未连接」，不问 /healthz、不重载
   const down = sidebarPage({
@@ -1082,7 +1082,7 @@ test('侧边栏：后台重启后 /api/sidebar 回 403，问 /healthz 活着就�
       throw new TypeError('Failed to fetch');
     },
   });
-  assert.ok(await until(() => down.$('sbSummary').textContent === '未连接到中控后台'));
+  assert.ok(await until(() => down.$('sbSummary').textContent === '未连接到后台'));
   assert.equal(down.calls.includes('/healthz'), false);
   assert.equal(down.reloads, 0);
 });
@@ -1138,11 +1138,11 @@ test('侧边栏：连不上时旧数据写明是几点的、三块变灰、计�
   page.refresh();
   const d = new Date(NOW);
   const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  assert.ok(await until(() => page.$('sbSummary').textContent === `未连接到中控后台 · 下面是 ${hhmm} 的旧数据`));
+  assert.ok(await until(() => page.$('sbSummary').textContent === `未连接到后台 · 下面是 ${hhmm} 的旧数据`));
   assert.ok(page.$('sbCard').classList.contains('stale'), '三块列表变灰（.stale）');
   assert.equal(timer().textContent, '1 分', '计时停在取到数据的那一刻');
   assert.equal(chips().length, 3);
-  assert.ok(chips().every((b) => b.disabled && b.getAttribute('title') === '连上中控后才能回复'), '快捷回复和「回复…」禁用');
+  assert.ok(chips().every((b) => b.disabled && b.getAttribute('title') === '连上后台才能回复'), '快捷回复和「回复…」禁用');
 
   // 后台回来了：恢复原样
   clock.now = NOW + 6 * MIN;
@@ -1188,7 +1188,7 @@ test('侧边栏用时与文案：1 分钟内写「刚开始」、按分钟/小�
   // 快捷回复遇到断网（Failed to fetch）：兜底成中文提示，不露英文
   page.$('sbWaiting').querySelector('.sb-chip').fire('click');
   const toast = page.$('sbCard').querySelector('.sb-toast');
-  assert.ok(await until(() => toast.textContent === '连不上中控后台，请确认中控正在运行后重试'));
+  assert.ok(await until(() => toast.textContent === '连不上后台，请确认 Yggdrasil 正在运行后重试'));
 });
 
 test('侧边栏额度：写明「已用」和什么时候查的；旧数据、已过期的不写消耗速度，过期的圆点和细条是灰的；没查到过的写怎么才会有', async () => {

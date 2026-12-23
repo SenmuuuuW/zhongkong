@@ -886,7 +886,7 @@ test('窗口两步流程：满额黄字警告、取消还焦点、link + needTru
   await flush();
   assert.equal(posts.at(-1).url, '/api/projects/%E7%94%B2/open-main');
   assert.equal(posts.at(-1).body.prompt, '你现在是「甲」的项目经理。先读 /tmp/handoff.md，照里面做。', 'open-main 请求必须带上第一句开场白');
-  assert.match(textOf(dlg), /第一句已经填好，按回车就行。它会问要不要信任中控的钩子，点信任。/);
+  assert.match(textOf(dlg), /第一句已经填好，按回车就行。它会问要不要信任 Yggdrasil 的钩子，点信任。/);
 
   // 2) copy=true 成功（Antigravity）
   openMode = 'copy';
@@ -1278,7 +1278,7 @@ test('onboarding 与 overview 跟随当前项目经理工具，且老项目无�
   $('nowBody').querySelector('.ob-open-claude').fire('click');
   await flush();
   const cxMsg = textOf($('nowBody').querySelector('.ob-opened'));
-  assert.match(cxMsg, /已打开 Codex，它会问要不要信任中控的钩子，点信任就能接着说。/);
+  assert.match(cxMsg, /已打开 Codex，它会问要不要信任 Yggdrasil 的钩子，点信任就能接着说。/);
   assert.doesNotMatch(cxMsg, /已填好|第一句/);
 });
 
@@ -1502,7 +1502,7 @@ test('技能库：每家装了多少、分组、摘要一眼看得到；自动�
   await flush();
 
   assert.deepEqual(p.calls, ['/api/skills/native?project=%E7%94%B2'], '带上当前项目的名字去要');
-  assert.deepEqual(lib.querySelectorAll('.skl-src button').map((b) => textOf(b)), ['全部 9', 'Claude Code 4', 'Codex 5', 'Antigravity 4', '当前项目 1', '中控分配 0']);
+  assert.deepEqual(lib.querySelectorAll('.skl-src button').map((b) => textOf(b)), ['全部 9', 'Claude Code 4', 'Codex 5', 'Antigravity 4', '当前项目 1', 'Yggdrasil 分配 0']);
   assert.equal(p.src('all').classList.contains('on'), true);
   assert.deepEqual(lib.querySelectorAll('.skl-gh').map((b) => textOf(b)), ['个人 3 个', '项目 1 个', '共用 2 个', '自带 1 个', 'Claude Code 自带 2 个 只有名字，没有本地文件']);
   assert.deepEqual(p.keys(), ['a', 'e', 'i', 'd', 'b', 'c', 'f']);
@@ -1584,12 +1584,12 @@ test('技能库：按职位看写明坐在哪一家、能用几个，能和来�
 
   assert.deepEqual(lib.querySelectorAll('.skl-rolepick .sk-who').map((b) => textOf(b)), ['项目经理', '后端大师']);
   p.role('backend').fire('click');
-  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中中控分配0个');
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中Yggdrasil分配0个');
   assert.deepEqual(p.keys(), ['i', 'd', 'b', 'c', 'f'], '列出来的和那句里的数一致');
   assert.equal(p.role('backend').getAttribute('aria-pressed'), 'true');
   // 换一个坐在别家的职位，结果不一样
   p.role('pm').fire('click');
-  assert.equal(flat(lib.querySelector('.skl-who-line')), '项目经理坐在ClaudeCode上，能用4个技能，其中中控分配0个');
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '项目经理坐在ClaudeCode上，能用4个技能，其中Yggdrasil分配0个');
   assert.deepEqual(p.keys(), ['a', 'c']);
   assert.deepEqual(lib.querySelectorAll('.skl-nm').map((b) => textOf(b)), ['review', 'init']);
   // 和来源叠加：项目经理能用的里面，Codex 也看得到的；这一家的清单怎么得来的写在上面，能展开看扫了哪些目录
@@ -1662,7 +1662,7 @@ test('技能库：按职位看写明坐在哪一家、能用几个，能和来�
   };
   await p.changed();
   p.role('backend').fire('click');
-  assert.match(flat(lib.querySelector('.skl-who-line')), /^后端大师坐在Codex上，能用5个技能，其中中控分配0个。现在由小时工（Antigravity）顶班，约\d{2}:\d{2}换回来$/);
+  assert.match(flat(lib.querySelector('.skl-who-line')), /^后端大师坐在Codex上，能用5个技能，其中Yggdrasil分配0个。现在由小时工（Antigravity）顶班，约\d{2}:\d{2}换回来$/);
 });
 
 test('技能库：「重新扫描」带 refresh=1；后台还在问 Codex 时按钮点不了、写明正在核对，隔 2 秒再要一次，问完才重画；没读到写清原因、能重试', async () => {
@@ -1745,7 +1745,7 @@ test('技能库的「中控分配」：还是原来那一块，分给职位、�
   });
   const { lib, $, textOf, flat } = p;
   await p.open();
-  assert.equal(textOf(p.src('zk')), '中控分配 2');
+  assert.equal(textOf(p.src('zk')), 'Yggdrasil 分配 2');
   p.src('zk').fire('click');
   assert.equal($('openSkillsBtn').hidden, false, '「打开技能目录」在这里出现');
   assert.equal(lib.querySelector('.skl-rolepick').hidden, true);
@@ -1795,8 +1795,8 @@ test('技能库的「中控分配」：还是原来那一块，分给职位、�
   // 中控技能库是空的：还是原来那张引导卡
   p.run('S.skills = []');
   await p.tick();
-  assert.match(flat(lib.querySelector('.skill-empty')), /中控技能库还是空的/);
-  assert.equal(textOf(p.src('zk')), '中控分配 0');
+  assert.match(flat(lib.querySelector('.skill-empty')), /技能库还是空的/);
+  assert.equal(textOf(p.src('zk')), 'Yggdrasil 分配 0');
 });
 
 test('职位编辑面板：写明这个职位一共能用几个技能，点了去技能库、只看这个职位的', async () => {
@@ -1814,7 +1814,7 @@ test('职位编辑面板：写明这个职位一共能用几个技能，点了�
   assert.equal($('roleDlg').open, false);
   assert.equal(lib.hidden, false, '跳到了技能库');
   assert.equal(p.role('backend').classList.contains('on'), true);
-  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中中控分配0个');
+  assert.equal(flat(lib.querySelector('.skl-who-line')), '后端大师坐在Codex上，能用5个技能，其中Yggdrasil分配0个');
   assert.equal(p.rows().length, 5, '和面板上写的数一致');
 });
 

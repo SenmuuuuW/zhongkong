@@ -77,7 +77,7 @@
     const status = err?.status;
     const msg = String(err?.message || '').trim();
     if (!msg || /^请求失败（\d+）$/.test(msg) || !/[\u4e00-\u9fff]/.test(msg)) {
-      return status >= 500 ? '中控后台暂时出错，请稍后重试' : '连不上中控后台，请确认中控正在运行后重试';
+      return status >= 500 ? '后台暂时出错，请稍后重试' : '连不上后台，请确认 Yggdrasil 正在运行后重试';
     }
     return msg;
   }
@@ -389,7 +389,7 @@
       h(
         'details',
         { class: 'mt-brief', open: !m.fallback },
-        h('summary', {}, h('b', { text: '会前简报' }), h('span', { class: 'mt-brief-sub', text: '中控根据你和项目经理的对话、交接记录和任务图整理，参会代表都看过' })),
+        h('summary', {}, h('b', { text: '会前简报' }), h('span', { class: 'mt-brief-sub', text: '根据你和项目经理的对话、交接记录和任务图整理，参会代表都看过' })),
         notes.map((text) => h('div', { class: 'mt-brief-note', text })),
         h('div', { class: 'mt-text' }, mdView(m.text)),
       ),
@@ -1079,7 +1079,7 @@
     patch(ui.net, fail ? 'fail' : 'ok', () =>
       fail
         ? [
-            h('span', { text: '一直没能连上中控后台，请确认中控正在运行后点「重新连接」。' }),
+            h('span', { text: '一直没能连上后台，请确认 Yggdrasil 正在运行后点「重新连接」。' }),
             h('button', {
               class: 'btn small',
               type: 'button',
@@ -1383,7 +1383,7 @@
       }
     }
     return card(
-      m.summaryCopyError ? h('p', { class: 'mt-sum-note', text: `纪要没能存进项目的「会议纪要」文件夹（${trimDot(m.summaryCopyError)}），中控里保留了一份。` }) : null,
+      m.summaryCopyError ? h('p', { class: 'mt-sum-note', text: `纪要没能存进项目的「会议纪要」文件夹（${trimDot(m.summaryCopyError)}），Yggdrasil 里保留了一份。` }) : null,
       sec('已经定下的事', sm.decided, '这次讨论还没有拍板的决定。'),
       sec('还有分歧的地方', sm.disputes, '各方没有未解决的分歧。'),
       h('section', { class: 'mt-sum-sec' }, h('h4', { text: '建议加入任务图' }), ...tasksPart),

@@ -81,8 +81,8 @@ async function ensureZkHome() {
   while (!ZK && lostHome) {
     const ask = await dialog.showMessageBox({
       type: 'warning',
-      title: '打不开原来的中控',
-      message: `原来的中控在 ${lostHome}，现在打不开`,
+      title: '打不开原来的那份',
+      message: `原来的 Yggdrasil（以前叫中控）在 ${lostHome}，现在打不开`,
       detail:
         '可能是硬盘没插上、文件夹被挪走了，或者系统没给软件权限。处理好以后点「再试一次」。' +
         (BUNDLE ? '\n\n「重新放一份」会在「个人文件夹/General」里放一份全新的，原来的任务和设置不会带过来，也不会删掉。' : ''),
@@ -101,9 +101,9 @@ async function ensureZkHome() {
     const ask = await dialog.showMessageBox({
       type: 'question',
       title: '第一次打开',
-      message: '第一次打开：把中控放到「个人文件夹/General」里？',
+      message: '第一次打开：把 Yggdrasil 放到「个人文件夹/General」里？',
       detail: '你的项目以后也放在这个文件夹。',
-      buttons: ['放这里', '我已经有中控了…'],
+      buttons: ['放这里', '我已经有了（原来叫中控）…'],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
@@ -125,12 +125,12 @@ async function placeZkHome() {
   try {
     B.placeCode({ bundleDir: BUNDLE, home });
   } catch (e) {
-    console.error('没能放好中控：' + e.message);
+    console.error('没能放好 Yggdrasil：' + e.message);
     if (AUTO_PLACE) return false;
     await dialog.showMessageBox({
       type: 'error',
-      message: '没能把中控放好',
-      detail: `${e.message}\n\n位置：${home}\n如果那里就是你原来的中控，下一步选它就行。`,
+      message: '没能把 Yggdrasil 放好',
+      detail: `${e.message}\n\n位置：${home}\n如果那里就是你原来的 Yggdrasil（以前叫中控），下一步选它就行。`,
       buttons: ['好'],
     });
     return pickZkHome();
@@ -156,7 +156,7 @@ async function fillNode() {
     } catch {}
     await dialog.showMessageBox({
       type: 'warning',
-      message: '中控自带的 Node 没放好',
+      message: 'Yggdrasil 自带的 Node 没放好',
       detail: `${e.message}\n\n这次先用${B.nodeMissing(ZK) ? '电脑上装的' : '原来的'} Node 打开。下次打开软件会再试一次。`,
       buttons: ['好'],
     });
@@ -223,7 +223,7 @@ async function hintGitPull() {
   } catch {}
   await dialog.showMessageBox({
     type: 'info',
-    message: `有新版中控（${version}）`,
+    message: `有新版 Yggdrasil（${version}）`,
     detail: `这份是用 git 装的，更新请运行 git pull。\n位置：${ZK}`,
     buttons: ['知道了'],
   });
@@ -235,8 +235,8 @@ async function pickZkHome() {
     const pick = await dialog.showMessageBox({
       type: 'info',
       title: '找不到 _zhongkong 文件夹',
-      message: '还没找到中控的 _zhongkong 文件夹',
-      detail: `请选择中控所在的 _zhongkong 文件夹（里面应包含 ${path.join('app', 'server.mjs')}）。选好后会记住位置，下次不用再选。`,
+      message: '还没找到 Yggdrasil 的 _zhongkong 文件夹',
+      detail: `请选择 Yggdrasil 所在的 _zhongkong 文件夹（里面应包含 ${path.join('app', 'server.mjs')}）。选好后会记住位置，下次不用再选。`,
       buttons: ['选择文件夹…', '退出'],
       defaultId: 0,
       cancelId: 1,
@@ -259,7 +259,7 @@ async function pickZkHome() {
     const retry = await dialog.showMessageBox({
       type: 'warning',
       title: '文件夹不对',
-      message: '选中的不是中控的 _zhongkong 文件夹',
+      message: '选中的不是 Yggdrasil 的 _zhongkong 文件夹',
       detail: check.hint,
       buttons: ['重新选择', '退出'],
       defaultId: 0,
@@ -997,7 +997,7 @@ else {
       await dialog.showMessageBox({
         type: 'error',
         message: '没找到 Node.js',
-        detail: '先双击「安装.cmd」装好运行环境，再重新打开中控。',
+        detail: '先双击「安装.cmd」装好运行环境，再重新打开 Yggdrasil。',
       });
       isQuitting = true;
       app.quit();
@@ -1006,7 +1006,7 @@ else {
     if (!ok) {
       await dialog.showMessageBox({
         type: 'error',
-        message: '中控后台没能启动',
+        message: 'Yggdrasil 后台没能启动',
         detail: `先双击 _zhongkong 里的「${P.selfCheckScriptName()}」看看哪里有问题。\n后台的输出在：${serverLog || '（没有生成）'}\n_zhongkong 位置：${ZK}`,
       });
       isQuitting = true;

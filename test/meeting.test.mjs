@@ -517,7 +517,7 @@ test('后台重启后：没走完的散会和纪要改成失败提示，再点�
   const restarted = await import(pathToFileURL(path.join(home, 'lib/meeting.mjs')) + '?restart-ending');
   const again = restarted.getMeeting(room.meta.id);
   assert.deepEqual([again.meta.ending, again.meta.summarizing, again.meta.endError, again.meta.summaryError],
-    [false, false, '中控后台重启了，散会没走完，请再点一次「散会」', '中控后台重启了，纪要没写完，请重新生成']);
+    [false, false, '后台重启了，散会没走完，请再点一次「散会」', '后台重启了，纪要没写完，请重新生成']);
   assert.equal(C.readJSON(file).endError, again.meta.endError);
   assert.equal(again.meta.status, 'open');
   await again.end();
@@ -664,7 +664,7 @@ test('会议接口：retry、summary、skip 带席位，列表认出上次没走
   fs.writeFileSync(path.join(C.STATE, 'meetings', id, 'messages.jsonl'), '');
   C.writeJSON(path.join(C.STATE, 'meetings', id, 'meta.json'), { ...meta, id, status:'open', ending:true });
   const listed = (await request('/api/meetings?status=open')).body.meetings.find((m) => m.id === id);
-  assert.deepEqual([listed.ending, listed.endError], [false, '中控后台重启了，散会没走完，请再点一次「散会」']);
+  assert.deepEqual([listed.ending, listed.endError], [false, '后台重启了，散会没走完，请再点一次「散会」']);
 });
 
 test('会议用量按每次发言记明细：Codex 续接只记这一次的，跨午夜各记各的时间，失败但有计量的也入账', async (t) => {

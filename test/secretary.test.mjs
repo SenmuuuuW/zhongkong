@@ -318,15 +318,15 @@ test('restart 自动确认：/healthz 带启动时间；连不上/版本不符/�
   assert.equal(evs[0].note, '你做完了，自动确认');
 
   // 递话只给发起对话，且只递一次
-  assert.doesNotMatch(hookCtx(f, 'prompt', sessB), /重开了中控/);
+  assert.doesNotMatch(hookCtx(f, 'prompt', sessB), /重开了 Yggdrasil/);
   const ctx1 = hookCtx(f, 'prompt', sessA);
-  assert.ok(ctx1.includes('用户已经重开了中控，接着做'), ctx1);
-  assert.doesNotMatch(hookCtx(f, 'prompt', sessA), /重开了中控/);
+  assert.ok(ctx1.includes('用户已经重开了 Yggdrasil，接着做'), ctx1);
+  assert.doesNotMatch(hookCtx(f, 'prompt', sessA), /重开了 Yggdrasil/);
 
   // 再次检查不重复关闭、不重复记动态、不重复递话
   assert.deepEqual(await S.checkAutoConfirm({ zkHome: f.home, port: mockPort }), []);
   assert.equal(C.recentEvents().filter((e) => e.event === 'answered' && e.inbox === id).length, 1);
-  assert.doesNotMatch(hookCtx(f, 'prompt', sessA), /重开了中控/);
+  assert.doesNotMatch(hookCtx(f, 'prompt', sessA), /重开了 Yggdrasil/);
 });
 
 test('rebuild 自动确认：只看 Contents/Info.plist 或 Contents/MacOS 可执行文件的修改时间，需晚于提醒且距当前至少 60 秒', { skip: platformName() === 'win' && '仅验证 macOS .app 打包目录检查' }, async (t) => {
@@ -682,7 +682,7 @@ test('zk ask --option 存快捷回复，zk inbox、/api/state、/api/sidebar 都
   // 和 --check 一起用
   const both = runZk(f, ['ask', '重开一次中控', '--check', 'restart', '--option', '好了'], { env: { ZK_SESSION: 'sess-opt-1111' } });
   assert.equal(both.status, 0, both.stderr);
-  assert.match(both.stdout, /（将自动检测：重开中控；快捷回复：「好了」）/);
+  assert.match(both.stdout, /（将自动检测：重开 Yggdrasil；快捷回复：「好了」）/);
   // 不带 --option 的照旧没有 options
   const plain = runZk(f, ['ask', '普通问题']).stdout.match(/待处理」：(in-[A-Za-z0-9_-]+)/)[1];
   assert.equal(C.getInbox(plain).options, undefined);

@@ -56,7 +56,7 @@ const SKILL_ST = {
   builtin: ['工具自带', 'plain'],
   'old-record': ['早期记录（无法判断）', 'plain'],
 };
-const skillSourceText = (source) => (source === 'builtin' ? '工具自带' : '中控技能库');
+const skillSourceText = (source) => (source === 'builtin' ? '工具自带' : '技能库');
 const engineText = (e) => S.engines?.[e]?.label || e || '';
 // 接手、顶班的人统称小时工：用职位表里 id 为 temp 的那个职位的名字（用户可能改过名），找不到就写「小时工」。app.js、roles.js、now.js 也用
 const tempName = () => roleById('temp')?.name || '小时工';
@@ -313,7 +313,7 @@ function eventLineRaw(e, mainRecent) {
     case 'resume':
       // 等你批准之后接着往下做：让「等你批准」那一条有个下文。
       // relay：这一轮本来要结束了，中控把你在中控的回复递过去（Stop 钩子拦下），主控接着做
-      return { who: main, text: e.relay === 'inbox' ? '收到你在中控的回复，继续工作' : '继续工作了' };
+      return { who: main, text: e.relay === 'inbox' ? '收到你在 Yggdrasil 的回复，继续工作' : '继续工作了' };
     case 'permission':
       return { who: main, text: `等你批准${e.message ? '：' + firstLine(e.message, 60) : ''}`, cls: 'ask' };
     case 'notification':
@@ -388,7 +388,7 @@ function eventLineRaw(e, mainRecent) {
     case 'ask':
       return { who: main, to: 'user', text: mainRecent ? e.title || '' : firstLine(e.title, 80), cls: 'ask' };
     case 'answered':
-      if (e.auto) return { who: { name: '中控' }, text: `${e.note || '你做完了，自动确认'}：${firstLine(e.title || '', 60)}`, cls: 'good' };
+      if (e.auto) return { who: { name: 'Yggdrasil' }, text: `${e.note || '你做完了，自动确认'}：${firstLine(e.title || '', 60)}`, cls: 'good' };
       // 回复了的（页面上回的 by: 'user'，总秘书代回的 by: 'chief-secretary'）：写上回复和当时能不能送到
       if (e.answer) {
         const who = e.by === 'chief-secretary' ? roleById('chief-secretary') || { name: '总秘书' } : 'user';
@@ -410,9 +410,9 @@ function eventLineRaw(e, mainRecent) {
       return { who: main, text: `要跑高危命令，${denied ? '已拦下' : '先问你'}${cmd ? `：${cmd}` : ''}${why ? `（${why}）` : ''}`, cls: denied ? 'bad' : 'ask' };
     }
     case 'setup-install':
-      return e.text ? { who: { name: '中控' }, text: e.text, cls: e.ok ? 'good' : 'bad' } : null;
+      return e.text ? { who: { name: 'Yggdrasil' }, text: e.text, cls: e.ok ? 'good' : 'bad' } : null;
     case 'project':
-      if (e.action === 'register') return { who: { name: '中控' }, text: e.text || `已自动接入项目：${e.project || ''}`, cls: 'good' };
+      if (e.action === 'register') return { who: { name: 'Yggdrasil' }, text: e.text || `已自动接入项目：${e.project || ''}`, cls: 'good' };
       return null;
     case 'watchdog': {
       // 进度监控（代码里叫 watchdog）：外派任务的事件带着那一项的职位；主控对话、进程退出的没有，算在「进度监控」名下

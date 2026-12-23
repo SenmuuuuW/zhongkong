@@ -347,7 +347,7 @@ test('派活单改到一半中控重开过：点「开打」「只记着」都�
   for (const url of ['/api/runs', task]) h.reply(url, badJson(403, '页面过期了，刷新一下'));
   const [, keep, go] = h.foot();
   const stuck = (...urls) => assert.deepEqual([h.posts().map(([u]) => u), h.said(), h.dlg.open, h.brief().value, h.brief().readOnly],
-    [urls, '中控刚重开过。先把派活单复制出来，再刷新这一页。', true, '改过的', false]);
+    [urls, '后台刚重启过。先把派活单复制出来，再刷新这一页。', true, '改过的', false]);
   go.fire('click');
   await settle();
   stuck('/api/runs');
@@ -801,7 +801,7 @@ test('再开一局：在跑的、处理完的点一下就是「开打」弹窗�
 
 test('停下：先问一句，写明是哪件任务，答应了才停；停的过程中写「正在停」，点不动；停好了给看改动、不要', async () => {
   const url = at(LIVE, 'stop');
-  const FAILED = '中控这边出了点问题，没做成。过一会儿再试。';
+  const FAILED = '后台出了点问题，没做成。过一会儿再试。';
   const h = pageHarness({ runs: [LIVE] });
   await h.open();
   assert.equal(h.bar(), '停下 再开一局 正在跑，走完了在这里收。');
