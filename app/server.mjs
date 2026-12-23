@@ -392,6 +392,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
 };
 
 const okHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
