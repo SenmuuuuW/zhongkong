@@ -240,7 +240,7 @@ test('封住的单：读文件的工具不放行，审查的只开放着那份�
   const head = ['--output-format', 'stream-json', '--verbose', '--model', '型号', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
   const readOnly = ['--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'];
   const write = [...head, '--permission-mode', 'acceptEdits', '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit'];
-  const writeEnd = ['--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', '--setting-sources', 'user,project', '--effort', 'high'];
+  const writeEnd = ['--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)', '--setting-sources', 'user,project', '--effort', 'high'];
   assert.deepEqual(built('claude', 'review').rest,
     [...head, '--add-dir', C.ROOT, '--tools', 'Read,Glob,Grep', '--allowedTools', 'Read', 'Glob', 'Grep', ...readOnly, '--effort', 'high']);
   assert.deepEqual(built('claude', 'write').rest, [...write, '--allowedTools', 'Read', 'Glob', 'Grep', ...writeEnd]);

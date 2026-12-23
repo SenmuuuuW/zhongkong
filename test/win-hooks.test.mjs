@@ -278,7 +278,7 @@ test('只读单和禁命令写代码单全部禁用 Bash 和 PowerShell（zk.mjs
   assert.equal(byJob.size, 3);
   assert.deepEqual(deniedOf(byJob.get(sageId)), READ_DENY, '大贤者只读顾问');
   assert.deepEqual(deniedOf(byJob.get(researchId)), READ_DENY, '调研员只读调研');
-  assert.deepEqual(deniedOf(byJob.get(writeId)), ['Bash', 'PowerShell', 'NotebookEdit'], '后端大师写代码');
+  assert.deepEqual(deniedOf(byJob.get(writeId)), ['Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)'], '后端大师写代码');
 });
 
 test('PowerShell 写文件命令、历史派活、技能读取和活动描述全部识别', () => {

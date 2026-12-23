@@ -177,6 +177,6 @@ test('写代码（Claude Code 写代码）不上网：工具只有读和改文�
   assert.equal(toolsOf(call), 'Read,Glob,Grep,Edit,Write,MultiEdit');
   // 改文件的工具不在放行名单里：写进去就能改副本以外的文件
   assert.deepEqual(allowedOf(call), ['Read', 'Glob', 'Grep']);
-  assert.deepEqual(deniedOf(call), ['Bash', 'PowerShell', 'NotebookEdit']);
+  assert.deepEqual(deniedOf(call), ['Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)']);
   assert.ok(!hasWeb(call));
 });
