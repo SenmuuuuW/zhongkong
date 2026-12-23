@@ -85,8 +85,9 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 [data-page="overview"][data-side="now"] #hud, [data-page="overview"][data-side="team"] .main { visibility: hidden; pointer-events: none; }
 [data-page="overview"] #hud .hud-scroll { padding-top: 48px; }
 [data-page="overview"] #overviewView .card-head { padding: 8px 14px 6px 18px; min-height: 54px; border: 0; }
-[data-page="overview"] #overviewView .head-title :is(h1, .sub), [data-page="overview"] #overviewView .card-head .btn { display: none; }
-[data-page="overview"] .ob-global-banner { display: none; }
+[data-page="overview"] #overviewView .head-title { display: none; }
+[data-page="overview"] #overviewView .card-head { justify-content: flex-start; }
+[data-page="overview"] #overviewView .head-acts { flex: none; }
 
 .yg-head { position: absolute; left: 14px; top: 12px; max-width: 320px; pointer-events: none; }
 .yg-head h1 { margin: 0; font-size: 30px; line-height: 1.2; color: var(--ink); text-shadow: 0 1px 18px rgba(2, 8, 9, 0.9); }
@@ -179,3 +180,5 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 #yggCanvas { opacity: 0; transition: opacity 0.9s ease-out; }
 .gl-on #yggCanvas { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #yggCanvas { transition: none; } }
+/* 提示条在总览上浮在树的上方正中，切到「额度和成员」也看得见 */
+[data-page="overview"] .ob-global-banner { position: fixed; z-index: 5; top: 14px; left: calc((100vw - 136px) / 2); transform: translateX(-50%); width: max-content; max-width: 44vw; margin: 0; visibility: visible; pointer-events: auto; background: rgba(38, 33, 18, 0.92); }
