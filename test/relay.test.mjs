@@ -207,7 +207,7 @@ test('任务这期间被对话 B 用 --take 接走：对话 A 派的那一单额
   assert.ok(!C.listInbox().some((i) => i.key === `failover:${id}`), '接替失败进了待处理');
 });
 
-test('写代码的单记下起点版本；接替和手动续接都带着原单的起点、局号、位置和第几步，普通的单没有局号这几项', async (t) => {
+test('写代码的单记下起点版本；接替和手动续接都带着原单的起点、局号、位置、第几步和封住的记号，普通的单没有局号这几项', async (t) => {
   const { C, home, zk, project, git, settled, config } = await setup(t);
   const go = path.join(home, 'go');
   const codex = path.join(home, 'fake-codex-wait.mjs');
@@ -218,20 +218,20 @@ test('写代码的单记下起点版本；接替和手动续接都带着原单�
   const id = zk(['codex', 'write', project, '做个功能']).match(/工单号：(\S+)/)[1];
   const plain = C.getJob(id);
   assert.equal(plain.start, start);
-  for (const k of ['run', 'seat', 'step']) assert.equal(k in plain, false, k);
+  for (const k of ['run', 'seat', 'step', 'sealed']) assert.equal(k in plain, false, k);
   // 主目录后来又有了新提交，起点不跟着变
   git('commit', '--allow-empty', '-qm', '后来的提交');
   assert.notEqual(git('rev-parse', 'HEAD').trim(), start);
-  const play = { start, run: 'run-1222-150000-ab12', seat: 'writer', step: 1 };
-  const { run, seat, step } = play;
-  C.updateJob(id, { run, seat, step });
+  const play = { start, run: 'run-1222-150000-ab12', seat: 'writer', step: 1, sealed: true };
+  const { run, seat, step, sealed } = play;
+  C.updateJob(id, { run, seat, step, sealed });
   fs.writeFileSync(go, '');
   assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
   const sub = await settled(C.getJob(id).substitutedBy);
   const manual = await settled(zk(['claude', 'resume', sub.id, '再补一句']).match(/工单号：(\S+)/)[1]);
   assert.deepEqual([sub.substituteFor, manual.parent], [id, sub.id]);
   for (const j of [C.getJob(id), sub, manual]) {
-    assert.deepEqual({ start: j.start, run: j.run, seat: j.seat, step: j.step }, play, j.id);
+    assert.deepEqual({ start: j.start, run: j.run, seat: j.seat, step: j.step, sealed: j.sealed }, play, j.id);
   }
 });
 

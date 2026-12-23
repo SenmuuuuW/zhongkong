@@ -16,8 +16,14 @@ const PROMPT = '求和算错了，改对';
 const SELF_CHECK = '交之前，自己对着上面的要求从头检查一遍，发现问题就改好再交。';
 const CHECK = "import { sum } from '../src/求和.mjs';\nif (sum(1, 2) !== 3) { console.error('求和不对'); process.exit(1); }\nconsole.log('通过');\n";
 
+const SEAL = '只看你的工作目录和上面交给你的文件，别的文件夹不要翻，翻了这次就作废。';
+
+// 假命令把看到的记在自己旁边的文件里，一次一行
+const note = (name, what) => `fs.appendFileSync(require('node:path').join(__dirname, '${name}'), JSON.stringify(${what}) + '\\n');`;
+
 // 假 Codex 在隔离文件夹里干的活：改对求和、新加一个文件、删掉一个文件；审查提了必须修再叫它时，多写一个文件
 const CODEX = [
+  note('写的.jsonl', "args.at(-1) === '-' ? fs.readFileSync(0, 'utf8') : args.at(-1)"),
   "if (resume) fs.writeFileSync('改过.txt', '按审查改了');",
   'else {',
   `  fs.writeFileSync('src/求和.mjs', ${JSON.stringify(GOOD)});`,
@@ -25,6 +31,18 @@ const CODEX = [
   "  fs.rmSync('旧的.txt');",
   '}',
   'done();',
+].join('\n');
+
+// 假 Claude 审的时候：先翻一下 --add-dir 开给它的文件夹，再读里面的改动，和真的一样留下记录，查偷看时不能算它偷看
+const CLAUDE = [
+  "const prompt = process.platform === 'win32' ? fs.readFileSync(0, 'utf8') : args[args.indexOf('-p') + 1];",
+  "const dir = args[args.indexOf('--add-dir') + 1];",
+  'const files = fs.readdirSync(dir);',
+  note('审的.jsonl', '{ args, prompt, files }'),
+  "say({ type: 'assistant', message: { content: [",
+  "  { type: 'tool_use', id: 'a', name: 'Glob', input: { pattern: '*', path: dir } },",
+  "  { type: 'tool_use', id: 'b', name: 'Read', input: { file_path: require('node:path').join(dir, files[0]) } },",
+  '] } });',
 ].join('\n');
 
 function write(dir, rel, text) {
@@ -35,8 +53,8 @@ function write(dir, rel, text) {
 const read = (dir, rel) => fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8');
 const has = (dir, rel) => fs.existsSync(path.join(dir, ...rel.split('/')));
 
-test('重放真派活：单挑、自查、写审改各走一格，改动搬回副本，判分、工单、花费、型号都对；到花费上限停的照常判分', async (t) => {
-  const f = await setup(t, { codex: CODEX, mustFix: 1 });
+test('重放真派活：单挑、自查、写审改各走一格，改动搬回副本，判分、工单、花费、型号都对；每张单都封住，审的人只打得开要审的改动；到花费上限停的照常判分', async (t) => {
+  const f = await setup(t, { codex: CODEX, claude: CLAUDE, mustFix: 1 });
   for (const name of ['replay-cli.mjs', 'replay-launch.mjs']) fs.copyFileSync(path.join(REPO, 'lib', name), path.join(f.home, 'lib', name));
   // 命令入口的主目录换到项目总文件夹外面：副本放在 <主目录>/.zhongkong-replay 里
   const home = fs.mkdtempSync(path.join(TMP, 'zk-replay-launch-'));
@@ -130,6 +148,35 @@ test('重放真派活：单挑、自查、写审改各走一格，改动搬回�
   }
   const seats = f.C.readJobs().filter((j) => state.cells['题一/写审改/1'].jobs.includes(j.id)).map((j) => j.seat).sort();
   assert.deepEqual(seats, ['reviewer', 'writer', 'writer']);
+
+  // 封住：局和派出的每张单都带着记号，审完返工的那张也是；写的人的派活单最后都有那句话
+  const seen = (name) => fs.readFileSync(path.join(f.home, name), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const jobs = f.C.readJobs();
+  assert.ok(runs.every((r) => r.sealed === true));
+  assert.deepEqual(jobs.map((j) => j.sealed), Array(5).fill(true));
+  const review = jobs.find((j) => j.mode === 'review');
+  const fix = jobs.find((j) => j.step === 3);
+  assert.deepEqual([fix.mode, fix.sealed, fix.run], ['write', true, review.run]);
+  const briefs = seen('写的.jsonl');
+  assert.equal(briefs.length, 4);
+  for (const brief of briefs) assert.ok(brief.endsWith(SEAL), brief.slice(-200));
+  // 读不到的背景资料不列：说了可以读、又读不到，自相矛盾
+  for (const brief of [...briefs, seen('审的.jsonl')[0].prompt]) assert.ok(!brief.includes('需要更多背景时可以读'), brief.slice(0, 300));
+  // 审的人：--add-dir 只有一个，里面只有要审的那份改动；读文件的工具不在放行名单里；不读 settings.local.json
+  const [call, ...more] = seen('审的.jsonl');
+  assert.deepEqual(more, []);
+  const only = path.dirname(review.diffFile);
+  assert.notEqual(only, f.C.JOBS);
+  assert.deepEqual(call.files, [path.basename(review.diffFile)]);
+  assert.ok(fs.readFileSync(review.diffFile, 'utf8').includes('+export const x = 1;'));
+  assert.deepEqual(call.args.slice(call.args.indexOf('--output-format')), [
+    '--output-format', 'stream-json', '--verbose', '--model', review.model, '--strict-mcp-config', '--settings', '{"disableAllHooks":true}',
+    '--add-dir', only, '--tools', 'Read,Glob,Grep',
+    '--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell',
+    '--setting-sources', 'user,project', '--effort', review.effort,
+  ]);
+  assert.ok(call.prompt.includes(`完整改动在这个文件里：${review.diffFile}\n`) && call.prompt.endsWith(SEAL));
+
   // 存盘的内容里没有本机路径
   const text = JSON.stringify(state);
   assert.ok(!text.includes(home) && !text.includes(f.root));
