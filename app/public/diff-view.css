@@ -1,0 +1,31 @@
+/* 「看改动」的窗口（diff-view.js）：最上面一句话，下面一个文件一行，点开看里面改了什么。
+   颜色、圆角都用 style.css 开头的变量，深浅色跟着走；状态标签（.st-chip）、「测试」「没放全」（.tag）、提醒（.warn）、文件名（.pu-file）、
+   展开（.fold-h）都是现成的，这里只管排版 */
+.diff { max-height: 70vh; overflow: auto; font-size: 12px; line-height: 1.5; }
+.diff pre { margin: 0; }
+.diff .add { background: color-mix(in srgb, var(--st-done) 12%, transparent); }
+.diff .del { background: color-mix(in srgb, var(--st-blocked) 12%, transparent); }
+.diff .hunk { color: var(--accent); }
+
+.df-sum, .df-say { margin: 0; padding: 2px 6px; }
+.df-sum { padding-bottom: 8px; font-size: 13.5px; font-weight: 600; }
+.df-say { color: var(--ink2); }
+
+/* 一个文件一行。名字长了先省略文件夹那一段，省到没有了才轮到文件名；改名的一行放不下，新名字换到下一行 */
+.df-file > .fold-h { gap: 8px; padding-block: 5px; }
+.df-file .st-chip { flex: none; padding-left: 7px; }
+.df-name { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; color: var(--ink); }
+.df-name > .pu-file { font-size: 12px; }
+.df-name .pu-dir { flex-shrink: 9999; }
+.df-to { flex: none; margin-right: 6px; color: var(--ink3); }
+.df-num { flex: none; display: flex; gap: 6px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.df-plus { color: var(--st-done); }
+.df-minus { color: var(--st-blocked); }
+
+/* 点开的内容：先写哪里没放全、别的要说的，再放代码。长的行自己折下来，窄窗口也不用横着滚；折下来的字和上一行的字对齐，行首的 + - 单独占一格 */
+.df-file > .fold-body { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 10px; }
+.df-code { padding: 2px 0 8px; border-radius: var(--r-ctl); background: var(--sunk); color: var(--ink); tab-size: 2; }
+.df-code > div { padding: 0 10px 0 calc(10px + 1ch); text-indent: -1ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.df-code > .df-at { padding: 6px 10px 3px; text-indent: 0; font-family: var(--font); color: var(--ink3); }
+/* 清单后面那句「还有几个文件没列出来」 */
+.diff > .warn { margin-top: 6px; }

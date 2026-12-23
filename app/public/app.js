@@ -2640,7 +2640,7 @@ async function renderJobDetail() {
   logBox.scrollTop = logBox.scrollHeight;
   if (active) detailTimer = setTimeout(renderJobDetail, 1500);
 }
-// 返回看到的是哪份内容（副本的指纹，「阵型」页收下时要带上）；没读到、没等读完就关了或者又去看别的了，返回空的
+// 窗口里怎么画在 diff-view.js。返回看到的是哪份内容（副本的指纹，「阵型」页收下时要带上）；没读到、没等读完就关了或者又去看别的了，返回空的
 let diffTurn = 0;
 async function showDiff(j) {
   const mine = ++diffTurn;
@@ -2650,18 +2650,9 @@ async function showDiff(j) {
   body.textContent = '读取中…';
   $('diffDlg').showModal();
   try {
-    const { diff, tree } = await api(`/api/jobs/${enc(j.id)}/diff`);
+    const { diff, tree, files } = await api(`/api/jobs/${enc(j.id)}/diff`);
     if (left()) return '';
-    fill(
-      body,
-      diff.split('\n').map((l) => {
-        let cls = '';
-        if (l.startsWith('+') && !l.startsWith('+++')) cls = 'add';
-        else if (l.startsWith('-') && !l.startsWith('---')) cls = 'del';
-        else if (l.startsWith('@@')) cls = 'hunk';
-        return h('div', { class: cls, text: l || ' ' });
-      }),
-    );
+    fill(body, window.diffView(diff, files));
     return tree || '';
   } catch (e) {
     if (!left()) body.textContent = e.message;

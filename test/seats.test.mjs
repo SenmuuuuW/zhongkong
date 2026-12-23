@@ -766,6 +766,25 @@ test('单份派活建工作树失败或只读目录不存在时仅显示原因�
   assert.deepEqual(C.readJobs(), []);
 });
 
+test('审查看得到还没提交的新文件：名字是中文的、带空格的、在中文文件夹里的都在，名字照原样写；忽略的不放', async (t) => {
+  const { C, zk, project, settled } = await setup(t);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project });
+  fs.writeFileSync(path.join(project, '旧说明.md'), '旧的\n');
+  fs.writeFileSync(path.join(project, '.gitignore'), '不要的.log\n');
+  git('add', '-A');
+  git('commit', '-qm', '加说明');
+  fs.writeFileSync(path.join(project, '旧说明.md'), '改过的说明\n');
+  fs.mkdirSync(path.join(project, '页面'));
+  const added = { '试了一下.txt': '甲内容', 'new page.txt': '乙内容', '页面/登录.html': '丙内容' };
+  for (const [name, text] of Object.entries(added)) fs.writeFileSync(path.join(project, ...name.split('/')), text + '\n');
+  fs.writeFileSync(path.join(project, '不要的.log'), '丁内容\n');
+  const [id] = idsOf(zk(['role', '审查官', '.', '说明', '--engine', 'claude']));
+  const diff = C.readText((await settled(id)).diffFile);
+  for (const [name, text] of Object.entries(added)) assert.ok(diff.includes(`+++ b/${name}`) && diff.includes('+' + text), `审查里没有「${name}」`);
+  assert.ok(diff.includes('--- a/旧说明.md') && diff.includes('+改过的说明'));
+  assert.ok(!diff.includes('丁内容'));
+});
+
 test('两份审查各有改动文件，wait 按顺序打印并只给一次对照提示', async (t) => {
   const { C, zk, project, settled } = await setup(t);
   fs.writeFileSync(path.join(project, 'a.txt'), '供审查');

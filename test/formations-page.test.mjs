@@ -534,7 +534,7 @@ function pageHarness({ data = DATA } = {}) {
   const state = { data };
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const h = createHarness({
-    files: ['app.js', 'monitor.js', 'runs.js', 'formation-open.js', 'formations.js'],
+    files: ['app.js', 'monitor.js', 'diff-view.js', 'runs.js', 'formation-open.js', 'formations.js'],
     fetchImpl: async (url) => {
       const u = decodeURIComponent(String(url));
       asked.push(u);
