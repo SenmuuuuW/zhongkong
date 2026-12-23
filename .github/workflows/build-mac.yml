@@ -42,8 +42,8 @@ jobs:
           node make-bundle.mjs --platform darwin --arch "$ARCH"
           version="$(node -p "require('./bundle/manifest.json').version")"
           npx --no-install electron-builder --mac --dir "--$ARCH" -c.extraMetadata.version="${version}.0.0"
-          app="$(find dist -maxdepth 2 -name '中控.app' -type d | head -1)"
-          [ -n "$app" ] || { echo '没找到打包出来的中控.app'; exit 1; }
+          app="$(find dist -maxdepth 2 -name 'Yggdrasil.app' -type d | head -1)"
+          [ -n "$app" ] || { echo '没找到打包出来的 Yggdrasil.app'; exit 1; }
           codesign --verify --deep "$app"
           mkdir -p "$RUNNER_TEMP/release"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/release/ZhongKong-mac-$ARCH.zip"
@@ -61,7 +61,7 @@ jobs:
       - name: 一行命令安装，第一次打开，升级，退出
         run: |
           set -u
-          app='/Applications/中控.app'
+          app='/Applications/Yggdrasil.app'
           home="$HOME/General/_zhongkong"
           res="$app/Contents/Resources/bundle"
           log="$RUNNER_TEMP/app.log"
@@ -73,7 +73,7 @@ jobs:
           health() { curl -fs --max-time 2 http://127.0.0.1:7788/healthz; }
           # 直接跑里面的程序，才带得上 ZK_FIRST_RUN
           start() {
-            ZK_FIRST_RUN=place "$app/Contents/MacOS/中控" >> "$log" 2>&1 &
+            ZK_FIRST_RUN=place "$app/Contents/MacOS/Yggdrasil" >> "$log" 2>&1 &
             pid=$!
           }
           wait_version() {
@@ -103,7 +103,7 @@ jobs:
           sleep 2
           PATH="$RUNNER_TEMP/fake:$PATH" ZK_DOWNLOAD_BASE=http://127.0.0.1:8765 bash < install.sh || fail 'install.sh 没装成'
           kill "$web"
-          [ -d "$app" ] || fail '应用程序里没有中控.app'
+          [ -d "$app" ] || fail '应用程序里没有 Yggdrasil.app'
 
           # 2. 第一次打开：自动放好，用自带的 Node
           version="$(node -p "require('$res/manifest.json').version")"
