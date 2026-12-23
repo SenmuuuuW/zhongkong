@@ -113,7 +113,7 @@ Each task is a card. From left to right you see what’s in progress, what’s r
 
 ### 5. Nobody signs off their own work
 
-Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: ZhongKong has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and bigger changes go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
+Every coding role works in an isolated copy that is merged only after it passes. “Tests pass” isn’t enough: ZhongKong has to see the check run and keeps it on a receipt. Anything unchecked can’t be merged. The project manager checks it against the agreed criteria, and only changes you can’t afford to get wrong go to the reviewer, who blocks only what would really hurt and leaves the rest as suggestions. Work goes back at most twice by default. If they still disagree, the disagreement comes to you.
 
 ## Park it at the edge of your screen
 
