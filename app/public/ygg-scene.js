@@ -574,7 +574,7 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
   }
   return {
     canvas: cv,
-    start(host) { host.prepend(cv); try { return boot(); } catch (e) { console.error('世界树没画出来', e); return false; } },
+    start(host) { host.prepend(cv); try { return boot(); } catch (e) { console.error('树没画出来', e); return false; } },
     // limbs：[{ id, name, eng, weight, jobs: [{ id, eng, … }] }]，从左到右。枝没变、只是换了工具时，丝从旧的根挪到新的根
     plant(limbs, all) {
       const old = tree, key = limbs.map((L) => L.id + L.weight).join(); jobs = all; tree = grow(limbs); tree.key = key;

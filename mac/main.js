@@ -477,7 +477,7 @@ function scheduleSaveWindowState() {
 
 function syncWinTheme() {
   if (!P.IS_WIN || !win || win.isDestroyed()) return;
-  const dark = nativeTheme.shouldUseDarkColors;
+  const dark = true; // 界面一直是深色，不跟系统的浅色走，不然窗口按钮是黑字、看不见
   try {
     win.setBackgroundColor(P.windowBgForTheme(dark));
   } catch {}
@@ -532,7 +532,7 @@ function showMainWindow() {
 function createWindow() {
   if (P.IS_WIN) {
     const bounds = readSavedWindowBounds();
-    const dark = nativeTheme.shouldUseDarkColors;
+    const dark = true; // 界面一直是深色，不跟系统的浅色走，不然窗口按钮是黑字、看不见
     win = new BrowserWindow({
       x: bounds.x,
       y: bounds.y,

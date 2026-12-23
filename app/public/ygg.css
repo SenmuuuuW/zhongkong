@@ -1,4 +1,4 @@
-/* 世界树 · 新外观。排在所有样式后面，只换颜色、材质、字和总览的排法，不动各页的结构。
+/* Yggdrasil 的外观。排在所有样式后面，只换颜色、材质、字和总览的排法，不动各页的结构。
    面板本身是透明的：玻璃的折射、磨砂和高光边由 ygg-scene.js 画在背后那张画布上，光从树那边来。
    画不出来的机器（html.no-gl）退回普通的 CSS 磨砂。 */
 :root {
@@ -113,9 +113,9 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .yg-root.drop b { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1.5px; }
 .yg-ghost { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; padding: 5px 11px; border-radius: 9px; font-size: 13px; color: var(--ink); background: rgba(34, 46, 47, 0.94); box-shadow: 0 8px 24px rgba(0, 3, 4, 0.5); }
 
-.yg-ask { position: absolute; left: 0; right: 356px; bottom: 24px; margin: 0 auto; width: min(620px, calc(100% - 48px)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 16px; transition: right 0.3s; }
+.yg-ask { position: absolute; left: 0; right: 356px; bottom: 24px; margin: 0 auto; width: min(620px, calc(100% - 392px)); display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 16px; transition: right 0.3s; }
 .yg-ask[hidden] { display: none; }
-:root:not([data-open]) .yg-ask { right: 0; }
+:root:not([data-open]) .yg-ask { right: 0; width: min(620px, calc(100% - 48px)); }
 .yg-ask input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; box-shadow: none; padding: 0 8px; font-size: 14.5px; color: var(--ink); user-select: text; -webkit-user-select: text; }
 .yg-ask input::placeholder { color: var(--ink3); }
 .yg-ask select { appearance: none; -webkit-appearance: none; height: 32px; border: 0; outline-offset: 0; background: none; padding: 0 12px; border-radius: 10px; font-size: 13px; color: var(--ink2); text-overflow: ellipsis; max-width: 150px; cursor: pointer; transition: color 0.16s, background 0.16s; }
@@ -248,3 +248,13 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 [data-page="overview"] .toasts { bottom: 124px; }
 /* 纸飞机飞向右边那一栏的头像；那一栏收着时不飞，树上的光已经说了同一件事 */
 [data-page="overview"]:not([data-side="team"]) #planes, :root:not([data-page="overview"]):not([data-rail]) #planes { display: none; }
+
+/* ---------- 软件窗口 ----------
+   总览没有页头，顶上留一条能拖窗口的；名字和标题压在它上面，照样能点能拖 */
+.yg-grip { position: absolute; left: 0; right: 0; top: -10px; height: 34px; }
+html.is-app .yg-grip { -webkit-app-region: drag; }
+html.is-app :is(.yg-say, .yg-tag, .yg-panel) { -webkit-app-region: no-drag; }
+/* Windows：右上角是系统的三个窗口按钮，右边那栏平时又收着，页头和右上角的字往左让 */
+html[data-platform="win"].is-app .yg-swap, html[data-platform="win"].is-app:not([data-rail]) .yg-rail { margin-right: calc(var(--wco-w) + 6px) !important; }
+html[data-platform="win"].is-app:not([data-page="overview"]):not([data-rail]) .main > .card > .card-head { padding-right: calc(var(--wco-w) + 70px) !important; }
+html[data-platform="win"].is-app .yg-panel { padding-top: calc(var(--wco-h) + 4px); }

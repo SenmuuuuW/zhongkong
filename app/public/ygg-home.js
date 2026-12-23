@@ -19,7 +19,7 @@
   // 其他页：额度和成员那一栏平时收着，要看时点右上角
   const rail = button('yg-rail', '成员', () => { const on = !root.hasAttribute('data-rail'); root.toggleAttribute('data-rail', on); rail.setAttribute('aria-pressed', on); try { localStorage.setItem('zk.ygg.rail', on ? '1' : ''); } catch { /* 存不了就算了 */ } }); rail.title = '看三家的额度、每个人在做什么';
   try { root.toggleAttribute('data-rail', localStorage.getItem('zk.ygg.rail') === '1'); } catch { /* 读不到就当收着 */ } rail.setAttribute('aria-pressed', root.hasAttribute('data-rail'));
-  home.append(head, tags, ask); app.append(home, panel, swap, rail);
+  home.append(el('div', 'yg-grip'), head, tags, ask); app.append(home, panel, swap, rail);
 
   const ok = scene.start(document.body); root.classList.toggle('no-gl', !ok);
   let all = [], limbs = [], shape = '', picked = null, over = null, runs = [], tree = null;
@@ -285,7 +285,7 @@
   scene.onFrame = () => {
     if (page !== 'overview' || !tree) return; const b = home.getBoundingClientRect(), wide = b.width - (picked || root.dataset.side ? 356 : 0), out = [], size = (t) => { if (!t.w) { t.w = t.offsetWidth || 60; t.h = t.offsetHeight || 22; } return t; };
     limbs.forEach((L) => { const p = scene.project(L.tip), s = Math.sin(L.ang), t = size(L.tag); let x = p[0] - b.left + s * 14, y = p[1] - b.top - Math.max(0, Math.cos(L.ang)) * 14; x += s < -0.3 ? -t.w : s > 0.3 ? 0 : -t.w / 2; out.push({ t, x: Math.min(wide - t.w - 8, Math.max(8, x)), y: Math.max(12, y) }); });
-    const hw = head.offsetWidth + 18, hh = head.offsetHeight + 26; for (const q of out) if (q.x < hw && q.y < hh) q.y = hh;
+    const hw = head.offsetLeft + head.offsetWidth + 14, hh = head.offsetTop + head.offsetHeight + 18; for (const q of out) if (q.x < hw && q.y < hh) q.y = hh;
     out.sort((a, c) => a.y - c.y); for (let i = 0; i < out.length; i += 1) for (let k = 0; k < i; k += 1) { const a = out[k], c = out[i]; if (c.y - a.y < a.t.h + 3 && a.x < c.x + c.t.w + 10 && c.x < a.x + a.t.w + 10) c.y = a.y + a.t.h + 3; }
     for (const q of out) put(q.t, q.x, q.y - 11);
     const floor = ask.hidden ? b.height - 20 : ask.offsetTop - 16;
