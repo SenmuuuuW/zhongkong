@@ -93,7 +93,7 @@
     const status = err?.status;
     const msg = String(err?.message || '').trim();
     if (!msg || /^请求失败（\d+）$/.test(msg) || !/[\u4e00-\u9fff]/.test(msg)) {
-      return status >= 500 ? '中控后台暂时出错，请稍后重试' : '连不上中控后台，请确认中控正在运行后重试';
+      return status >= 500 ? '后台暂时出错，请稍后重试' : '连不上后台，请确认 Yggdrasil 正在运行后重试';
     }
     return msg;
   }
@@ -595,7 +595,7 @@
     const badgeText = count > 99 ? '99+' : String(count);
     if (badge.textContent !== badgeText) badge.textContent = badgeText;
     badge.hidden = count <= 0;
-    pill.setAttribute('aria-label', count > 0 ? `展开中控侧边栏，有 ${count} 件事等你处理` : '展开中控侧边栏');
+    pill.setAttribute('aria-label', count > 0 ? `展开 Yggdrasil 侧边栏，有 ${count} 件事等你处理` : '展开 Yggdrasil 侧边栏');
 
     // 顶栏摘要与头像堆叠
     const nextSummary = working.length || count > 0
@@ -657,7 +657,7 @@
       body = await r.json();
     } catch {}
     if (!r.ok) {
-      const fallback = r.status >= 500 ? '中控后台暂时出错，请稍后重试' : '连不上中控后台，请确认中控正在运行后重试';
+      const fallback = r.status >= 500 ? '后台暂时出错，请稍后重试' : '连不上后台，请确认 Yggdrasil 正在运行后重试';
       throw Object.assign(new Error(body.error || fallback), { status: r.status });
     }
     return body;
@@ -714,7 +714,7 @@
       return h('button', { class: 'sb-wait sb-stag', type: 'button', style: stagStyle, title: tip, onclick: () => openInMain(it.link) }, ...head);
     }
     // 连不上中控时回复框和快捷回复先禁用（打了一半的字还留在 drafts 里）
-    const offTip = stale ? '连上中控后才能回复' : null;
+    const offTip = stale ? '连上后台才能回复' : null;
     const busy = sending.has(it.id) || !!stale;
     const open = replyOpen === it.id;
     const chips = (it.options || []).map((o) =>
@@ -813,7 +813,7 @@
   // 页面过期了（'expired'：连续重新载入 2 次还是 403，不再自动载入）。
   // 有旧数据时照旧列着，但顶栏写明是几点取到的、三块列表变灰变淡、计时停在那一刻、回复框和快捷回复禁用；连上以后 render() 恢复原样
   function renderOffline(kind = 'offline') {
-    const head = kind === 'expired' ? '页面过期了，请重新打开中控' : kind === 'wait' ? '中控刚重启过，正在重新连接…' : '未连接到中控后台';
+    const head = kind === 'expired' ? '页面过期了，请重新打开 Yggdrasil' : kind === 'wait' ? '后台刚重启过，正在重新连接…' : '未连接到后台';
     badge.hidden = true;
     pill.classList.remove('busy');
     pill.setAttribute('title', head);
@@ -836,7 +836,7 @@
       lastWorkEmptyKey = '';
       lastQuotasKey = '';
       workCount.hidden = true;
-      fill(workList, h('div', { class: 'sb-empty', text: '连不上中控后台，请点上方打开中控，或稍后再试' }));
+      fill(workList, h('div', { class: 'sb-empty', text: '连不上后台，请点上方打开 Yggdrasil，或稍后再试' }));
       waitSec.hidden = true;
       fill(quotaList);
     } else {

@@ -118,7 +118,7 @@ test('分组和数量：按来源分组，只有名字的自带技能收成一�
   // 中控的排最后
   const withZk = zk.groupSkills([sk('z', '发布', { scope: 'zk', zkId: '发布' }), ...data.skills]);
   assert.deepEqual(withZk.map((g) => g.id), ['user', 'project', 'shared', 'system', 'bare-claude', 'zk']);
-  assert.equal(withZk.at(-1).label, '中控');
+  assert.equal(withZk.at(-1).label, 'Yggdrasil');
   assert.deepEqual(zk.groupSkills([]), []);
 });
 

@@ -456,7 +456,7 @@ test('写代码的单报账号被停用：停用这一家、换掉它的职位�
   assert.deepEqual(inbox.map((i) => [i.key, i.status, i.title]), [['suspended:gemini', 'open', 'Antigravity 说你的账号被停用了']]);
   assert.deepEqual(inbox[0].detail.split('\n'), [
     `它的原话：${SAID}`,
-    '中控已经不再叫它干活，后端搭档、点子王、文案高手换成了 Claude Code，别的照常。',
+    'Yggdrasil 已经不再叫它干活，后端搭档、点子王、文案高手换成了 Claude Code，别的照常。',
     `要恢复得你自己去申诉：${APPEAL}`,
     ONE_APPEAL,
     '申诉通过以后，在「团队」页点「启用」，换掉的职位会自动换回来。',
@@ -512,7 +512,7 @@ test('账号被停用的是项目经理在用的工具：停用不了，先冷�
   assert.deepEqual(inbox.map((i) => [i.key, i.title]), [['suspended:gemini', 'Antigravity 说你的账号被停用了']]);
   assert.deepEqual(inbox[0].detail.split('\n'), [
     `它的原话：${SAID}`,
-    '它是项目经理在用的工具，中控没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
+    '它是项目经理在用的工具，Yggdrasil 没法停用它，先 10 小时不派活给它，派给它的活换别家做。',
     `要恢复得你自己去申诉：${APPEAL}`,
     ONE_APPEAL,
     '申诉通过以后，过了这 10 小时会自己再派给它；想马上用，让项目经理运行 zk cooldown clear gemini。',

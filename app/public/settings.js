@@ -545,7 +545,7 @@
             orig = clone(res.config);
             draft = clone(res.config);
             $('settingsDlg').close();
-            toast('sidebar.enabled' in diff ? '设置已保存（侧边栏开关需重开中控软件后生效）' : '设置已保存');
+            toast('sidebar.enabled' in diff ? '设置已保存（侧边栏开关需重开 Yggdrasil 软件后生效）' : '设置已保存');
             refresh();
           } catch (err) {
             setError(err.message, err.data?.field || null);
@@ -566,7 +566,7 @@
           macRow,
           jobsRow,
           doneRow,
-          switchRow('sidebar.enabled', '屏幕边缘侧边栏', '在中控软件里贴屏幕右边缘显示侧边栏，改动后重开中控软件生效。'),
+          switchRow('sidebar.enabled', '屏幕边缘侧边栏', '在 Yggdrasil 软件里贴屏幕右边缘显示侧边栏，改动后重开软件生效。'),
         ),
         h(
           'section',
@@ -609,7 +609,7 @@
         ),
         safetySection(),
         buildListSection('projects.ignore', {
-          title: '忽略的项目文件夹', description: '不希望自动接入中控的文件夹名单。可以直接输入文件夹名，也可以从电脑里选择。',
+          title: '忽略的项目文件夹', description: '不希望自动接入 Yggdrasil 的文件夹名单。可以直接输入文件夹名，也可以从电脑里选择。',
           placeholder: '输入文件夹名（或完整路径），回车添加', empty: '当前没有忽略任何文件夹',
         }),
         buildListSection('research.webFetchDomains', {

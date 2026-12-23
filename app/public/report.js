@@ -46,7 +46,7 @@
     const status = err?.status;
     const msg = String(err?.message || '').trim();
     if (!msg || /^请求失败（\d+）$/.test(msg) || !/[\u4e00-\u9fff]/.test(msg)) {
-      return status >= 500 ? '中控后台暂时出错，请稍后重试' : '连不上中控后台，请确认中控正在运行后重试';
+      return status >= 500 ? '后台暂时出错，请稍后重试' : '连不上后台，请确认 Yggdrasil 正在运行后重试';
     }
     return msg;
   }
@@ -749,7 +749,7 @@
     return [
       retryNote(r),
       // 中控关着那几天补出来的旧期次：只有数字和图
-      r.status === 'numbers-only' ? h('div', { class: 'rp-note', text: '中控那几天没开着，这一期只补了数字和图表，没有文字解读。' }) : null,
+      r.status === 'numbers-only' ? h('div', { class: 'rp-note', text: 'Yggdrasil 那几天没开着，这一期只补了数字和图表，没有文字解读。' }) : null,
       headCard(r),
       hasNums ? [tiles(r), timeCard(r), shareCards(r), taskCard(r), quotaCard(r)] : null,
       tipsCard(r),

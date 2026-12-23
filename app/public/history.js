@@ -889,7 +889,7 @@
   }
   function healthText() {
     const line = (c) => [`【${c.ok ? '正常' : '需留意'}】${c.title}${c.detail ? '：' + c.detail : ''}`, c.fix ? `处理办法：${c.fix}` : '', c.cmd].filter(Boolean).join('\n');
-    return [`中控系统检查（${whenText(Date.now())}）`, ...checkItems().map(line)].join('\n');
+    return [`Yggdrasil 系统检查（${whenText(Date.now())}）`, ...checkItems().map(line)].join('\n');
   }
   const checkRow = (c) =>
     h(

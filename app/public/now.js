@@ -414,7 +414,7 @@ function dispatchCards(jobs) {
         h(
           'div',
           { class: 'box2 ask inbox-item', 'data-inbox-id': it.id },
-          h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: it.source === 'zk' ? '中控提醒你' : `${pmName()}问你` }), h('small', { text: ago(it.createdAt || it.created) + (it.relayedAt ? ' · 总秘书已转告' : '') }))),
+          h('div', { class: 'who' }, avatar(mainRole()), h('div', {}, h('b', { text: it.source === 'zk' ? 'Yggdrasil 提醒你' : `${pmName()}问你` }), h('small', { text: ago(it.createdAt || it.created) + (it.relayedAt ? ' · 总秘书已转告' : '') }))),
           h('div', { class: 'ttl static', text: it.title }),
           inboxDetail(it, 'meta'),
           it.canReply ? inboxReplyBox(it, 'now') : null,

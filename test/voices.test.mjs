@@ -50,7 +50,7 @@ test('动了文件：只报一条，正文后面附上整份清单', () => {
 
 test('找不到职位：职位名写「外派任务」、用兜底的话、不附头像；中断的改由进度监控报', () => {
   const n = jobNotice(job({ role: { id: 'gone', name: '已删的' }, mode: 'review', mustFix: 3, project: null }), undefined, { roles, taskTitle: '第 2 轮审查' });
-  assert.equal(n.title, '中控 · 外派任务审完了「第 2 轮审查」');
+  assert.equal(n.title, 'Yggdrasil · 外派任务审完了「第 2 轮审查」');
   assert.equal(n.body, '审完，有3处必改。');
   assert.equal(n.sender, undefined);
 
@@ -107,27 +107,27 @@ test('其余通知：标题是「项目 · 发送者：短事由」，发送者�
     { title: '中控 · 项目经理：等你批准', body: '运行 rm 命令。去 Claude 桌面软件批准。', sender: 'pm' });
   assert.equal(notice('approval', { 项目: '中控', 内容: '' }, roles).body, '有操作等你批准，去 Claude 桌面软件确认。');
   assert.deepEqual(notice('stall', { 项目: null, 分钟: 30 }, roles),
-    { title: '中控 · 进度监控：项目经理可能已卡住', body: '项目经理已 30 分钟没动静，可能已卡住。去 Claude 桌面软件看一眼。', sender: undefined });
-  assert.deepEqual(notice('daily', { 头条: '今天花得不多' }, roles), { title: '中控 · 财务官：日报已出', body: '今天花得不多', sender: 'cfo' });
+    { title: 'Yggdrasil · 进度监控：项目经理可能已卡住', body: '项目经理已 30 分钟没动静，可能已卡住。去 Claude 桌面软件看一眼。', sender: undefined });
+  assert.deepEqual(notice('daily', { 头条: '今天花得不多' }, roles), { title: 'Yggdrasil · 财务官：日报已出', body: '今天花得不多', sender: 'cfo' });
   assert.equal(notice('weekly', { 头条: null }, roles).body, '点开看报表。');
   assert.equal(notice('freeze-quiet', { 项目: '甲', 时长: 125 * 60000 }, roles).body, '任务已冻结 2 小时 5 分 没动过，点开看看要不要解冻，免得耽误进度。');
   assert.equal(notice('meeting', { 项目: '甲', 议题: '一二三四五六七八九十一二三四五六七八九十' }, roles).body, '议题「一二三四五六七八九十一二三四五六七八…」，人齐了，点开进会议室。');
   const mainRenamed = roles.map((r) => (r.main ? { ...r, name: '经理' } : r));
   assert.equal(notice('ask', { 项目: '甲', 内容: '选哪个' }, mainRenamed).title, '甲 · 经理：需要你拍板');
   assert.equal(notice('ask', { 项目: '甲', 内容: '选哪个' }, []).title, '甲 · 项目经理：需要你拍板', '职位表里找不到也有名字');
-  assert.equal(notice('daily').title, '中控 · 财务官：日报已出');
+  assert.equal(notice('daily').title, 'Yggdrasil · 财务官：日报已出');
   const renamed = mainRenamed.map((r) => r.id === 'cfo' ? { ...r, name: '账房' } : r);
-  assert.equal(notice('7d', {}, renamed).title, '中控 · 账房：最近 7 天报告已出');
-  assert.equal(notice('stall', { 分钟: 5 }, renamed).title, '中控 · 进度监控：经理可能已卡住');
+  assert.equal(notice('7d', {}, renamed).title, 'Yggdrasil · 账房：最近 7 天报告已出');
+  assert.equal(notice('stall', { 分钟: 5 }, renamed).title, 'Yggdrasil · 进度监控：经理可能已卡住');
   assert.deepEqual(notice('approval-wait', {}, renamed), {
-    title: '中控 · 进度监控：经理还在等批准', body: '经理一直在等你批准，请去 Claude 桌面软件处理。', sender: undefined,
+    title: 'Yggdrasil · 进度监控：经理还在等批准', body: '经理一直在等你批准，请去 Claude 桌面软件处理。', sender: undefined,
   });
   for (const id of ['backend', 'frontend']) {
     assert.match(jobNotice(job({ role: { id }, mode: 'write' }), null, { roles: renamed }).body, /等经理验收/);
   }
   // 账号被停用；换不了人时写清是哪一家，额度用完的照旧
   assert.deepEqual(notice('suspended', { 内容: 'Antigravity 说你的账号被停用了' }, roles),
-    { title: '中控 · 项目经理：有一家的账号被停用了', body: 'Antigravity 说你的账号被停用了，点开看怎么恢复。', sender: 'pm' });
+    { title: 'Yggdrasil · 项目经理：有一家的账号被停用了', body: 'Antigravity 说你的账号被停用了，点开看怎么恢复。', sender: 'pm' });
   assert.equal(notice('failover-none', { 职位: '后端搭档', 任务: '做个功能', 内容: '后端搭档的 Antigravity 说账号被停用了' }, roles).body,
     '后端搭档的 Antigravity 说账号被停用了，别家也接不了，「做个功能」先停下。点开看。');
   assert.equal(notice('failover-none', { 职位: '后端搭档', 任务: '做个功能' }, roles).body, '后端搭档额度用完了，别家也接不了，「做个功能」先停下。点开看。');

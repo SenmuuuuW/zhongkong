@@ -63,8 +63,8 @@ function icon(name, cls = 'i') {
   return svg;
 }
 // 请求出错时给用户看的话：断网（浏览器只给英文的 Failed to fetch）和没写原因的失败都翻成中文、写明怎么办
-const OFFLINE_TEXT = '连不上中控后台，请确认中控正在运行后重试';
-const SERVER_ERROR_TEXT = '中控后台暂时出错，请稍后重试';
+const OFFLINE_TEXT = '连不上后台，请确认 Yggdrasil 正在运行后重试';
+const SERVER_ERROR_TEXT = '后台暂时出错，请稍后重试';
 async function api(path, opts = {}) {
   let r;
   try {
@@ -190,7 +190,7 @@ function showReloadBar() {
   reloadBar = h(
     'div',
     { class: 'toast wide reload-bar', role: 'status' },
-    h('span', { text: '中控刚重启过，' }),
+    h('span', { text: '后台刚重启过，' }),
     h('button', { class: 'toast-act', type: 'button', text: '点这里刷新', onclick: () => reloadByUser() }),
   );
   document.body.append(reloadBar);
@@ -203,7 +203,7 @@ function hideReloadBar() {
 async function reloadByUser() {
   if (!reloadGuard) return false;
   if (await reloadGuard.reloadNow()) return true;
-  toast('中控后台还没起来，请确认中控正在运行后重试', true);
+  toast('后台还没起来，请确认 Yggdrasil 正在运行后重试', true);
   return false;
 }
 const enc = encodeURIComponent;
@@ -468,11 +468,11 @@ async function refresh() {
 // 连不上后台：不显示原始报错，给一个重试按钮（每 2 秒也会自动再试）；
 // 刚自动重新载入过还是 403 时说明换成「中控刚重启过，正在重新连接…」，连续载入 2 次还是 403 换成「页面过期了，请重新打开中控」
 const offlineHint = () =>
-  pageStale === 'expired' ? '页面过期了，请重新打开中控' : pageStale === 'wait' ? '中控刚重启过，正在重新连接…' : '请重新打开中控，或稍后再试';
+  pageStale === 'expired' ? '页面过期了，请重新打开 Yggdrasil' : pageStale === 'wait' ? '后台刚重启过，正在重新连接…' : '请重新打开 Yggdrasil，或稍后再试';
 function showOffline() {
   // 连不上了就不再挂「点这里刷新」（点了也载入不成）
   hideReloadBar();
-  $('projTitle').textContent = '未连接到中控后台';
+  $('projTitle').textContent = '未连接到后台';
   $('projTitle').title = '';
   $('projState').hidden = true;
   $('tabs').hidden = true;
@@ -498,7 +498,7 @@ function showOffline() {
 async function retryConnect() {
   if (await refresh()) return true;
   if (pageStale) await reloadByUser();
-  else if (!reloadBar) toast('仍未连接到中控后台，请重新打开中控，或稍后再试', true);
+  else if (!reloadBar) toast('仍未连接到后台，请重新打开 Yggdrasil，或稍后再试', true);
   return false;
 }
 
@@ -1097,21 +1097,21 @@ function projectMenu(p, anchor, ev) {
     },
   });
   items.push({
-    label: p.linked ? '移出中控…' : '删除…',
+    label: p.linked ? '移出 Yggdrasil…' : '删除…',
     danger: true,
     run: async () => {
       const ok = p.linked
         ? await confirmDlg(
-            `把「${p.name}」移出中控？`,
-            `中控不再管理这个项目，任务图记录会一起删除（无法恢复）。你的文件夹 ${shortPath(p.dir)} 不会被删，只去掉中控写入的连接设置。`,
-            '移出中控',
+            `把「${p.name}」移出 Yggdrasil？`,
+            `Yggdrasil 不再管理这个项目，任务图记录会一起删除（无法恢复）。你的文件夹 ${shortPath(p.dir)} 不会被删，只去掉 Yggdrasil 写入的连接设置。`,
+            '移出 Yggdrasil',
             true,
           )
         : await confirmDlg(`删除「${p.name}」？`, `项目文件夹会移到${TRASH}（清空前可找回），但任务图记录会直接删除，无法恢复。`, `移到${TRASH}`, true);
       if (!ok) return;
       try {
         const r = await api(`/api/projects/${enc(p.name)}/delete`, { method: 'POST' });
-        toast(r.linked ? `已把「${p.name}」移出中控，文件夹没动` : trashedText(r));
+        toast(r.linked ? `已把「${p.name}」移出 Yggdrasil，文件夹没动` : trashedText(r));
         if (r.warnings?.length) toast(r.warnings.join('；'), true);
         refresh();
       } catch (e) {
@@ -1144,7 +1144,7 @@ function archivedMenu(a, anchor) {
         label: '删除…',
         danger: true,
         run: async () => {
-          const text = a.link ? `只删中控里的记录，你的文件夹 ${shortPath(a.link)} 不会动。` : `文件夹会移到${TRASH}。`;
+          const text = a.link ? `只删 Yggdrasil 里的记录，你的文件夹 ${shortPath(a.link)} 不会动。` : `文件夹会移到${TRASH}。`;
           if (!(await confirmDlg(`删除「${a.name}」？`, text, a.link ? '删除记录' : `移到${TRASH}`, true))) return;
           try {
             const r = await api(`/api/archived/${enc(a.folder)}/delete`, { method: 'POST' });
@@ -1233,7 +1233,7 @@ function setNpSrc(src) {
   $('npFolderRow').hidden = src !== 'folder';
   f.name.required = src === 'new';
   f.name.placeholder = src === 'folder' ? '不填就用文件夹的名字' : '比如：产品宣传视频、个人记账软件';
-  $('newProjectSubmit').textContent = src === 'folder' ? '加入中控' : '创建项目';
+  $('newProjectSubmit').textContent = src === 'folder' ? '加入 Yggdrasil' : '创建项目';
   $('newProjectError').textContent = '';
 }
 function npFolderChosen(dir, name) {
@@ -1330,7 +1330,7 @@ function renderHead() {
   $('tabs').hidden = !p;
   $('projHint').hidden = true;
   if (!p) {
-    $('projTitle').textContent = '中控';
+    $('projTitle').textContent = 'Yggdrasil';
     $('projTitle').title = '';
     $('projState').hidden = true;
     fill($('headActs'));
