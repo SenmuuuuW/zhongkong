@@ -1,21 +1,25 @@
 'use strict';
 // 「加一个阵型」弹窗：拖进或选一个 .md 文件，也能把字贴进来 → 先查一遍 → 写错的行标出来，就地改了再查 → 看懂了，把整份原文看一遍 → 加进来。
 // 自己加的那几个，「看原文」也用这个弹窗。查和加都在后台（/api/formations/check、add），哪一行不对、该怎么写都是它说的。
+// 另一页是「挂一套外面的」：粘一个 GitHub 地址，后台（/api/packs）只拿它的技能和分身，装好自动多一个阵型，能马上和单挑比一场。
 // 文件里的字是别人写的，一律当纯文字放，不能当网页代码。写到一半关掉，再打开字还在。
 
-// host 是 formations.js 给的：added(name) 加好了，选中它
+// host 是 formations.js 给的：added(name) 加好了，选中它；reload 重新读；match(name) 拿它和单挑比一场，没有就不放「挂一套外面的」那一页
 window.formationAdd = (host) => {
   const { num, words } = window.runsView;
   const GUIDE = `https://github.com/SenmuuuuW/zhongkong/blob/main/${encodeURIComponent('投稿阵型.md')}`;
   const MAX = 200 * 1024; // 一份阵型就几十行字，比这个大的多半选错了文件
   const dlg = $('formationAddDlg');
 
-  let step = 'put'; // put 放文件、贴字；fix 改错的行；ok 看懂了，看一遍原文；view 只看原文
+  let step = 'put'; // put 放文件、贴字；fix 改错的行；ok 看懂了，看一遍原文；view 只看原文；pack 粘外面那套的地址；packed 装好了
   let text = ''; // 现在这份
   let typed = false; // 有没有自己敲过字：换成别的文件之前要先问
   let fix = null; // 改错：lines 查的那份一行一行的字，edits 改过的行，errors 哪几行不对
   let shown = null; // 只看原文：{ name, text }，text 是 null 就是还没读到
-  let busy = ''; // 正在查是 check，正在加是 add
+  let from = ''; // 外面那套的地址
+  let same = false; // 装过同名的：再点一次才换成新的
+  let got = null; // 装好了什么
+  let busy = ''; // 正在查是 check，正在加是 add，正在装是 pack
   let said = ''; // 没做成的原因
   let turn = 0; // 又查了一次、关掉了就加一，晚到的结果认得出
 
@@ -88,6 +92,69 @@ window.formationAdd = (host) => {
       if (dlg.open) tell(why(e));
       else toast(`阵型没加进来：${why(e)}`, true, 6000);
     }
+  }
+
+  // ---------- 挂一套外面的 ----------
+  // 要先下载，可能等上一两分钟：关掉弹窗也照装，装好了用提示条说一声
+  async function attach() {
+    if (busy) return;
+    if (!from.trim()) return tell('先把 GitHub 地址粘进来。', '.fa-from');
+    busy = 'pack';
+    said = '';
+    draw();
+    let focus = '';
+    try {
+      const d = await api('/api/packs', { method: 'POST', body: { from: from.trim(), ...(same ? { replace: true } : {}) } });
+      const name = words(d.formation) || words(d.name);
+      from = '';
+      same = false;
+      host.reload();
+      if (dlg.open && step === 'pack') {
+        got = { ...d, name };
+        step = 'packed';
+        focus = '.fa-got';
+      } else toast(`「${name}」装好了，在阵型里能选到`);
+    } catch (e) {
+      same = e.data?.canReplace === true; // 网络不通、地址不对也是 409，只有真的装过同名的才能问要不要换
+      if (dlg.open && step === 'pack') said = e.message;
+      else toast(`没装上：${e.message}`, true, 6000);
+    }
+    busy = '';
+    if (dlg.open) draw(focus);
+  }
+  function packEls() {
+    const box = h('input', {
+      class: 'fa-from', type: 'text', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://github.com/…', 'data-fold': 'fa:from',
+      oninput: () => {
+        from = box.value;
+        if (!same) return;
+        same = false; // 换了个地址，就不是刚才那套了
+        tell('');
+      },
+      onkeydown: (e) => {
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        attach();
+      },
+    });
+    box.value = from;
+    box.readOnly = !!busy;
+    return [
+      h('label', { class: 'field' }, h('span', { text: 'GitHub 地址' }), box),
+      h('p', { class: 'fm-note', text: '只拿它的技能和分身，钩子和脚本不带，不会动你电脑上的 Claude Code。' }),
+    ];
+  }
+  function gotEls() {
+    const dropped = (Array.isArray(got.dropped) ? got.dropped : []).map(words).filter(Boolean).join('、');
+    const rows = [
+      ['技能', num(got.skills) ? `${got.skills} 个` : '没有'], ['分身', num(got.agents) ? `${got.agents} 个` : '没有'],
+      ['没带的', dropped], ['许可', words(got.license) || '它没写'],
+    ].filter(([, t]) => t);
+    return [
+      h('p', { class: 'dlg-text fa-got', tabindex: '-1' }, h('b', { text: `「${got.name}」装好了` }), words(got.version) ? `，版本 ${words(got.version)}。` : '。', '现在它也是一种阵型。'),
+      h('dl', { class: 'fm-why fa-facts' }, rows.map(([label, t]) => h('div', {}, h('dt', { text: label }), h('dd', { text: t })))),
+      words(got.note) ? h('p', { class: 'dlg-text', text: words(got.note) }) : null, // 比如用户改过的同名阵型留着没动
+    ];
   }
 
   // ---------- 放文件 ----------
@@ -190,6 +257,17 @@ window.formationAdd = (host) => {
       linesEl(lines, bad),
     ];
   }
+  function tabs() {
+    if (!host.match) return null;
+    return h('div', { class: 'seg fa-tabs', role: 'group', 'aria-label': '怎么加' }, [['put', '自己写一个'], ['pack', '挂一套外面的']].map(([key, text]) => h('button', {
+      class: step === key ? 'on' : '', type: 'button', 'aria-pressed': String(step === key), 'data-fold': `fa:tab:${key}`, disabled: !!busy, text,
+      onclick: () => {
+        if (busy || step === key) return;
+        step = key;
+        tell('');
+      },
+    })));
+  }
   function parts() {
     const btn = (key, label, go, cls = '', doing = '') => {
       const on = busy === key;
@@ -209,6 +287,15 @@ window.formationAdd = (host) => {
     if (step === 'view') {
       return { title: `「${shown.name}」的原文`, body: shown.text == null ? [said ? null : h('p', { class: 'fm-empty', text: '读取中…' })] : [linesEl(shown.text.split('\n'))], btns: [shut('关闭')] };
     }
+    if (step === 'packed') {
+      const go = () => {
+        const { name } = got;
+        dlg.close();
+        host.match(name);
+      };
+      return { title: '挂一套外面的', body: gotEls(), btns: [shut('先不比'), btn('match', '拿它和单挑比一场', go, 'primary')] };
+    }
+    if (step === 'pack') return { title: '加一个阵型', body: [tabs(), packEls()], btns: [shut('取消'), btn('pack', same ? '换成新的' : '装上', attach, 'primary', '正在装…')] };
     if (step === 'fix') return { title: '加一个阵型', body: fixEls(), btns: [guide, whole('整份一起改'), shut('取消'), btn('check', '改好了，再查一次', check, 'primary', '正在查…')] };
     if (step === 'ok') {
       return {
@@ -217,7 +304,7 @@ window.formationAdd = (host) => {
         btns: [guide, whole('回去改'), shut('取消'), btn('add', '加进来', add, 'primary', '正在加…')],
       };
     }
-    return { title: '加一个阵型', body: putEls(), btns: [guide, shut('取消'), btn('check', '查一遍', check, 'primary', '正在查…')] };
+    return { title: '加一个阵型', body: [tabs(), putEls()], btns: [guide, shut('取消'), btn('check', '查一遍', check, 'primary', '正在查…')] };
   }
   // 重画时键盘焦点留在原来的按钮上，原文滚到哪了也留着；focus 是这一步该先看的那一块
   function draw(focus = '') {
@@ -227,7 +314,7 @@ window.formationAdd = (host) => {
       'div',
       { class: 'dlg' },
       h('h3', { id: 'fmAddTitle', text: title }),
-      h('div', { class: 'fm-dlg-body' }, body),
+      h('div', { class: 'fm-dlg-body' }, body.flat()),
       h('div', { class: 'fm-dlg-foot' },
         h('p', { class: 'form-error', role: 'alert', text: said }),
         h('div', { class: 'dlg-actions' }, btns)),
@@ -246,12 +333,14 @@ window.formationAdd = (host) => {
   });
 
   return {
-    open() {
+    // pack：直接到「挂一套外面的」那一页
+    open(pack = false) {
       if (dlg.open) return;
-      step = 'put';
+      step = pack ? 'pack' : 'put';
       said = '';
       draw();
       dlg.showModal();
+      if (pack) dlg.querySelector('.fa-from').focus();
     },
     async view(name) {
       if (dlg.open) return;

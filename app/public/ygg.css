@@ -213,6 +213,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 /* ---------- 减法：功能一个不少，只是平时不抢眼 ---------- */
 /* 右边那栏收着，正文拿回四分之一的宽度 */
 :root:not([data-page="overview"]) .app { grid-template-columns: 212px minmax(0, 1fr); }
+@media (max-width: 960px) { :root:not([data-page="overview"]) .app { grid-template-columns: 64px minmax(0, 1fr); } } /* 窄窗口左栏只剩图标（style.css），栏宽跟着收 */
 :root:not([data-page="overview"]) :is(.side, .main, .hud) { grid-row: 1; }
 :root:not([data-page="overview"]) .side { grid-column: 1; }
 :root:not([data-page="overview"]) .main { grid-column: 2; }

@@ -3,6 +3,7 @@
 // （拿旧活考过的，战绩里先放成绩单，在 formation-record.js）。
 // 开打、停下、看改动、收下、不要，还有「开打」弹窗都在 formation-open.js（acts），这里只告诉它台上是哪一局；
 // 「加一个阵型」和看原文的弹窗在 formation-add.js；赛马、逐件、循环、带分身的画法在 formation-stage.js。
+// 「比一比」在 formation-match.js（match）：台上放的是一场时，舞台和下面那一条让位给它的成绩单。
 // 有哪些阵型、怎么说、谁上场，全看后台的 /api/formations，这里一个名字都不写死：别人写的加进来，一样能选、能画。
 // 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。阵型里的话、任务名、项目名、原因都是别处写来的字，一律当纯文字放。
 
@@ -43,6 +44,7 @@
   function load(force = false) {
     // 成绩单自己读自己的：没读到不影响上面几块
     window.formationRecord?.load(changeKey(), force, render);
+    match?.load(changeKey(), force);
     if (c.reading || document.hidden || partsCooling(KEY)) return;
     const key = changeKey();
     if (!force && c.at && !c.error) {
@@ -122,10 +124,12 @@
   function chooseFormation(name) {
     chosen = name;
     picked = watched = null;
+    match?.leave();
     render();
   }
   // 台上定在这一局，别的局开跑也不换
   function pin(r) {
+    match?.leave();
     chosen = r.formation;
     picked = r.id;
     watched = null;
@@ -229,6 +233,7 @@
         h('button', { class: 'btn small', type: 'button', text: '去设置打开', onclick: goSettings })),
       pick: sec('选阵型', cards),
       info: h('section', { class: 'fm-info', 'aria-label': '这个阵型怎么用' }),
+      ...(match ? { match: h('section', { class: 'vs', 'aria-label': '比一比的成绩单' }) } : {}),
       stage: h('section', { class: 'fm-stage', 'aria-label': '舞台' }),
       acts: h('section', { class: 'fm-acts', 'aria-label': '开打和收下' }),
       recent: sec('最近几局', list),
@@ -253,14 +258,20 @@
     drawState();
     for (const k of ['pick', 'info', 'stage', 'acts', 'recent', 'score']) box[k].hidden = !d;
     box.tip.hidden = !d || d.enabled;
+    const sheet = match?.draw(box.match);
     if (!d) return;
     const { name, run, wait, plan } = onStage();
-    drawCards(name);
+    drawCards(sheet ? '' : name);
     // 自己走上台的局不带说明，点过阵型卡的才带：图纸在等你点头时，别让说明把它挤下去
-    drawInfo(!run || (chosen && !picked) ? plan : null);
-    drawStage(name, plan, run);
-    acts.draw(box.acts, { run, name, wait, enabled: d.enabled, plan });
-    drawList(run);
+    drawInfo(!sheet && (!run || (chosen && !picked)) ? plan : null);
+    if (sheet) {
+      box.stage.hidden = box.acts.hidden = true;
+      acts.reset();
+    } else {
+      drawStage(name, plan, run);
+      acts.draw(box.acts, { run, name, wait, enabled: d.enabled, plan });
+    }
+    drawList(sheet ? null : run);
     drawScore();
   }
 
@@ -282,7 +293,7 @@
       return {
         name: f.name, kind: words(f.kind), hard: words(f.hard),
         line: words(f.line) || f.steps.map((s) => DO[s.do]).filter(Boolean).join('、'),
-        mine: !!f.mine, blocked: words(f.blocked), live: live.length ? runSt(live.find(isWaiting) || live[0]) : null,
+        mine: !!f.mine, blocked: words(f.blocked), versus: match?.against(f.name) || '', live: live.length ? runSt(live.find(isWaiting) || live[0]) : null,
       };
     });
     const cardEl = (f) => h(
@@ -298,6 +309,7 @@
       f.hard ? h('strong', { class: 'fm-hard', text: f.hard }) : null,
       h('span', { class: 'fm-card-line', text: f.line }),
       f.blocked ? h('span', { class: 'fm-blocked', text: f.blocked }) : null,
+      f.versus ? h('span', { class: 'vs-tally', text: f.versus }) : null,
     );
     const kinds = [...new Set(cards.map((f) => f.kind))];
     const bad = broken.map((b) => ({
@@ -333,22 +345,29 @@
     box.info.hidden = !rows.length;
     if (!rows.length) return put(box.info, [], () => []);
     const { name, mine, proof, from } = plan;
-    put(box.info, [name, rows, proof, from, mine, dropping === name], () => [
+    const pack = plan.external || null; // 挂着的外面那一套：写版本、带了什么
+    const held = pack && [words(pack.version) && `版本 ${words(pack.version)}`, num(pack.skills) && `${pack.skills} 个技能`, num(pack.agents) && `${pack.agents} 个分身`].filter(Boolean).join('，');
+    const source = pack ? { text: words(pack.from).replace(/^https:\/\//, ''), url: words(pack.from) } : from;
+    put(box.info, [name, rows, proof, source, held, mine, dropping === name], () => [
       h('dl', { class: 'fm-why' }, rows.map(([label, text]) => h('div', {}, h('dt', { text: label }), h('dd', { text })))),
       h('p', { class: 'fm-from' },
+        held ? h('span', { text: held }) : null,
         fromEl('依据', proof, '看出处'),
-        fromEl('来自', from),
+        fromEl('来自', source),
         mine && adder ? h('button', { class: 'link', type: 'button', 'data-fold': 'info:read', text: '看原文', onclick: () => adder.view(name) }) : null,
-        mine ? h('button', { class: 'link', type: 'button', 'data-fold': 'info:drop', 'aria-disabled': dropping === name ? 'true' : null, text: dropping === name ? '正在去掉…' : '去掉', onclick: () => drop(name) }) : null),
+        mine || pack ? h('button', { class: 'link', type: 'button', 'data-fold': 'info:drop', 'aria-disabled': dropping === name ? 'true' : null, text: dropping === name ? '正在去掉…' : '去掉', onclick: () => drop(name, pack) }) : null),
     ]);
   }
-  async function drop(name) {
+  async function drop(name, pack) {
     if (dropping) return;
-    if (!(await confirmDlg(`去掉「${name}」？`, '以后选不了它，想用得重新加。跑过的局都还在。', '去掉', true))) return;
+    // 自己写的阵型也能挂着外面的一套：点的就是那一套自带的同名阵型，才把整套一起去掉
+    const whole = !!pack && words(pack.name).toLowerCase() === name.toLowerCase();
+    if (!(await confirmDlg(`去掉「${name}」？`, whole ? '整套技能一起去掉，挂着它的阵型也会开不了，想用得重新装。跑过的局都还在。' : '以后选不了它，想用得重新加。跑过的局都还在。', '去掉', true))) return;
     dropping = name;
     render();
     try {
-      await api('/api/formations/remove', { method: 'POST', body: { name } });
+      if (whole) await api(`/api/packs/${enc(pack.name)}/remove`, { method: 'POST' });
+      else await api('/api/formations/remove', { method: 'POST', body: { name } });
       if (chosen === name) chosen = null;
       c.data.formations = c.data.formations.filter((f) => f.name !== name);
       toast(`「${name}」去掉了`);
@@ -474,8 +493,9 @@
     return r.status === 'running' ? '做完再算用量' : '没有用量记录';
   }
   function drawList(run) {
-    const { runs, enabled } = c.data;
-    const rows = runs.map((r) => ({
+    const { enabled } = c.data;
+    const runs = match?.mix(c.data.runs) || c.data.runs; // 比试里的两局合成一场
+    const rows = runs.map((r) => (r.sides ? match.rowOf(r) : {
       id: r.id, name: words(r.formation), project: words(r.project), task: taskText(r), st: runSt(r), cost: costText(r),
       started: Number.isFinite(Date.parse(r.started ?? '')) ? r.started : null, on: r.id === run?.id,
     }));
@@ -483,7 +503,7 @@
       ? '还没有开过局。点上面的「开打」挑一件任务，走完你来收。'
       : '还没有开过局。先打开「派一次活，自己走完」，再来开打。';
     put(box.list, [rows, none], () => (rows.length
-      ? rows.map((r, i) => h(
+      ? rows.map((r, i) => (r.vs ? match.rowEl(r) : h(
         'button',
         { class: 'fm-row' + (r.on ? ' on' : ''), type: 'button', 'aria-pressed': String(r.on), 'data-fold': `run:${r.id}`, onclick: () => chooseRun(runs[i]) },
         h('b', { text: r.name }),
@@ -492,7 +512,7 @@
         r.st ? h('span', { class: `st-chip st-${r.st.st}`, text: r.st.text }) : null,
         h('span', { text: r.cost }),
         r.started ? h('span', { class: 'fm-row-when', 'data-ago': r.started, text: ago(r.started) }) : null,
-      ))
+      )))
       : [h('p', { class: 'fm-empty', text: none })]));
   }
 
@@ -522,7 +542,13 @@
     sw?.focus();
   }
 
-  const acts = window.formationOpen({ put, render, reload, pin, show });
+  const acts = window.formationOpen({
+    put, render, reload, pin, show,
+    ...(window.formationMatch ? { versus: (name) => match.open(name, '[data-fold="act:versus"]'), sheetOf: (run) => match.sheetOf(run) } : {}),
+  });
+  const match = window.formationMatch?.({
+    put, render, reload, show, data: () => c.data, wire: acts.wire, openJob: acts.openJob, attach: window.formationAdd ? () => adder.open(true) : null,
+  });
   // 加好了：重新读，台上直接是它
   const adder = window.formationAdd?.({
     added(name) {
@@ -530,7 +556,10 @@
       chooseFormation(name);
       box.info.scrollIntoView?.({ block: 'nearest' });
     },
+    reload,
+    match: match && ((name) => match.open(name)),
   });
+  $('fmMatchBtn').hidden = !match;
   $('fmAddBtn').hidden = !adder;
   $('fmAddBtn').addEventListener('click', () => adder?.open());
   $('formationsBtn').addEventListener('click', () => showPage('formations'));
@@ -538,6 +567,7 @@
     enter() {
       chosen = picked = watched = waiting = guest = null;
       acts.reset();
+      match?.enter();
       partsFailures.delete(KEY);
       load(true);
       render();
