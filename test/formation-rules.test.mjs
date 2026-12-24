@@ -273,12 +273,14 @@ test('GET /api/runs：没走到的步也列出来，在跑的那步带现在这�
   job('cc-new', { substituteFor: 'cc-mid' });
 
   const { runs: [seen] } = await get('?project=甲&task=t1');
-  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'steps', 'cost', 'receipt', 'outcome'].sort());
+  assert.deepEqual(Object.keys(seen).sort(), ['id', 'formation', 'status', 'reason', 'taskId', 'started', 'ended', 'maxTokens', 'checks', 'seats', 'seatNames', 'plan', 'steps', 'cost', 'receipt', 'outcome'].sort());
   assert.deepEqual([seen.id, seen.formation, seen.status, seen.reason, seen.taskId, seen.ended, seen.maxTokens, seen.checks, seen.receipt],
     [run.id, '写审改', 'running', null, 't1', null, 3000000, ['测试'], null]);
   assert.deepEqual(seen.seats, { writer: { role: '写手', engine: 'claude' }, reviewer: { role: '已删掉的职位' } });
   assert.deepEqual(seen.steps.map((s) => [s.step, s.seat, s.state, s.jobId, s.last]),
     [[1, 'writer', 'running', 'cc-old', 'cc-new'], [2, 'reviewer', 'planned', null, null], [3, 'writer', 'planned', null, null]]);
+  // 这一局没存阵型（以前开的），按名字补
+  assert.deepEqual([seen.steps.map((s) => s.do), seen.plan.map((s) => s.do), Object.keys(seen.seatNames)], [['write', 'review', 'fix'], ['write', 'review', 'fix'], ['writer', 'reviewer']]);
   assert.deepEqual(seen.cost, JSON.parse(JSON.stringify(runCost(run.id))));
   assert.equal(seen.cost.jobs, 3);
 

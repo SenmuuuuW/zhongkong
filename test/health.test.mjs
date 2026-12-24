@@ -924,9 +924,9 @@ test('zk health 命令行与 /api/state 的 health 字段：终端带命令、�
   assert.equal(C.listInbox(true).find((i) => i.key === 'health:job:cx-pre-since'), undefined, '启用前的历史失败单不进待处理');
 });
 
-test('核心模块独立加载无循环引用报错（sidebar / team-switch / zk / health / finance / runs / run-checks / formation-run / run-page / copy-diff / formation-record）', async (t) => {
+test('核心模块独立加载无循环引用报错（sidebar / team-switch / zk / health / finance / runs / run-checks / formation-file / formation-seats / formation-run / run-page / copy-diff / formation-record）', async (t) => {
   const f = await fixture(t);
-  for (const rel of ['lib/sidebar.mjs', 'lib/team-switch.mjs', 'lib/zk.mjs', 'lib/health.mjs', 'lib/finance.mjs', 'lib/runs.mjs', 'lib/run-checks.mjs', 'lib/formation-run.mjs', 'lib/run-page.mjs', 'lib/copy-diff.mjs', 'lib/formation-record.mjs']) {
+  for (const rel of ['lib/sidebar.mjs', 'lib/team-switch.mjs', 'lib/zk.mjs', 'lib/health.mjs', 'lib/finance.mjs', 'lib/runs.mjs', 'lib/run-checks.mjs', 'lib/formation-file.mjs', 'lib/formation-seats.mjs', 'lib/formation-run.mjs', 'lib/run-page.mjs', 'lib/copy-diff.mjs', 'lib/formation-record.mjs']) {
     const url = pathToFileURL(path.join(f.home, rel)).href;
     const r = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(url)})`], {
       cwd: f.home,
