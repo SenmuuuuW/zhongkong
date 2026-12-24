@@ -4,10 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { decide, inOrder, matchRecord, readJudge } from '../lib/match.mjs';
 import { gitBashPath, insidePath } from '../lib/platform.mjs';
-import { until } from './fixture.mjs';
-import { HOLD, JUDGE, WRITE, judgeText, setup } from './formation-fixture.mjs';
+import { shieldKind } from '../lib/shield.mjs';
+import { NO_SHIELD, until } from './fixture.mjs';
+import { DEAD, HOLD, JUDGE, WRITE, judgeText, setup } from './formation-fixture.mjs';
 
 const KEEP = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'ZK_SESSION', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]));
 // 在这个进程里直接开场的，起的命令跟着用这个进程的环境：主目录指到临时目录
@@ -220,4 +222,250 @@ test('第二局没开成：第一局停掉、副本清掉，不留半场，原�
   assert.deepEqual([m.status, f.R.readRuns().map((r) => r.status), f.task().status], ['blocked', ['stopped'], 'todo']);
   assert.match(m.reason, /没有的职位/);
   assert.equal(f.git(f.project, 'worktree', 'list').split('\n').length, 1, '副本没清掉');
+});
+
+// ---------- 先单挑，不放心再补一份 ----------
+// 走完一局单挑，返回它的记录；writer 是它最后真正写的那张单
+function solo(f, args = []) {
+  const id = f.open('单挑', args);
+  f.zk(['wait', id]);
+  const run = f.R.getRun(id);
+  assert.deepEqual([run.status, run.settled], ['done', true], run.reason);
+  return run;
+}
+const writer = (f, run) => f.C.getJob(run.steps[0].last || run.steps[0].jobId);
+const more = (f, run, b = '写审改', args = []) => f.zk(['match', '--from', run.id, b, ...args], undefined, { ZK_SESSION: 'pm-1' }).match(/^场号：(\S+)/m)[1];
+// 中控目录里有 slow 这个文件时，写的人停在半路
+const SLOW = `if (fs.existsSync(require('node:path').join(__dirname, 'slow'))) { ${HOLD} }\n${WRITE}`;
+const slow = (f) => fs.writeFileSync(path.join(f.home, 'slow'), '');
+const NEEDS_B = "if (!require('fs').existsSync('b.txt')) process.exit(1)";
+
+test('先单挑再补一份：单挑那一局直接当一边，不重派；起点、派活单、写的人都照它的，后来改的职位表、合进来的提交不算', async (t) => {
+  const f = await setup(t, { look: JUDGE() });
+  judge(f, judgeText(0, 0));
+  f.allow('测试', NEEDS_B);
+  f.auto();
+  const run = solo(f, ['--files', 'b.txt', '--check', '测试']);
+  assert.match(run.receipt.text, new RegExp(`\n下一步：.*\n不放心，可以补一份.*zk match --from ${run.id} <阵型>`));
+  const first = writer(f, run);
+  fs.writeFileSync(path.join(f.project, 'c.txt'), '别人合的');
+  f.git(f.project, 'add', '-A');
+  f.git(f.project, 'commit', '-qm', '别人合的');
+  f.C.saveRoles(f.C.loadRoles().map((r) => (r.id === 'backend' ? { ...r, model: 'gpt-6.2-sol' } : r)));
+  assert.notEqual(first.model, 'gpt-6.2-sol');
+
+  const id = more(f, run, '写审改', ['--max-tokens', '500000']);
+  const text = f.zk(['wait', id]);
+  const m = f.R.getMatch(id);
+  const [a, b] = jobsOf(f, id).sides;
+  assert.deepEqual([m.status, m.project, m.taskId, m.base, m.task, m.files, m.checks, m.maxTokens], ['done', '甲', 't1', run.start, run.task, ['b.txt'], ['测试'], 500000], m.reason);
+  assert.deepEqual(m.sides.map((s) => [s.key, s.formation, s.runId === run.id, s.reused]), [['a', '单挑', true, true], ['b', '写审改', false, undefined]]);
+  assert.deepEqual([a.map((j) => j.id), f.calls().filter((c) => c === 'write').length], [[first.id], 2], '单挑那边又派了一次');
+  assert.deepEqual(f.R.getRun(run.id), { ...run, match: id }, '单挑的记录只多一个场号');
+  const wrote = b.find((j) => j.mode === 'write');
+  assert.deepEqual([wrote.start, wrote.kind, wrote.model, wrote.role.id, wrote.sealed], [run.start, first.kind, first.model, 'backend', true]);
+  assert.deepEqual([f.R.rivalRuns(wrote), f.R.getRun(wrote.run).task], [[run.id], run.task]);
+
+  // 单挑那边的花费、用时是它自己跑的时候的
+  assert.deepEqual([m.verdict.kind, m.sides.map((s) => [s.fresh, s.end.checks]), m.sides[0].end.ms],
+    ['even', [[70, { passed: 1, total: 1 }], [80, { passed: 1, total: 1 }]], Date.parse(run.ended) - Date.parse(run.started)]);
+  assert.match(text, /\n单挑那份是先前走完的那一局，没有重做/);
+  assert.equal(f.task().status, 'review');
+  assert.match(f.fails(['match', '--from', run.id, '图纸']), /已经比过一场了/);
+  // 收一份，另一份还在，由成绩单上的那条命令清
+  f.zk(['adopt', first.id, '收单挑那份']);
+  assert.deepEqual([run.worktree, wrote.worktree].map((dir) => fs.existsSync(dir)), [false, true]);
+  f.zk(['discard', wrote.id]);
+  assert.match(f.zk(['match', 'show', id]), /已经收下了单挑的那份/);
+});
+
+test('补的那份没开成、中途停掉、开到一半断了：单挑的副本一个字都不动，任务回到待验收，照旧能收下', async (t) => {
+  const f = await setup(t, { codex: SLOW });
+  f.allow('测试', NEEDS_B);
+  f.auto();
+  const run = solo(f, ['--files', 'b.txt', '--check', '测试']);
+  const job = writer(f, run);
+  const tree = f.C.checkTree(run.worktree);
+  const intact = (when) => {
+    assert.deepEqual(f.R.getRun(run.id), run, when + '：单挑那一局要和原来一样，场号也去掉');
+    assert.deepEqual([f.C.checkTree(run.worktree), f.C.getJob(job.id).outcome, f.task().status], [tree, undefined, 'review'], when);
+  };
+
+  inside(t, f);
+  const M = await f.mod('match');
+  const { getFormation } = await f.mod('formation-file');
+  const { same, sides, no } = M.lineUpFrom(run, getFormation('写审改'));
+  assert.equal(no, '');
+  sides[1].cast.writer = { ...sides[1].cast.writer, role: { id: '没有的职位' } };
+  await assert.rejects(M.openMatch({ from: run, sides, same, project: '甲', taskId: 't1', title: '做个小功能', session: null, repo: run.repo, dir: run.dir,
+    task: run.task, files: run.files, checks: run.checks, maxTokens: 3000000, base: run.start }), /没有的职位/);
+  intact('没开成');
+  assert.deepEqual([f.R.readMatches(), f.R.readRuns().length], [[], 1], '没开成的当没来过');
+
+  slow(f);
+  const id = more(f, run);
+  assert.ok(await until(() => f.calls().length === 2), '补的那份没开始写');
+  assert.equal(f.task().status, 'doing');
+  for (const args of [['adopt', job.id, '先收了'], ['discard', job.id]]) assert.match(f.fails(args), /这一场还没比完/);
+  f.zk(['match', 'stop', id]);
+  const text = f.zk(['wait', id]);
+  const stopped = f.R.getMatch(id);
+  const [, other] = jobsOf(f, id).sides;
+  assert.deepEqual([stopped.status, stopped.sides.map((s) => s.end.state), other.map((j) => fs.existsSync(j.worktree))], ['stopped', ['done', 'stopped'], [true]]);
+  assert.match(text, new RegExp(`单挑那份没动.*zk run show ${run.id}\n补的那份不要就清掉：zk discard ${other[0].id}$`, 'm'));
+  intact('停掉');
+
+  // 只停补的那一局，也是不比了
+  const alone = more(f, run);
+  assert.ok(await until(() => f.calls().length === 3), '补的那份没开始写');
+  f.zk(['run', 'stop', f.R.getMatch(alone).sides[1].runId]);
+  f.zk(['wait', alone]);
+  assert.equal(f.R.getMatch(alone).status, 'stopped');
+  intact('停掉补的那一局');
+
+  // 补的那份的记录坏了（写到一半断电）：没叫停的接着等，叫停了就停得下来，单挑还回去
+  const torn = more(f, run);
+  assert.ok(await until(() => f.calls().length === 4), '补的那份没开始写');
+  const { runId } = f.R.getMatch(torn).sides[1];
+  const kept = fs.readFileSync(f.R.runFile(runId));
+  fs.writeFileSync(f.R.runFile(runId), '');
+  f.tick();
+  assert.equal(f.R.getMatch(torn).status, 'running');
+  f.zk(['match', 'stop', torn]);
+  assert.deepEqual([f.R.getMatch(torn).status, f.R.getMatch(torn).settled], ['stopped', true]);
+  fs.writeFileSync(f.R.runFile(runId), kept);
+  f.zk(['run', 'stop', runId]);
+  intact('补的那份记录坏了，停掉');
+
+  // 开场的进程断在半路：补的那份还没建；建出来了，副本要清
+  const cut = (patch, b) => {
+    const next = f.C.newId('match');
+    const { settled, stopRequested, ended, ...rest } = stopped;
+    f.C.writeJSON(f.R.matchFile(next), { ...rest, id: next, status: 'running', reason: '', judge: { state: 'todo', note: '' }, ...patch, sides: [stopped.sides[0], b] });
+    f.R.updateRun(run.id, { match: next });
+    f.tick();
+    const m = f.R.getMatch(next);
+    assert.deepEqual([m.status, m.reason, m.settled], ['blocked', '开到一半断了', true]);
+  };
+  cut({ opening: { pid: DEAD, t: Date.now() } }, { key: 'b', formation: '写审改', runId: f.C.newId('run'), external: null });
+  intact('还没建就断了');
+  cut({ opening: null, broken: '开到一半断了' }, stopped.sides[1]);
+  assert.deepEqual([f.C.getJob(other[0].id).outcome, fs.existsSync(other[0].worktree)], ['discarded', false], '补的那份没清掉');
+  intact('建出来又断了');
+
+  f.zk(['adopt', job.id, '收下单挑']);
+  assert.equal(fs.readFileSync(path.join(f.project, 'b.txt'), 'utf8'), '写好了');
+});
+
+test('拿不来比的说清原因：收过的、不要了的、还在跑的、没走完的、不是单挑的、副本没了的、已经在比的，都不留下东西', async (t) => {
+  const f = await setup(t, { codex: SLOW });
+  const run = solo(f);
+  const job = writer(f, run);
+  const no = (why, { id = run.id, b = '写审改', args = [] } = {}) => {
+    const had = [f.R.readMatches().length, f.R.readRuns().length];
+    const said = f.fails(['match', '--from', id, b, ...args]);
+    assert.match(said, why);
+    assert.deepEqual([f.R.readMatches().length, f.R.readRuns().length], had);
+  };
+  const during = (file, patch, why) => {
+    const before = f.C.readJSON(file);
+    f.C.writeJSON(file, { ...before, ...patch });
+    no(why);
+    f.C.writeJSON(file, before);
+  };
+  during(f.C.jobFile(job.id), { outcome: 'adopted' }, /已经收下了/);
+  during(f.C.jobFile(job.id), { outcome: 'discarded' }, /已经不要了/);
+  during(f.R.runFile(run.id), { formation: '写审改' }, /只有走完的「单挑」.*这一局是「写审改」/);
+  during(f.R.runFile(run.id), { status: 'stopped' }, /没走完，不能拿来比/);
+  during(f.R.runFile(run.id), { settled: undefined }, /还在收尾/);
+  during(f.R.runFile(run.id), { worktree: path.join(f.root, '没有的') }, /副本已经不在了/);
+  const running = f.planned();
+  no(/还没走完，等它走完/, { id: running.id });
+  f.R.removeRun(running.id);
+  no(/找不到这一局/, { id: 'run-0101-000000-abcd' });
+  no(/不能和自己比/, { b: '单挑' });
+  no(/--check 写得不对/, { args: ['--check', '测试'] });
+  // 单挑那份这会儿读不出改动、什么都没改：开了也收不了它，先拦下
+  const inCopy = (name) => path.join(run.worktree, name);
+  fs.renameSync(inCopy('b.txt'), path.join(f.root, 'b.txt'));
+  no(/单挑那份没有改出任何东西，没法拿来比/);
+  fs.renameSync(path.join(f.root, 'b.txt'), inCopy('b.txt'));
+  f.initRepo(inCopy('里面的仓库'));
+  no(/没有开场。单挑那份.*没法拿来比/);
+  fs.rmSync(inCopy('里面的仓库'), { recursive: true, force: true });
+
+  // 同时点两下「开始比」只开得了一场
+  slow(f);
+  const together = (...list) => Promise.all(list.map((args) => new Promise((resolve) => {
+    execFile(process.execPath, [path.join(f.home, 'lib/zk.mjs'), ...args], { cwd: f.project, env: { ...f.env, ZK_SESSION: 'pm-1' }, encoding: 'utf8' },
+      (e, out, err) => resolve({ ok: !e, said: out + err }));
+  })));
+  const from = ['match', '--from', run.id, '写审改'];
+  const twice = await together(from, from);
+  assert.deepEqual([twice.filter((r) => r.ok).length, f.R.readMatches().length], [1, 1], JSON.stringify(twice));
+  assert.match(twice.find((r) => !r.ok).said, /这一局正在比/);
+  no(/这一局正在比/);
+  const [{ id }] = f.R.readMatches();
+  f.zk(['match', 'stop', id]);
+  f.zk(['wait', id]);
+
+  // 同时点「收下」和「开始比」，只成一个
+  assert.equal(f.zkCheck([job.id, '--seen', '看过改动']).status, 0);
+  const both = await together(['adopt', job.id, '收下单挑'], from);
+  assert.equal(both.filter((r) => r.ok).length, 1, JSON.stringify(both));
+  const now = f.R.readMatches().find(f.R.comparing);
+  assert.deepEqual([both[0].ok, f.C.getJob(job.id).outcome, fs.existsSync(run.worktree)], now ? [false, undefined, true] : [true, 'adopted', false]);
+  if (now) {
+    f.zk(['match', 'stop', now.id]);
+    f.zk(['wait', now.id]);
+  }
+});
+
+test('补的那份能不能自己跑测试：那一局有、现在也还开着才有，后来关掉了就没有', { skip: shieldKind() === 'mac' && NO_SHIELD }, async (t) => {
+  const f = await setup(t, { look: JUDGE() });
+  judge(f, judgeText(0, 0));
+  const self = (on) => assert.equal(f.zkCheck(['--self', on, ...(on === 'on' && shieldKind() === 'none' ? ['--unprotected'] : [])]).status, 0);
+  const { buttonFrom } = await f.mod('match');
+  f.allow('测试', '0');
+  self('on');
+  const run = solo(f, ['--check', '测试', '--engine', 'claude']);
+  assert.deepEqual([run.button, buttonFrom(run), buttonFrom({ ...run, button: undefined })], [['测试'], ['测试'], []], '那一局没有的，现在开着也不给');
+  self('off');
+  const id = more(f, run);
+  f.zk(['wait', id]);
+  const m = f.R.getMatch(id);
+  assert.deepEqual([m.status, m.button, f.R.getRun(m.sides[1].runId).button, f.R.getRun(run.id).button], ['done', [], undefined, ['测试']], m.reason);
+});
+
+test('写的人和验收命令要对得上：单挑是 Codex 写的补不了蜂群；那一家接不了活、命令没登记了、改过了、自动验收关了都不开', async (t) => {
+  const f = await setup(t);
+  f.allow('测试', NEEDS_B);
+  f.auto();
+  const run = solo(f, ['--check', '测试']);
+  const no = (why, b = '写审改') => assert.match(f.fails(['match', '--from', run.id, b]), why);
+  no(/「蜂群」只有 Claude Code 写得了，单挑那份是 Codex 写的/, '蜂群');
+  f.auto('off');
+  no(/自动验收现在关着/);
+  f.auto();
+  f.allow('测试', '0');
+  no(/验收命令「测试」在单挑那一局没跑过，或者后来改过/);
+  assert.equal(f.zkCheck(['--disallow', '测试']).status, 0);
+  no(/验收命令「测试」现在没登记了/);
+  f.allow('测试', NEEDS_B);
+  (await f.mod('relay')).setCooldown('codex', { until: Date.now() + 3600000, reason: '额度用完' });
+  no(/单挑那份是 Codex 写的，另一份也要由它来写，它额度用完/);
+  assert.deepEqual([f.R.readMatches(), f.R.getRun(run.id), f.task().status], [[], run, 'review'], '没开成的什么都不留');
+
+  // 那一局没点验收命令：靠命令回头的补不了；赛马自己不多跑，不然一边有、一边没有
+  const g = await setup(t, { look: JUDGE("prompt.includes('选第 N 份') ? '选第 1 份\\n都一样' : ''") });
+  judge(g, judgeText(0, 0));
+  g.allow('测试', NEEDS_B);
+  g.auto();
+  const plain = solo(g);
+  assert.match(g.fails(['match', '--from', plain.id, '循环']), /「循环」靠验收命令判对错，单挑那一局没有点验收命令/);
+  const id = more(g, plain, '赛马');
+  g.zk(['wait', id]);
+  const m = g.R.getMatch(id);
+  assert.deepEqual([m.status, m.checks, g.R.getRun(m.sides[1].runId).checks, m.sides.map((s) => [s.end.state, s.end.checks])],
+    ['done', [], [], [['done', null], ['done', null]]], m.reason);
 });
