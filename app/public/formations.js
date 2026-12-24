@@ -547,6 +547,11 @@
       load();
       render();
     },
+    // 从待处理过来，只知道是哪一局：没读到就等它读回来
+    seek(id) {
+      showPage('formations');
+      show(id);
+    },
     // 从任务面板、项目页的树过来，台上直接是这一局
     show(run) {
       showPage('formations');

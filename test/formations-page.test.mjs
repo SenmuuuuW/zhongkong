@@ -822,6 +822,18 @@ test('图纸在等你点头：进来直接就是它，写「等你点头」；�
   assert.deepEqual([h.text('.run-ask-told'), h.reads(), h.button('照这个做')], ['好，照图纸做。', reads + 1, undefined]);
 });
 
+test('待处理里的图纸：点「去看图纸」直接到「阵型」页那一局，不是那张画图纸的单', async () => {
+  const PAPER = plan('图纸', { seats: [seat('reader', '画图的', 'read', REVIEWER)], steps: [act(1, 'plan', ['reader']), act(2, 'ok')] });
+  const ask = (n) => ({ ...LIVE, id: `run-1222-15000${n}-aa1${n}`, formation: '图纸', plan: PAPER.steps, steps: [{ ...LIVE.steps[1], step: 1, do: 'plan', seat: 'reader', state: 'done' }, { step: 2, do: 'ok', state: 'planned' }], waiting: { step: 2, text: `图纸 ${n}` } });
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, PAPER], runs: [ask(1), ask(2)] } });
+  h.run(`globalThis.btn = inboxLinkButton({ id: 'i1', key: 'run:${ask(2).id}:ok', project: '甲', jobId: 'cc-1222-150000-0001' })`);
+  const btn = h.run('btn');
+  assert.equal(btn.textContent, '去看图纸');
+  btn.fire('click');
+  await settle();
+  assert.deepEqual([h.on(), h.text('.run-ask-text')], ['图纸', '图纸 2']);
+});
+
 test('没有在跑的局：台上是现在派活会上场的人，选哪种就换成哪种；刷新不跳走，没变不重画，键盘焦点不丢', async () => {
   const h = pageHarness();
   await h.open();

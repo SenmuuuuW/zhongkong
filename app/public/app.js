@@ -723,7 +723,7 @@ function inboxChoiceButtons(it) {
 const inboxDecisionId = (it) =>
   it.choices?.find((c) => c.decisionId)?.decisionId || (String(it.key || '').startsWith('decision:') ? it.key.slice('decision:'.length) : null);
 
-// 看记录：大决定到「记录」页的决定记录、那一条闪一下；去看看：到这一条的项目，带外派任务的打开那项外派任务。
+// 看记录：大决定到「记录」页的决定记录、那一条闪一下；去看图纸：到「阵型」页等点头的那一局；去看看：到这一条的项目，带外派任务的打开那项外派任务。
 // here：已经在这一条的项目页里了（当前进展），没有外派任务时不再放「去看看」
 function inboxLinkButton(it, here = false) {
   const decisionId = inboxDecisionId(it);
@@ -735,6 +735,18 @@ function inboxLinkButton(it, here = false) {
       onclick: (e) => {
         e.stopPropagation();
         views.decisions?.open(decisionId, { flash: true });
+      },
+    });
+  // 图纸在等点头：按钮都在「阵型」页那一局上，直接带过去
+  const nod = String(it.key || '').match(/^run:(.+):ok$/)?.[1];
+  if (nod)
+    return h('button', {
+      class: 'btn small primary',
+      type: 'button',
+      text: '去看图纸',
+      onclick: (e) => {
+        e.stopPropagation();
+        views.formations?.seek(nod);
       },
     });
   if (!it.project || (here && !it.jobId)) return null;
