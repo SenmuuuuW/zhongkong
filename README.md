@@ -14,7 +14,7 @@
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-72-b8963f?style=flat-square&labelColor=16221f" alt="version 72"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-73-b8963f?style=flat-square&labelColor=16221f" alt="version 73"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
 
@@ -110,6 +110,10 @@
 
 每个阵型都写着什么活别用它、凭什么说它有用。探路、图纸、逐件还没正经比过，页面上就写「没比过」。
 
+**每种阵型，树都长得不一样。** 在「阵型」页选一种，那棵树就重新编成它的样子：蜂群分成三股再合拢，循环盘着往上，图纸先编一个空笼子、收进「你点头」那个窄口。平时树是暗的，有活在跑才亮，光走到哪一步，就是做到哪一步。
+
+<img src="docs/formations-nine.webp" alt="九种阵型，树各长成一个样子" width="100%">
+
 **一个阵型就是一个文件**，写清谁上、怎么配合、什么时候停。自己写一个，或者拿别人写的，在「阵型」页点「加一个阵型」放进来，马上能用；哪一行写错了，会标出来，告诉你怎么改。格式和投稿办法看 [投稿阵型](投稿阵型.md)。
 
 <img src="docs/formation-loop.webp" alt="循环：没过就接着改，一轮一根柱子，标着「最好」的会留下" width="100%">
@@ -120,7 +124,7 @@
 
 我们拿图纸给一个记账小项目加了句「每个月想控制在 3000 块以内，快超了提醒我」。它没急着写，先画出来问：这个月光房租就 3200，算不算进去？补一句「房租不算」，它才动手。
 
-<img src="docs/formation-blueprint.webp" alt="阵型页：上面按难处挑阵型，下面是画好的图纸，等你点头" width="100%">
+<img src="docs/formation-blueprint.webp" alt="阵型页：图纸画好了，树上的光停在「你点头」那个窄口，等你点头" width="100%">
 
 我们让赛马去读各种写法的金额，像「¥32.5」「一万二」「五毛」。两份都过了测试，裁判挑了第 1 份：它还读得懂「五毛钱」「100元整」，另一份读不懂。
 
@@ -132,7 +136,7 @@
 
 **让它自己跑测试，默认是关的。** 只能跑你登记过的那几条，一张单最多 10 次，写完我们照样再验一遍。在 Mac 上，它写的代码是关起来跑的：改不了副本外面的文件，读不到你的密钥，上不了网。Windows 上没有这层保护，打开之前会先告诉你。
 
-每种打法走完几局、平均花了多少，「阵型」页都记着。别人测出来的平均值，不等于你这个项目的答案。
+选中一种阵型，右边最上面先说「在你这里」：你自己跑出来的，做对几件、花了单挑的几倍。没跑过就写「还没跑过」。别人测出来的平均值，不等于你这个项目的答案。
 
 阵型默认是关的，在「设置 → 额度」打开「派一次活，自己走完」。循环要先让项目经理登记测试命令、打开自动验收；蜂群、探路目前只有 Claude Code 带得了。每局默认最多花 300 万 token，到了就停，写好的留着。
 

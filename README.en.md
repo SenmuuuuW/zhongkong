@@ -14,7 +14,7 @@ It runs on your own computer (Mac, with Windows in beta). Nine formations put Cl
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-72-b8963f?style=flat-square&labelColor=16221f" alt="version 72"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-73-b8963f?style=flat-square&labelColor=16221f" alt="version 73"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -110,6 +110,10 @@ More AIs isn’t always better. It depends on what makes the job hard. Find the 
 
 Every formation says what not to use it for, and what evidence it has. We haven’t properly compared Scouts, Blueprint or One by one yet, so the page says exactly that: “没比过” (not compared).
 
+**Each formation grows its own tree.** Pick one on the Formations page and the tree weaves itself into that shape. Swarm splits into three strands and joins up again, Loop coils its way up, and Blueprint weaves an empty cage that narrows to a neck where it waits for your yes. The tree stays dark until something is really running. Then the light climbs it, and where the light has got to is where the job has got to.
+
+<img src="docs/formations-nine.webp" alt="Nine formations, each with its own tree" width="100%">
+
 **A formation is one file**: who’s in it, how they work together, and when to stop. Write your own or take someone else’s, click “加一个阵型” (Add a formation) on the Formations page, and it’s ready to use. If a line is wrong, that line gets marked and you’re told how to fix it. The format and how to submit one are in [投稿阵型.md](投稿阵型.md) (in Chinese).
 
 <img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
@@ -120,7 +124,7 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
 
 We gave Blueprint one line for a small bookkeeping project: “I want to stay under 3,000 a month, warn me when I’m close.” Instead of writing code, it drew up a plan and asked: rent alone is 3,200 this month, does that count? We added “leave rent out”, and only then did it start.
 
-<img src="docs/formation-blueprint.webp" alt="The Formations page: pick by what’s hard at the top; below, a blueprint waiting for your yes" width="100%">
+<img src="docs/formation-blueprint.webp" alt="The Formations page: the blueprint is ready, and the light on the tree has stopped at the neck, waiting for your yes" width="100%">
 
 We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
 
@@ -132,7 +136,7 @@ We compared formations once on five of our own past jobs. Solo got all five righ
 
 **Running tests is off by default.** It can only run the commands you’ve registered, at most 10 times per job, and we still check the result ourselves afterwards. On a Mac, the code it wrote runs in a sandbox: it can’t change files outside its own copy, read your keys or go online. Windows has no such sandbox, and you’re told so before you turn it on.
 
-The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
+Pick a formation and the first thing on the right is how it has done here, on your own work: how many jobs it got right and what it cost compared with Solo. If you haven’t run it, it says so. Someone else’s average isn’t the answer for your project.
 
 Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm or send scouts for now. Each run stops at 3 million tokens by default, and finished work is kept.
 
