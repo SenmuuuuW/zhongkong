@@ -94,3 +94,10 @@ test('外接工具和技能说人话，不露出 mcp__ 开头的英文名', () =
   assert.equal(describeToolUse({ name: 'Skill', input: { skill: 'pdf' } }), '用技能 pdf');
   assert.equal(describeToolUse({ name: 'ToolSearch', input: {} }), '找工具');
 });
+
+test('firstLine 负数或非有限上限钳到 0，不静默少截一个字', () => {
+  assert.equal(firstLine('hello', -1), '');
+  assert.equal(firstLine('hello', NaN), '');
+  assert.equal(firstLine('hello', Infinity), 'hello');
+  assert.equal(firstLine('hello', 3), 'hel');
+});
