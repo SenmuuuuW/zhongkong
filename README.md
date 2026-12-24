@@ -14,7 +14,7 @@
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-71-b8963f?style=flat-square&labelColor=16221f" alt="version 71"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-72-b8963f?style=flat-square&labelColor=16221f" alt="version 72"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
 
@@ -128,7 +128,9 @@
 
 **拿不准用哪种，就比一比。** 在「阵型」页点「比一比」，挑两种阵型、一件正好要做的活。两边从同一个提交开始，拿同一份派活单，写代码的是同一个模型，各在各的副本里做。做完出成绩单，写明哪一处会出错、花了多少，你看过改动再收。两份都要花额度，再加一次裁判，开之前会写估计的数。
 
-**外面的 harness 也能拉进来比。** 粘一个 GitHub 地址，它就多出一个同名的阵型，由 Claude Code 带着它写。只拿它的技能、分身和命令说明，自带的脚本一个都不跑，也不会装进你自己的 Claude Code。所以靠跑命令、上网的那些步骤会跳过，比出来的不是它的全部本事。我们拿 superpowers 比过一场：两份代码一样好，漏了同一处，它花了 1.6 倍的钱。只有一场，它先跑测试、交活前自己核对这些看家本事也没用上，别当定论。欢迎把你的成绩单发来。
+**外面的 harness 也能拉进来比。** 粘一个 GitHub 地址，它就多出一个同名的阵型，由 Claude Code 带着它写。只拿它的技能、分身和命令说明，自带的脚本一个都不跑，也不会装进你自己的 Claude Code。打开「让它自己跑测试」，它写的时候就能跑你登记过的那几条测试；别的命令、上网的步骤还是会跳过，所以比出来的不是它的全部本事。同一件活，我们拿 superpowers 和单挑比过两场，都是两份一样好。第二场它能自己跑测试了，跑了 4 次，花了 1.7 倍的钱。只是一件小活，别当定论。欢迎把你的成绩单发来。
+
+**让它自己跑测试，默认是关的。** 只能跑你登记过的那几条，一张单最多 10 次，写完我们照样再验一遍。在 Mac 上，它写的代码是关起来跑的：改不了副本外面的文件，读不到你的密钥，上不了网。Windows 上没有这层保护，打开之前会先告诉你。
 
 每种打法走完几局、平均花了多少，「阵型」页都记着。别人测出来的平均值，不等于你这个项目的答案。
 
