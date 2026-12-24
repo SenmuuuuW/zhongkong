@@ -194,6 +194,19 @@ test('五行对照：横杠按大的那边算满格，漏了的红、没漏的�
   assert.equal(h.page.querySelector('.vs-judge'), null);
 });
 
+test('自己跑了几次测试：跟在「验收过了」下面，一次没跑写「没跑」，不标颜色、不画条；这一场没有按钮的，没有这一行', async () => {
+  const ROW = '自己跑了几次测试';
+  const sheet = async (a, b) => {
+    const h = pageHarness({ matches: [match({ sides: [side('a', '单挑', { tries: a }), side('b', '写审改', { tries: b })] })] });
+    await h.see();
+    return h;
+  };
+  const h = await sheet(3, 0);
+  assert.deepEqual([h.names().indexOf(ROW), h.cells(0)[1], h.cells(1)[1]], [1, '3次', '没跑']);
+  for (const el of [h.all('.vs-cell.is-a')[1], h.all('.vs-cell.is-b')[1]]) assert.equal(h.all('.is-ok, .is-bad, .vs-bar', el).length, 0);
+  for (const none of [null, undefined]) assert.equal((await sheet(none, none)).names().includes(ROW), false, `${none}`);
+});
+
 test('没做成的那边：写原因，数字灰掉；没留下改动的没有「看」的按钮', async () => {
   const h = pageHarness({ matches: [match({
     verdict: { winner: 'b', kind: 'only', title: '只有写审改做成了', detail: '单挑写到一半停了。' },
@@ -366,6 +379,39 @@ test('开比：单挑先站好，点一片换掉选着的那张卡，单挑总�
   assert.deepEqual([h.dlg.open, h.text('.vs-say'), h.toasts()], [false, '正在比', [`「${TASK}」比上了。`]]);
 });
 
+test('让它自己跑测试：开比的弹窗里也能打开、关掉，就在「两边一样的」下面，开着时那一句带上它；老后台没有就不出现', async () => {
+  const URL = '/api/projects/self-check';
+  const checks = { ...DRAFT.checks, self: false, shield: 'mac', open: [] };
+  const h = pageHarness();
+  const foot = () => h.dlg.querySelector('.fm-dlg-foot');
+  const sw = () => foot().querySelector('[role="switch"]');
+  const flip = async () => {
+    sw().checked = !sw().checked;
+    sw().fire('change');
+    await settle();
+  };
+  const same = () => h.text('.vs-same', h.dlg);
+  await h.open();
+  h.$('fmMatchBtn').fire('click');
+  await settle();
+  h.all('.fm-tasks button', h.dlg)[0].fire('click');
+  await h.press('写审改', h.dlg);
+  assert.equal(sw(), null, '老后台没有这几样');
+
+  h.state.draft = { ...DRAFT, checks };
+  await h.press('循环', h.dlg);
+  assert.deepEqual([h.all('[role="switch"]', h.dlg).length, sw().checked, same().includes('都能自己跑测试')], [1, false, false]);
+  await flip();
+  assert.ok(h.text('.fm-self-ask', h.dlg).startsWith('它只能跑你登记过的这几条：测试。跑的时候关在它自己那份副本里'));
+  assert.deepEqual(h.posts(), []);
+  h.reply(URL, okJson({ ok: true, checks: { ...checks, self: true } }), okJson({ ok: true, checks }));
+  await h.press('打开', h.dlg);
+  assert.equal(sw().checked, true);
+  assert.ok(same().startsWith('两边一样的：起点、派活单、后端大师（ClaudeCode）、验收命令，都能自己跑测试。只有阵型不同。'), same());
+  await flip();
+  assert.deepEqual([h.posts(), sw().checked, same().includes('都能自己跑测试')], [[[URL, { project: PROJECT, on: true }], [URL, { project: PROJECT, on: false }]], false, false]);
+});
+
 test('舞台下面「拿它比一比」：选中的已经站在右边；选中的就是单挑，右边空着', async () => {
   const h = pageHarness();
   await h.open();
@@ -381,7 +427,7 @@ test('舞台下面「拿它比一比」：选中的已经站在右边；选中�
 
 // ---------- 存成图片 ----------
 test('存成图片：默认不带任务名和项目名，勾上才带任务名；文件名里去掉 Windows 不许有的字', async () => {
-  const h = pageHarness({ matches: [match({ sides: [side('a', '单挑'), side('b', '写/审改')] })], record: [{ ...RECORD, b: '写/审改' }] });
+  const h = pageHarness({ matches: [match({ sides: [side('a', '单挑', { tries: 3 }), side('b', '写/审改', { tries: 0 })] })], record: [{ ...RECORD, b: '写/审改' }] });
   // 假画布：只记下写了哪些字
   const El = Object.getPrototypeOf(h.page);
   let wrote = [];
@@ -401,7 +447,7 @@ test('存成图片：默认不带任务名和项目名，勾上才带任务名�
   const dlg = h.$('formationShotDlg');
   const words = () => wrote.join('');
   assert.equal(dlg.open, true);
-  for (const part of [CHEAPER.title, '同一个 AI，只换阵型', 'Yggdrasil', '赢了', '16.8 万', '单挑就够 3 场']) assert.ok(words().includes(part), part);
+  for (const part of [CHEAPER.title, '同一个 AI，只换阵型', 'Yggdrasil', '赢了', '16.8 万', '单挑就够 3 场', '自己跑了几次测试', '3 次', '没跑']) assert.ok(words().includes(part), part);
   for (const part of [TASK, PROJECT]) assert.equal(words().includes(part), false, `不该有 ${part}`);
   const cv = dlg.querySelector('canvas');
   assert.deepEqual([cv.width, cv.height > 1000], [2400, true]);

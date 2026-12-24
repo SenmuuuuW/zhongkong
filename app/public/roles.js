@@ -95,7 +95,7 @@
   }
   function dispatchNoteFor(engine, mode) {
     const who = `派给它时，Yggdrasil 在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
-    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它跑不了命令，测试由项目经理验收时跑。'}`;
+    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它不能随便跑命令，写完由项目经理验收时跑测试。'}`;
     if (engine === 'claude' && ['read', 'consult', 'plan', 'copy', 'ask'].includes(mode)) {
       return `${who}，只读：看文件、能上网搜索，白名单里的网站能打开读全文，不改文件。`;
     }

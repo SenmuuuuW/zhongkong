@@ -591,6 +591,148 @@ test('验收命令全取消了：循环不让开，说清为什么；别的阵�
   }
 });
 
+// ---------- 让它自己跑测试 ----------
+const SELF = '/api/projects/self-check';
+const HINT = { off: '写的时候就能跑测试，没过接着改。', on: '写的时候就能跑测试，一张单最多 10 次。这个项目以后都这样，随时能关。' };
+const checksOf = (more = {}) => ({ auto: true, names: ['全套测试', '打包看看'], self: false, shield: 'mac', open: [], ...more });
+const savedAs = (more) => okJson({ ok: true, checks: checksOf(more) });
+// 打开弹窗、挑好任务。sw 是那个开关，flip 点它一下（真浏览器里先自己变，再告诉页面），self 是 [开着没有, 下面那句小字]，
+// ask 是展开的说明，没展开是空的；ticks 是验收命令那几个勾
+async function selfPage(checks, { name = '单挑', draft = {} } = {}) {
+  const h = pageHarness();
+  h.state.draft = { ...DRAFT, ...draft, checks };
+  await h.open();
+  await h.openDlg(name);
+  await h.task('加个按钮');
+  const sw = () => h.dlg.querySelector('[role="switch"]');
+  return Object.assign(h, {
+    sw,
+    self: () => [sw().checked, h.text('.fm-self .st-hint', h.dlg)],
+    ask: () => h.text('.fm-self-ask p', h.dlg),
+    error: () => h.text('.fm-self .form-error', h.dlg),
+    ticks: () => h.all('.deps input', h.dlg),
+    flip: async () => {
+      sw().focus();
+      sw().checked = !sw().checked;
+      sw().fire('change');
+      await settle();
+    },
+    press: async (text) => {
+      const btn = h.button(text, h.dlg);
+      assert.ok(btn, `没有「${text}」这个按钮`);
+      btn.focus();
+      btn.fire('click');
+      await settle();
+    },
+  });
+}
+
+test('让它自己跑测试：点开关先就地说清它能做什么，再点一次「打开」才发，连点只发一次；开着时随时能关，关掉不用再问', async () => {
+  const h = await selfPage(checksOf());
+  assert.deepEqual([h.self(), h.ask()], [[false, HINT.off], '']);
+  await h.flip();
+  assert.equal(h.ask(), '它只能跑你登记过的这几条：全套测试、打包看看。跑的时候关在它自己那份副本里：改不了别的文件，读不到你的密钥，也上不了网。写完以后我们照样再验一遍。');
+  assert.deepEqual([h.self()[0], h.posts(), h.asked()], [false, [], null], '还没点第二下，什么都不发，也不弹窗');
+  assert.equal(h.doc.activeElement === h.dlg.querySelector('.fm-self-ask'), true, '读屏接着读说明');
+  await h.press('先不开');
+  assert.deepEqual([h.self(), h.ask(), h.posts(), h.doc.activeElement === h.sw()], [[false, HINT.off], '', [], true]);
+
+  h.reply(SELF, savedAs({ self: true }), savedAs());
+  h.hold(SELF);
+  await h.flip();
+  await h.press('打开');
+  await h.press('正在打开…');
+  await h.flip();
+  assert.deepEqual([h.self()[0], h.posts()], [false, [[SELF, { project: '甲', on: true }]]], '存好了开关才动');
+  await h.release(SELF);
+  assert.deepEqual([h.self(), h.ask()], [[true, HINT.on], '']);
+
+  await h.flip();
+  assert.deepEqual([h.posts().slice(1), h.self(), h.ask(), h.asked()], [[[SELF, { project: '甲', on: false }]], [false, HINT.off], '', null]);
+  assert.equal(h.doc.activeElement === h.sw(), true);
+});
+
+test('这台电脑上没有保护：说得明明白白，点了「我知道了，打开」才带上 unprotected；自动验收关着的说一声会一起打开', async () => {
+  const RISK = '可是测试里跑的是 AI 刚写的代码，在这台电脑上没有东西拦着它：它能动你的文件，也能上网。信得过这个项目再打开。';
+  const h = await selfPage(checksOf({ shield: 'none', auto: false, open: ['打包看看'] }));
+  await h.flip();
+  assert.deepEqual([h.text('.fm-self-ask b', h.dlg), h.ask()], ['这台电脑上没有保护', `它只能跑你登记过的这几条：全套测试。${RISK}自动验收也会一起打开。`], '登记成不加保护的那条它不跑，不列');
+  assert.deepEqual([h.dlg.querySelector('.fm-self-ask').classList.contains('warn'), h.button('打开', h.dlg), h.posts()], [true, undefined, []]);
+  h.reply(SELF, savedAs({ shield: 'none', self: true }), savedAs({ shield: 'none' }));
+  await h.press('我知道了，打开');
+  await h.flip();
+  assert.deepEqual(h.posts(), [[SELF, { project: '甲', on: true, unprotected: true }], [SELF, { project: '甲', on: false }]], '关掉不用带');
+
+  // 页面以为有保护，后台说没有：换成没有保护的说明，再点一次才带上
+  const late = await selfPage(checksOf());
+  late.reply(SELF, badJson(409, '这台电脑上没有保护，要你点头才能打开。', { needOk: true }), savedAs({ shield: 'none', self: true }));
+  await late.flip();
+  await late.press('打开');
+  assert.deepEqual([late.self()[0], late.error(), late.ask().includes(RISK)], [false, '这台电脑上没有保护，要你点头才能打开。', true]);
+  await late.press('我知道了，打开');
+  assert.deepEqual([late.posts().map(([, body]) => body.unprotected), late.self()[0], late.error()], [[undefined, true], true, '']);
+});
+
+test('开关存好以后：自动验收跟着打开，勾能点、都打上；改过的派活单、取消过的勾、填过的上限都还在；原来开不了的能开了', async () => {
+  const NOT_READY = '「循环」每一轮写完都要自动跑验收命令，这个项目还没弄好。';
+  const h = await selfPage(checksOf({ auto: false }), { name: '循环', draft: { ok: false, why: NOT_READY } });
+  const go = h.foot()[2];
+  const most = () => h.all('input', h.dlg).find((el) => el.getAttribute('type') === 'number');
+  h.brief().value = '我改过的';
+  most().value = '50';
+  assert.deepEqual([h.ticks().map((b) => [b.checked, b.disabled]), h.why(), go.disabled], [[[false, true], [false, true]], NOT_READY, true]);
+  h.reply(SELF, savedAs({ self: true }));
+  h.state.draft = { ...DRAFT, brief: '后台那份', checks: checksOf({ self: true }) };
+  await h.flip();
+  await h.press('打开');
+  assert.deepEqual([h.ticks().map((b) => [b.checked, b.disabled]), h.why(), go.disabled], [[[true, false], [true, false]], '', false]);
+  assert.deepEqual([h.text('.fs-body .fm-note', h.dlg), h.brief().value, most().value], ['', '我改过的', '50']);
+
+  h.ticks()[1].checked = false;
+  h.reply(SELF, savedAs());
+  await h.flip();
+  assert.deepEqual([h.self()[0], h.ticks().map((b) => b.checked)], [false, [true, false]]);
+  h.reply('/api/runs', badJson(409, '没开成'));
+  go.fire('click');
+  await settle();
+  assert.deepEqual(h.posts().at(-1), ['/api/runs', { project: '甲', task: 't5', formation: '循环', brief: '我改过的', maxTokens: 500000, checks: ['全套测试'] }]);
+});
+
+test('开关没存上：原因写在旁边，开关还是原来的样子，能再点；弹窗已经关了的用提示条说', async () => {
+  const BUSY = '没存上，过一会儿再试。';
+  const h = await selfPage(checksOf());
+  h.reply(SELF, badJson(500, BUSY));
+  await h.flip();
+  for (const times of [1, 2]) {
+    await h.press('打开');
+    assert.deepEqual([h.self(), h.error(), h.posts().length], [[false, HINT.off], BUSY, times]);
+  }
+  assert.deepEqual([h.foot()[2].disabled, h.brief().value], [false, DRAFT.brief], '不耽误开打');
+
+  const on = await selfPage(checksOf({ self: true }));
+  assert.deepEqual(on.self(), [true, HINT.on]);
+  on.reply(SELF, badJson(500, BUSY));
+  await on.flip();
+  assert.deepEqual([on.self(), on.error()], [[true, HINT.on], BUSY]);
+
+  on.hold(SELF);
+  await on.flip();
+  on.foot()[0].fire('click');
+  await on.release(SELF);
+  assert.deepEqual([on.dlg.open, on.toasts()], [false, [`「甲」的开关没存上：${BUSY}`]]);
+});
+
+test('老后台没有这个开关、项目没登记过验收命令：弹窗照旧，不出现；登记的都是不加保护的：开关点不了，说清为什么', async () => {
+  for (const checks of [DRAFT.checks, checksOf({ names: [] })]) {
+    const h = await selfPage(checks);
+    assert.deepEqual([h.sw(), h.textOf(h.dlg).includes('让它自己跑测试'), h.foot()[2].disabled], [null, false, false]);
+  }
+  const h = await selfPage(checksOf({ self: true, open: ['全套测试', '打包看看'] }));
+  assert.deepEqual([h.self(), h.sw().disabled], [[false, '登记的测试都是不加保护的，它不能自己跑。'], true]);
+  await h.flip();
+  assert.deepEqual([h.self()[0], h.ask(), h.posts()], [false, '', []]);
+});
+
 test('晚到的请求：读任务、读派活单时换了项目或任务，只认后选的；关掉再打开也不混进旧的', async () => {
   const h = pageHarness();
   h.reply(draftAt('甲', 't5'), okJson({ ...DRAFT, brief: '甲的 t5' }));

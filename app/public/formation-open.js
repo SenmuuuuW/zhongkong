@@ -3,7 +3,7 @@
 // 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了的看改动，收下或者不要；停在半路的看改动、不要；
 //    在跑的、处理完的、没留下改动的能「再开一局」。停在哪一步、为什么由舞台写，图纸等点头的那几个按钮也在舞台上（runs.js 的 askEl），这里只写能做什么。
 // 2. 「开打」弹窗：挑任务、看谁上、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
-//    挑任务、改派活单那一大块（openJob）「比一比」的弹窗也用，见 formation-match.js。
+//    挑任务、改派活单那一大块（openJob）「比一比」的弹窗也用，见 formation-match.js。「让它自己跑测试」的开关（selfCheck）也在里面，两个弹窗共用。
 // 有哪些步、谁上都看后台给的阵型（plan），不认阵型叫什么。后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。
 // 任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
@@ -224,6 +224,118 @@ window.formationOpen = (host) => {
     note(run.id, { error: '' });
   }
 
+  // ---------- 「让它自己跑测试」的开关 ----------
+  // 跟着项目走，开一次以后都这样。打开之前先就地说清它能做什么，再点一次才真的打开；关掉不用再问。
+  // canRun 是它能跑哪几条：登记成不加保护的（open）它不跑
+  const canRun = ({ names, open }) => (names || []).filter((n) => !(open || []).includes(n));
+  const runsSelf = (checks) => !!checks?.self && canRun(checks).length > 0;
+
+  // id 是编号的开头，live 弹窗还开着没有，saved 存好了，把后台回来的 checks 交出去
+  function selfCheck({ id, live, saved }) {
+    let project = '';
+    let checks = null; // 没登记过验收命令、老后台没有这个开关的是空的，整块不出现
+    let asking = false; // 说明展开着，等他再点一次
+    let unsafe = false; // 后台说了这台电脑没有保护，以它为准
+    let busy = ''; // 正在开是 on，正在关是 off
+    let error = '';
+
+    const input = h('input', { type: 'checkbox', role: 'switch', 'aria-labelledby': `${id}Self`, 'aria-describedby': `${id}SelfHint`, onchange: flip });
+    const hint = h('span', { class: 'st-hint', id: `${id}SelfHint` });
+    const row = h(
+      'div',
+      { class: 'st-row first' },
+      h('div', { class: 'st-info' }, h('span', { class: 'st-label', id: `${id}Self`, text: '让它自己跑测试' }), hint),
+      h('label', { class: 'st-switch' }, input, h('span', { class: 'st-track', 'aria-hidden': 'true' })),
+    );
+    const more = h('div');
+    const el = h('div', { class: 'fm-self', hidden: true });
+    const bare = () => unsafe || checks.shield !== 'mac';
+
+    function askEl() {
+      const [title, rest, yes] = bare()
+        ? ['这台电脑上没有保护', '可是测试里跑的是 AI 刚写的代码，在这台电脑上没有东西拦着它：它能动你的文件，也能上网。信得过这个项目再打开。', '我知道了，打开']
+        : ['', '跑的时候关在它自己那份副本里：改不了别的文件，读不到你的密钥，也上不了网。写完以后我们照样再验一遍。', '打开'];
+      return h(
+        'div',
+        { class: `fm-self-ask${title ? ' warn' : ''}`, role: 'group', tabindex: '-1', 'data-fold': 'self:ask', 'aria-label': title || '让它自己跑测试', 'aria-describedby': `${id}SelfSay` },
+        title ? h('b', { text: title }) : null,
+        h('p', { id: `${id}SelfSay`, text: `它只能跑你登记过的这几条：${canRun(checks).join('、')}。${rest}${checks.auto ? '' : '自动验收也会一起打开。'}` }),
+        h(
+          'div',
+          { class: 'fm-acts-row' },
+          h('button', { class: 'btn small', type: 'button', 'data-fold': 'self:no', disabled: !!busy, text: '先不开', onclick: flip }),
+          // 正在存的不用 disabled，键盘焦点才留得住
+          h('button', { class: `btn small ${title ? 'danger' : 'primary'}`, type: 'button', 'data-fold': 'self:yes', 'aria-disabled': busy ? 'true' : null, text: busy ? '正在打开…' : yes, onclick: () => save(true) }),
+        ),
+      );
+    }
+    // 开关那一行一直是同一个，不重画：键盘焦点还在上面
+    function paint() {
+      const on = runsSelf(checks);
+      input.checked = on;
+      input.disabled = !canRun(checks).length;
+      hint.textContent = input.disabled ? '登记的测试都是不加保护的，它不能自己跑。'
+        : busy === 'off' ? '正在关…'
+          : on ? '写的时候就能跑测试，一张单最多 10 次。这个项目以后都这样，随时能关。' : '写的时候就能跑测试，没过接着改。';
+      keepFold(more, () => fill(more, asking ? askEl() : null, error ? h('p', { class: 'form-error', role: 'alert', text: error }) : null));
+    }
+    // 点开关、点「先不开」。存好了开关才动，没存上就还是原来的样子
+    function flip() {
+      const on = runsSelf(checks);
+      input.checked = on;
+      if (busy || input.disabled) return;
+      if (on) {
+        save(false);
+        return;
+      }
+      asking = !asking;
+      error = '';
+      paint();
+      (asking ? more.querySelector('.fm-self-ask') : input).focus();
+    }
+    async function save(on) {
+      if (busy) return;
+      const name = project;
+      const body = { project: name, on, ...(on && bare() ? { unprotected: true } : {}) };
+      busy = on ? 'on' : 'off';
+      error = '';
+      paint();
+      let next = null;
+      try {
+        next = (await api('/api/projects/self-check', { method: 'POST', body })).checks;
+        asking = false;
+      } catch (e) {
+        if (e.data?.needOk) unsafe = true;
+        if (live() && checks && name === project) error = e.message;
+        else toast(`「${name}」的开关没存上：${e.message}`, true, 6000); // 已经关了弹窗、换了项目
+      }
+      busy = '';
+      const held = more.contains(document.activeElement);
+      if (next) saved(name, next);
+      if (!checks) return;
+      paint();
+      if (held && !more.contains(document.activeElement)) input.focus({ preventScroll: true }); // 说明收起来了，焦点回到开关上
+    }
+
+    return {
+      el,
+      show(name, next) {
+        const has = typeof next?.self === 'boolean' && !!next.names?.length;
+        if (name !== project || !has || runsSelf(next)) {
+          asking = false;
+          error = '';
+        }
+        project = name;
+        checks = has ? next : null;
+        if (el.hidden === has) {
+          el.hidden = !has;
+          fill(el, has ? [row, more] : []);
+        }
+        if (has) paint();
+      },
+    };
+  }
+
   // ---------- 「开打」弹窗 ----------
   // 能挑的是能选「怎么做」的任务（canPickHow，和任务面板同一个规则），还没开工的排前面
   const ORDER = ['todo', 'blocked', 'doing', 'review'];
@@ -281,7 +393,7 @@ window.formationOpen = (host) => {
   // id 标题和原因的编号，title 标题，none 还没有项目时说什么，name 「只记着」记哪个阵型（没有就不放这个按钮），go 按钮平时和正在发时的字，
   // quit 改过又要关时问什么，told 开好了说什么，url 草稿的地址（阵型还没挑齐时是空的，先说 hold 那句），path、more 发到哪、另外带什么，
   // loops 靠验收命令判对错的是哪个阵型，each 「最多花多少」前面加的字，tip 按钮上面那句提示，show 开好的放上台，
-  // top、foot 各放一块自己的，drawn 有变化时跟着画。
+  // top、foot 各放一块自己的（有 foot 的，「让它自己跑测试」跟在它下面，没有的放在「更多」里验收命令下面），drawn 有变化时跟着画。
   // 回一个 again：换了阵型，再问一次草稿
   function openJob(dlg, it) {
     const me = (now = { dlg, leave });
@@ -316,7 +428,15 @@ window.formationOpen = (host) => {
     const brief = h('textarea', { rows: '8' });
     const who = h('div', { class: 'field' });
     const most = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', oninput: () => drawn() });
-    const extra = h('div', { class: 'fs-body' });
+    const cmds = h('div', { class: 'field' });
+    const own = selfCheck({ id: it.id, live: () => now === me, saved: ownSaved });
+    const extra = h(
+      'div',
+      { class: 'fs-body' },
+      cmds,
+      it.foot ? null : own.el,
+      h('label', { class: 'field' }, h('span', { text: `${it.each || ''}最多花多少（单位是万），到了就停` }), most),
+    );
     const more = h(
       'details',
       // 它在弹窗最下面，展开了要滚到看得见
@@ -368,7 +488,7 @@ window.formationOpen = (host) => {
     }
     function drawn() {
       const max = cap();
-      it.drawn?.({ draft: stale ? null : draft, busy: !!busy, max: max > 0 ? max : draft?.maxTokens });
+      it.drawn?.({ draft: stale ? null : draft, busy: !!busy, max: max > 0 ? max : draft?.maxTokens, self: runsSelf(draft?.checks) });
     }
     function drawTasks() {
       btns = (tasks || []).map((t) => h(
@@ -385,42 +505,67 @@ window.formationOpen = (host) => {
       fill(list, h('span', { text: '哪件任务' }), body);
       sync();
     }
+    // 验收命令那几个勾。was 是重画之前勾没勾：取消过的不要又勾回来
+    function drawChecks(was) {
+      const { auto, names = [] } = draft.checks || {};
+      boxes = names.map((n) => {
+        const el = h('input', { type: 'checkbox', disabled: !auto });
+        el.checked = !!auto && was?.get(n) !== false;
+        return [n, el];
+      });
+      fill(
+        cmds,
+        h('span', { text: '验收命令（打勾的，走完自动跑）' }),
+        names.length
+          ? h('div', { class: 'deps', role: 'group', 'aria-label': '验收命令' }, boxes.map(([n, el]) => h('label', {}, el, h('span', { text: n }))))
+          : null,
+        h('p', { class: 'fm-note', text: !names.length ? '这个项目还没登记验收命令，走完要你自己看。' : auto ? '' : '这个项目没打开自动验收，走完不会自己跑，要你自己看。' }),
+      );
+    }
+    const formOf = () => JSON.stringify([draft?.seats, draft?.checks, draft?.maxTokens]);
     // 派活单、谁上、「更多」。bad 是没读到的原因
     function drawDraft(bad = '') {
-      const { checks, maxTokens } = draft || {};
       wait.hidden = !task || (!!draft && !bad);
       work.hidden = !draft;
       why.textContent = stale ? '' : words(draft?.why);
       why.hidden = !why.textContent;
       fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(again)) : empty(it.url(project, task) ? '正在准备派活单…' : it.hold));
-      const form = JSON.stringify([draft?.seats, checks, maxTokens]);
+      own.show(project, draft?.checks);
+      const form = formOf();
       if (draft && form !== drew) {
         drew = form;
+        const { maxTokens } = draft;
         const seats = (Array.isArray(draft.seats) ? draft.seats : []).filter(Boolean);
         who.hidden = !seats.length;
         fill(who, h('span', { text: '谁上' }), h('ul', { class: 'fm-seats', 'aria-label': '谁上' }, seats.map(seatEl)));
-        const { auto, names = [] } = checks || {};
-        boxes = names.map((n) => {
-          const el = h('input', { type: 'checkbox', disabled: !auto });
-          el.checked = !!auto;
-          return [n, el];
-        });
         most.value = Number(maxTokens) > 0 ? String(maxTokens / 10000) : '';
-        fill(
-          extra,
-          h(
-            'div',
-            { class: 'field' },
-            h('span', { text: '验收命令（打勾的，走完自动跑）' }),
-            names.length
-              ? h('div', { class: 'deps', role: 'group', 'aria-label': '验收命令' }, boxes.map(([n, el]) => h('label', {}, el, h('span', { text: n }))))
-              : null,
-            h('p', { class: 'fm-note', text: !names.length ? '这个项目还没登记验收命令，走完要你自己看。' : auto ? '' : '这个项目没打开自动验收，走完不会自己跑，要你自己看。' }),
-          ),
-          h('label', { class: 'field' }, h('span', { text: `${it.each || ''}最多花多少（单位是万），到了就停` }), most),
-        );
+        drawChecks();
       }
       sync();
+    }
+    // 「让它自己跑测试」存好了：只换验收命令那一块，改过的派活单、取消过的勾、填过的上限都不动
+    function ownSaved(name, checks) {
+      if (now !== me || name !== project) return;
+      if (!draft || stale) {
+        again(); // 正在读的那份可能是动开关之前的
+        return;
+      }
+      const was = new Map(draft.checks?.auto ? boxes.map(([n, el]) => [n, el.checked]) : []);
+      draft = { ...draft, checks };
+      drew = formOf();
+      drawChecks(was);
+      drawDraft();
+      reask();
+    }
+    // 自动验收跟着打开了，原来开不了的可能就能开了（比如循环）：再问一次能不能开、要提醒什么，别的不动
+    async function reask() {
+      const mine = turn;
+      try {
+        const { ok, why: text } = await api(it.url(project, task));
+        if (!still(mine)) return;
+        draft = { ...draft, ok, why: text };
+        drawDraft();
+      } catch {} // 没问到就照旧，真开的时候后台还会再看一遍
     }
 
     async function read() {
@@ -599,7 +744,7 @@ window.formationOpen = (host) => {
       h(
         'div',
         { class: 'fm-dlg-foot' },
-        none ? null : [it.foot, why, tip, said],
+        none ? null : [it.foot, it.foot ? own.el : null, why, tip, said],
         h(
           'div',
           { class: 'dlg-actions' },
