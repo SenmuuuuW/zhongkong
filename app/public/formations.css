@@ -98,6 +98,11 @@
 .fm-acts-row, .fm-acts-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .fm-acts-row > .btn { flex: none; }
 .fm-acts-row > .fm-acts-say { flex: 1 1 220px; }
+/* 不放心，再来一份比比：和「收下、不要」隔开一道线，不抢它们 */
+.fm-doubt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.fm-doubt > p { flex: 1 1 220px; min-width: 0; margin: 0; }
+.fm-doubt b { margin-right: 4px; font-weight: 600; color: var(--ink); }
+.fm-doubt > .btn { flex: none; }
 /* 正在做的那个按钮：点不动，但不像点不了的那么淡 */
 :is(.fm-acts, .fm-dlg) .btn[aria-disabled="true"] { opacity: 0.75; cursor: default; }
 

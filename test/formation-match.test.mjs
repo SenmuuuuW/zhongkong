@@ -121,6 +121,12 @@ function pageHarness({ matches = [], record = [], runs = [] } = {}) {
       h.$('formationsBtn').fire('click');
       await settle();
     },
+    // 右上角「比一比」先叫你单挑，从那里点到「两种一起开」
+    both: async () => {
+      h.$('fmMatchBtn').fire('click');
+      await settle();
+      await h.press('等不及，两种一起开', h.dlg);
+    },
     // 又刷新一次，数据换了；没有在比的时候，页面觉得有变化才会重新读
     tick: async (list = state.matches) => {
       state.matches = list;
@@ -337,11 +343,10 @@ test('旧后台没有这个接口：阵型页照旧，不报错', async () => {
 });
 
 // ---------- 开比的弹窗 ----------
-test('开比：单挑先站好，点一片换掉选着的那张卡，单挑总在左边；挑好任务写清两边一样的和大约花多少，点一下就比', async () => {
+test('两种一起开：单挑先站好，点一片换掉选着的那张卡，单挑总在左边；挑好任务写清两边一样的和大约花多少，点一下就比', async () => {
   const h = pageHarness();
   await h.open();
-  h.$('fmMatchBtn').fire('click');
-  await settle();
+  await h.both();
   const cards = () => h.texts('.vs-card b', h.dlg);
   const chips = () => h.texts('.vs-chip', h.dlg);
   const go = () => h.all('.dlg-actions button', h.dlg).at(-1);
@@ -392,8 +397,7 @@ test('让它自己跑测试：开比的弹窗里也能打开、关掉，就在�
   };
   const same = () => h.text('.vs-same', h.dlg);
   await h.open();
-  h.$('fmMatchBtn').fire('click');
-  await settle();
+  await h.both();
   h.all('.fm-tasks button', h.dlg)[0].fire('click');
   await h.press('写审改', h.dlg);
   assert.equal(sw(), null, '老后台没有这几样');
@@ -412,17 +416,127 @@ test('让它自己跑测试：开比的弹窗里也能打开、关掉，就在�
   assert.deepEqual([h.posts(), sw().checked, same().includes('都能自己跑测试')], [[[URL, { project: PROJECT, on: true }], [URL, { project: PROJECT, on: false }]], false, false]);
 });
 
-test('舞台下面「拿它比一比」：选中的已经站在右边；选中的就是单挑，右边空着', async () => {
-  const h = pageHarness();
+// ---------- 先单挑，不放心再比 ----------
+const SOLO_RUN = run('run-solo', '单挑', { canMatch: true });
+const FROM = {
+  ...DRAFT, from: 'run-solo', estimate: 120000, judge: 42000,
+  sides: [{ key: 'a', formation: '单挑', done: true, fresh: 35000, runs: 6, avgFresh: 71000, blocked: '' }, { key: 'b', formation: '写审改', runs: 3, avgFresh: 78000, blocked: '' }],
+};
+const fromAt = (id, b) => `/api/matches/draft?from=${id}&b=${b}`;
+
+test('手上没有做好的单挑：「比一比」「拿它比一比」都先单挑，只开一局；做完了再点，想比的那个已经站好', async () => {
+  const h = pageHarness({ record: [{ ...RECORD }] });
   await h.open();
   assert.deepEqual(h.texts('.fm-acts button'), ['开打', '拿它比一比']);
-  for (const [i, want] of [[0, ['单挑', '跟谁比？']], [1, ['单挑', '写审改']]]) {
-    h.all('.fm-card')[i].fire('click');
+  h.all('.fm-card')[2].fire('click');
+  await h.press('拿它比一比');
+  assert.equal(h.text('h3', h.dlg), '先单挑一份');
+  assert.ok(h.text('.vs-first', h.dlg).startsWith('先让一个AI做一份，只花1份用量。做完看着不放心，再拿「循环」来比，这份直接算一边，不用重做。'));
+  assert.ok(h.text('.vs-first', h.dlg).includes('这个项目比过4场，3场单挑就够了，1场别的做得更好。'), h.text('.vs-first', h.dlg));
+  assert.equal(h.all('.vs-card', h.dlg).length, 0);
+  h.reply(`/api/runs/draft?project=${PROJECT}&task=t5&formation=单挑`, okJson({ ok: true, why: '', brief: '读得懂金额', maxTokens: 3000000, seats: [], checks: { auto: false, names: [] } }));
+  h.all('.fm-tasks button', h.dlg)[0].fire('click');
+  await settle();
+  h.reply('/api/runs', okJson({ id: 'run-solo', notes: [] }));
+  h.state.data = { ...h.state.data, runs: [SOLO_RUN] };
+  await h.press('先单挑', h.dlg);
+  assert.deepEqual(h.posts(), [['/api/runs', { project: PROJECT, task: 't5', formation: '单挑', brief: '读得懂金额', maxTokens: 3000000 }]]);
+  assert.equal(h.dlg.open, false);
+
+  // 做完了：台上这一局多一句「不放心」，写着以前比出来的结果
+  h.state.draft = FROM;
+  assert.equal(h.text('.fm-doubt p'), '不放心？这份不用重做，再补一份来比。这个项目比过4场，3场单挑就够了，1场别的做得更好。');
+  await h.press('再来一份比比');
+  assert.deepEqual([h.text('h3', h.dlg), h.texts('.vs-card b', h.dlg)], ['再来一份比比', ['单挑', '循环']]);
+});
+
+test('先单挑：想比的只有 Claude Code 写得了、单挑会是别家写的，先说清做完没法拿它来比', async () => {
+  const h = pageHarness();
+  h.state.data = { ...DATA, formations: [...DATA.formations, PACK] };
+  await h.open();
+  h.all('.fm-card').at(-1).fire('click');
+  const tip = () => h.texts('.fm-dlg-foot .fm-note', h.dlg)[0];
+  for (const [engine, want] of [['claude', ''], ['codex', '「superpowers」只有ClaudeCode写得了，这次单挑会是Codex写，做完没法拿它来比。想比它，点上面的「两种一起开」，两份都由ClaudeCode写。']]) {
+    h.reply(`/api/runs/draft?project=${PROJECT}&task=t5&formation=单挑`, okJson({ ok: true, why: '', brief: 'x', maxTokens: 3000000, checks: {}, seats: [{ ...seat('writer', '', 'write', { ...BACK, engine }) }] }));
     await h.press('拿它比一比');
-    assert.deepEqual(h.texts('.vs-card b', h.dlg), want);
+    h.all('.fm-tasks button', h.dlg)[0].fire('click');
+    await settle();
+    assert.equal(tip(), want);
     await h.press('取消', h.dlg);
-    assert.equal(h.dlg.open, false);
   }
+});
+
+test('再来一份比比：任务、派活单都不用再填，写清还要再花多少、以前比过的结果；点一下只补另一份', async () => {
+  const h = pageHarness({ runs: [SOLO_RUN], record: [RECORD] });
+  h.state.draft = FROM;
+  await h.open();
+  h.$('fmMatchBtn').fire('click');
+  await settle();
+  assert.deepEqual([h.texts('.vs-card b', h.dlg), h.gets('/api/matches/draft')], [['单挑', '写审改'], [fromAt('run-solo', '写审改')]]);
+  assert.equal(h.text('.vs-card.is-done', h.dlg), `单挑${TASK}已经做好了，花了3.5万`);
+  assert.deepEqual([h.all('.fm-tasks', h.dlg).length, h.all('textarea', h.dlg).length, h.all('select', h.dlg).length, h.all('[role="switch"]', h.dlg).length], [0, 0, 0, 0]);
+  assert.equal(h.texts('.vs-chip', h.dlg).includes('单挑'), false);
+  assert.equal(h.text('.vs-same', h.dlg), '做好的那份不用重做。再花大约12.0万：写审改7.8万，裁判4.2万。以前单挑和写审改比过4场：单挑就够3场，写审改更好1场。写审改平均要花2.1倍的钱。');
+
+  // 换一种：没跑过的估不出来，写最多花多少
+  h.state.draft = { ...FROM, estimate: null };
+  await h.press('循环', h.dlg);
+  assert.equal(h.gets('/api/matches/draft').at(-1), fromAt('run-solo', '循环'));
+  assert.equal(h.text('.vs-same', h.dlg), '做好的那份不用重做。循环还没跑过，估不出来，最多花300万就停。');
+  // 开不了的：写原因，点不了
+  h.state.draft = { ...FROM, ok: false, why: '这份单挑是 Codex 写的，「写审改」现在开不了。' };
+  await h.press('写审改', h.dlg);
+  const go = () => h.all('.dlg-actions button', h.dlg).at(-1);
+  assert.deepEqual([go().disabled, h.$('vsDlgWhy').textContent], [true, '这份单挑是 Codex 写的，「写审改」现在开不了。']);
+  h.state.draft = FROM;
+  await h.press('循环', h.dlg);
+
+  h.reply('/api/matches', okJson({ id: ID, notes: [], enabled: true, matches: [{ ...LIVE, reused: 'a' }], record: [] }));
+  go().fire('click');
+  go().fire('click');
+  await settle();
+  assert.deepEqual(h.posts(), [['/api/matches', { from: 'run-solo', b: '循环', maxTokens: 3000000 }]]);
+  assert.deepEqual([h.dlg.open, h.text('.vs-say'), h.text('.vs-sub'), h.text('.vs-side.is-a .vs-state')], [false, '正在比', '单挑那份是现成的，正在补写审改这份。', '先做好的那份']);
+});
+
+test('不止一份做好的单挑：能换着挑；收过的、别的阵型没有「再来一份比比」；老后台没有这一项', async () => {
+  const second = { ...SOLO_RUN, id: 'run-two', taskTitle: '导出成表格' };
+  const h = pageHarness({ runs: [SOLO_RUN, second, run('run-c', '写审改'), run('run-d', '单挑', { outcome: 'adopted', canMatch: false })] });
+  h.state.draft = FROM;
+  await h.open();
+  for (const [i, want] of [[0, 1], [1, 1], [2, 0], [3, 0]]) {
+    h.all('.fm-row')[i].fire('click');
+    await settle();
+    assert.equal(h.all('.fm-doubt').length, want, `第 ${i} 行`);
+  }
+  h.$('fmMatchBtn').fire('click');
+  await settle();
+  const list = h.dlg.querySelector('select');
+  assert.equal(list.children.length, 2);
+  list.value = 'run-two';
+  list.fire('change', { currentTarget: list });
+  await settle();
+  assert.equal(h.gets('/api/matches/draft').at(-1), fromAt('run-two', '写审改'));
+  assert.ok(h.text('.vs-card.is-done', h.dlg).includes('导出成表格'));
+});
+
+test('补的那份停掉了、没开成：做好的单挑还给它自己，去它那里收，不在这里收', async () => {
+  const stopped = match({ status: 'stopped', reason: '你停的。', verdict: null, reused: 'a', sides: [side('a', '单挑', { runId: 'run-solo' }), side('b', '写审改', { state: 'stopped' })] });
+  const h = pageHarness({ matches: [{ ...stopped, status: 'running', reason: '', ended: null }], runs: [SOLO_RUN] });
+  await h.open();
+  await h.press('停下');
+  assert.ok(h.$('confirmText').textContent.includes('「单挑」那份不动，照样能收'), h.$('confirmText').textContent);
+  await h.answer(false);
+  await h.tick([stopped]);
+  assert.deepEqual(h.acts(), ['去收单挑那份', '清掉补的那份']);
+  await h.press('清掉补的那份');
+  assert.ok(h.$('confirmText').textContent.endsWith('补的改动会丢掉，找不回来。「单挑」那份不动。'));
+  h.reply(`/api/matches/${ID}/discard`, okJson({ message: '补的那份清掉了，项目没动。' }));
+  await h.answer(true);
+  assert.deepEqual([h.acts(), h.text('.vs-look')], [['去收单挑那份'], '补的那份清掉了，项目没动。']);
+  assert.deepEqual(h.texts('.fm-row b'), ['单挑', '单挑对写审改'], '做好的单挑自己占一行');
+  await h.press('去收单挑那份');
+  assert.deepEqual([h.sheet().hidden, h.all('.fm-doubt').length, h.texts('.fm-acts-row button').includes('收下')], [true, 1, true]);
 });
 
 // ---------- 存成图片 ----------
@@ -483,7 +597,9 @@ test('挂一套外面的：装上写清带了什么、没带什么，接着就�
   assert.deepEqual(h.texts('.fa-facts dd', h.add), ['14个', '没有', '钩子、脚本', 'MIT']);
   assert.equal(h.texts('.dlg-text', h.add).at(-1), '你改过的「superpowers」阵型留着没动。');
   await h.press('拿它和单挑比一场', h.add);
-  assert.deepEqual([h.add.open, h.dlg.open, h.texts('.vs-card b', h.dlg)], [false, true, ['单挑', 'superpowers']]);
+  assert.deepEqual([h.add.open, h.dlg.open, h.text('.vs-first b', h.dlg)], [false, true, '「superpowers」']);
+  await h.press('等不及，两种一起开', h.dlg);
+  assert.deepEqual(h.texts('.vs-card b', h.dlg), ['单挑', 'superpowers']);
   await h.press('取消', h.dlg);
 
   // 自己写的、挂着它的阵型：去掉的只是这一个，不动那一整套
