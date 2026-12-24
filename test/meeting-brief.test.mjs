@@ -314,3 +314,10 @@ test('主控对话那边：开会期间钩子只多原来那句「正在开紧�
   assert.ok(!out.includes(BRIEF));
   assert.doesNotMatch(out, /会前简报|前情/);
 });
+
+test('clip 预算不是有限正数时不给未截断文本追加省略号', () => {
+  assert.equal(clip('abc', NaN), '');
+  assert.equal(clip('abc', undefined), '');
+  assert.equal(clip('abc', -1), '');
+  assert.equal(clip('abc', Infinity), 'abc');
+});
