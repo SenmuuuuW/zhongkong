@@ -547,8 +547,10 @@ const sessionWaiting = (p, s) => !!s.session && waitingJobs(p).some((j) => j.ses
 const pmWaiting = (p) => p.state === 'idle' && !p.approvals?.length && (multiSession(p) ? projectSessions(p).some((s) => sessionWaiting(p, s)) : waitingJobs(p).length > 0);
 
 function projectStageOf(p) {
-  if (p.stage?.id && p.stage?.label) return p.stage;
-  const waiting = (S.inbox || []).filter((i) => i && i.project === p.name && (!i.status || i.status === 'open')).length;
+  // 做完了等你收的阵型也算等你，和总览、项目页那棵树数的一样
+  const ripe = (window.yggHome?.parts?.ripe?.() || []).filter((r) => r.project === p.name).length;
+  if (!ripe && p.stage?.id && p.stage?.label) return p.stage;
+  const waiting = ripe + (S.inbox || []).filter((i) => i && i.project === p.name && (!i.status || i.status === 'open')).length;
   if (waiting > 0) return { id: 'waiting', label: `有 ${waiting} 件事等你`, count: waiting };
   if (p.state === 'working' || p.runningJobs > 0) return { id: 'working', label: '工作中' };
   return { id: 'off', label: '未运行' };
