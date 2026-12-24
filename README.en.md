@@ -101,6 +101,8 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
 
 <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 
+We gave Blueprint one line for a small bookkeeping project: “I want to stay under 3,000 a month, warn me when I’m close.” Instead of writing code, it drew up a plan and asked: rent alone is 3,200 this month, does that count? We added “leave rent out”, and only then did it start.
+
 We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
 
 We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
