@@ -175,7 +175,10 @@ window.formationMatch = (host) => {
     act(m, 'stop', 'stop', undefined, (told) => ({ stopped: told || STOPPING }));
   }
   async function discard(m) {
-    if (!(await sure(m, 'vs:discard', '两份都不要？', `${which(m)}\n两份改动都会丢掉，找不回来，任务还在。`, '都不要了', true))) return;
+    const ask = m.sides.some((s) => isBack(m, s))
+      ? ['清掉补的那份？', `${which(m)}\n补的改动会丢掉，找不回来。「${sideOf(m, m.reused).formation}」那份不动。`, '清掉']
+      : ['两份都不要？', `${which(m)}\n两份改动都会丢掉，找不回来，任务还在。`, '都不要了'];
+    if (!(await sure(m, 'vs:discard', ...ask, true))) return;
     act(m, 'discard', 'discard', undefined, (told) => ({ outcome: 'discarded', said: told }));
   }
   // 看过的带上看的是哪份：后来又变过的，后台会让重新看
@@ -364,24 +367,29 @@ window.formationMatch = (host) => {
       const going = !!(busy || stopped || words(m.reason));
       return [row([btnEl({ key: 'vs:stop', text: going ? '正在停…' : '停下', busy: going, go: () => stop(m) }), going ? h('span', { text: stopped || STOPPING }) : null]), error];
     }
+    // 没比成：先做好的那份还给它自己了，去它那里收。这里只剩补的那份：做完了的还能收，不然就清掉
+    const own = m.sides.find((s) => isBack(m, s) && s.runId);
+    if (own) {
+      const left = outcome ? [] : m.sides.filter((s) => s !== own && s.jobId && s.files?.count !== 0);
+      return [
+        row([
+          btnEl({ key: 'vs:own', text: `去收${gap(own.formation)}那份`, cls: 'primary', off: !!busy, go: () => host.show(own.runId, own.formation) }),
+          ...left.filter((s) => s.state === 'done').map((s) => btnEl({ ...sideBtn(m, s, busy), cls: '' })),
+        ], [left.length ? btnEl({ key: 'vs:discard', text: busy === 'discard' ? '正在清…' : '清掉补的那份', cls: 'danger', busy: busy === 'discard', off: !!busy && busy !== 'discard', go: () => discard(m) }) : null]),
+        h('p', { class: 'vs-look', text: outcome ? said || `补的那份${outcome === 'adopted' ? '收下' : '清掉'}了。` : `「${own.formation}」那份没动过，照样能收，也能再拿来比。` }),
+        error,
+      ];
+    }
     if (outcome) {
       const name = m.sides.find((s) => s.key === adopted)?.formation;
       const say = said || (outcome === 'adopted' ? `已经收下${name ? `「${name}」这份` : ''}，改动在项目里。` : '两份都不要了，改动清掉了。');
       return [row([h('p', { class: 'vs-done' }, outcome === 'adopted' ? markEl('ok') : null, h('b', { text: say }))], [shotBtn])];
     }
-    // 没比成：先做好的那份还给它自己了，去它那里收
-    const own = m.sides.find((s) => isBack(m, s) && s.runId);
     // 赢的放前面。没派出去过的、一个文件都没改的，没什么可看
-    const sides = own ? [] : m.sides.filter((s) => s.jobId && s.files?.count !== 0).sort((x, y) => (y.key === wonBy(m)) - (x.key === wonBy(m)));
+    const sides = m.sides.filter((s) => s.jobId && s.files?.count !== 0).sort((x, y) => (y.key === wonBy(m)) - (x.key === wonBy(m)));
     const talk = sides.find((s) => s.key === near) || sides.find((s) => s.key === wonBy(m));
     const list = (talk ? told?.[talk.key] || talk.look || [] : []).map(words).filter(Boolean);
     const ok = !!talk && !!seen[talk.key];
-    if (own) {
-      return [row([
-        btnEl({ key: 'vs:own', text: `去收${gap(own.formation)}那份`, cls: 'primary', go: () => host.show(own.runId, own.formation) }),
-        h('span', { text: '那份没动过，照样能收，也能再拿来比。' }),
-      ])];
-    }
     return [
       row(sides.map((s) => btnEl(sideBtn(m, s, busy))), [
         shotBtn,

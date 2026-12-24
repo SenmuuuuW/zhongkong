@@ -528,7 +528,12 @@ test('补的那份停掉了、没开成：做好的单挑还给它自己，去�
   assert.ok(h.$('confirmText').textContent.includes('「单挑」那份不动，照样能收'), h.$('confirmText').textContent);
   await h.answer(false);
   await h.tick([stopped]);
-  assert.deepEqual(h.acts(), ['去收单挑那份']);
+  assert.deepEqual(h.acts(), ['去收单挑那份', '清掉补的那份']);
+  await h.press('清掉补的那份');
+  assert.ok(h.$('confirmText').textContent.endsWith('补的改动会丢掉，找不回来。「单挑」那份不动。'));
+  h.reply(`/api/matches/${ID}/discard`, okJson({ message: '补的那份清掉了，项目没动。' }));
+  await h.answer(true);
+  assert.deepEqual([h.acts(), h.text('.vs-look')], [['去收单挑那份'], '补的那份清掉了，项目没动。']);
   assert.deepEqual(h.texts('.fm-row b'), ['单挑', '单挑对写审改'], '做好的单挑自己占一行');
   await h.press('去收单挑那份');
   assert.deepEqual([h.sheet().hidden, h.all('.fm-doubt').length, h.texts('.fm-acts-row button').includes('收下')], [true, 1, true]);
