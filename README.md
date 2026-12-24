@@ -14,7 +14,7 @@
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-69-b8963f?style=flat-square&labelColor=16221f" alt="version 69"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-70-b8963f?style=flat-square&labelColor=16221f" alt="version 70"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
 
@@ -125,6 +125,10 @@
 我们让赛马去读各种写法的金额，像「¥32.5」「一万二」「五毛」。两份都过了测试，裁判挑了第 1 份：它还读得懂「五毛钱」「100元整」，另一份读不懂。
 
 我们拿自己做过的 5 件活比了一次：单挑，5 件全做对；写审改，花费约 1.5 倍，没审出必须修的。只有 5 件，测试也事先给它看了，别当定论。
+
+**拿不准用哪种，就比一比。** 在「阵型」页点「比一比」，挑两种阵型、一件正好要做的活。两边从同一个提交开始，拿同一份派活单，写代码的是同一个模型，各在各的副本里做。做完出成绩单，写明哪一处会出错、花了多少，你看过改动再收。两份都要花额度，再加一次裁判，开之前会写估计的数。
+
+**外面的 harness 也能拉进来比。** 粘一个 GitHub 地址，它就多出一个同名的阵型，由 Claude Code 带着它写。只拿它的技能、分身和命令说明，自带的脚本一个都不跑，也不会装进你自己的 Claude Code。所以靠跑命令、上网的那些步骤会跳过，比出来的不是它的全部本事。网上那些大的 harness 我们还没正经比过，欢迎把你的成绩单发来。
 
 每种打法走完几局、平均花了多少，「阵型」页都记着。别人测出来的平均值，不等于你这个项目的答案。
 
@@ -393,7 +397,7 @@ Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 �
 <summary><b>Windows 和 Linux 能用吗？</b></summary>
 <br>
 
-Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已经在 GitHub 的 Windows 机器上跑通了自动测试、安装和启动脚本、打包好的软件、系统通知、回收站、选文件夹和对话钩子。**还没验证**在登录了三家账号的真 Windows 电脑上完整派一次活。
+Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已经在 GitHub 的 Windows 机器上跑通了自动测试、安装和启动脚本、打包好的软件、系统通知、回收站、选文件夹和对话钩子，也有人在自己的 Windows 电脑上试过，没碰到问题。**还没逐项验证**在登录了三家账号的真 Windows 电脑上完整派一次活。
 
 安装包在 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest)：下载 `ZhongKong-Setup` 开头的那个，双击安装。安装包没有签名，第一次打开 Windows 可能会弹安全提醒。
 

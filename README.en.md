@@ -14,7 +14,7 @@ It runs on your own computer (Mac, with Windows in beta). Nine formations put Cl
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-69-b8963f?style=flat-square&labelColor=16221f" alt="version 69"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-70-b8963f?style=flat-square&labelColor=16221f" alt="version 70"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -125,6 +125,10 @@ We gave Blueprint one line for a small bookkeeping project: “I want to stay un
 We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
 
 We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
+
+**Not sure which one to use? Compare two.** On the Formations page, click “比一比” (Compare), then pick two formations and a job you were going to do anyway. Both sides start from the same commit with the same brief and the same model, each in its own copy. The scorecard says exactly what would go wrong and what each side cost, and you look at the changes before keeping one. You pay for both sides plus one judge, and you see an estimate before you start.
+
+**Outside harnesses can compete too.** Paste a GitHub address and you get a formation with the same name, with Claude Code doing the writing. We take only its skills, subagents and command notes. None of its scripts run, and nothing gets installed into your own Claude Code. Steps that need to run commands or go online are skipped, so you aren’t seeing everything it can do. We haven’t properly compared any of the big public harnesses yet. If you do, send us your scorecard.
 
 The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
 
@@ -393,7 +397,7 @@ Jobs that have started keep going. Each one is its own process, so closing the p
 <summary><b>Windows or Linux?</b></summary>
 <br>
 
-Windows 10/11 works natively (no WSL) and is currently in **beta**. On GitHub’s Windows runners, automated tests, the install and start scripts, the packaged app, system notifications, the Recycle Bin, the folder picker and conversation hooks have all passed. A full end-to-end dispatch on a real Windows PC signed in to all three accounts has **not been verified yet**.
+Windows 10/11 works natively (no WSL) and is currently in **beta**. On GitHub’s Windows runners, automated tests, the install and start scripts, the packaged app, system notifications, the Recycle Bin, the folder picker and conversation hooks have all passed, and someone has tried it on their own Windows PC without running into problems. A full end-to-end dispatch on a real Windows PC signed in to all three accounts has **not been verified yet**.
 
 The installer is on [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest): download the file that starts with `ZhongKong-Setup` and double-click it. It is unsigned, so Windows may show a security warning the first time.
 
