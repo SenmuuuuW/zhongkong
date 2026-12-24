@@ -171,9 +171,10 @@ test('认推进器的命令行：Mac 没引号、Windows 有引号都认，别�
     `C:\\zk\\runtime\\node.exe C:\\zk\\lib\\zk.mjs _formation ${id}`,
     'node /a/bin/../lib/zk.mjs run 单挑 . 做个\n小功能',
     'node  "C:\\zk\\bin\\..\\lib\\zk.mjs" run 写审改 . -',
+    'node /a/lib/zk.mjs match 单挑 写审改 . -',
   ]) assert.equal(R.walksRun(line, id), true, line);
   for (const line of [
-    `node /a/lib/zk.mjs _formation ${id}0`, 'node /a/lib/zk.mjs _formation run-0101-000000-abce', `node /a/lib/zk.mjs run show ${id}`, `node /a/lib/zk.mjs run  stop ${id}`, 'node /a/lib/zk.mjs run on',
+    `node /a/lib/zk.mjs _formation ${id}0`, 'node /a/lib/zk.mjs _formation run-0101-000000-abce', `node /a/lib/zk.mjs run show ${id}`, `node /a/lib/zk.mjs run  stop ${id}`, 'node /a/lib/zk.mjs run on', 'node /a/lib/zk.mjs match stop match-0101-000000-abcd',
     'node /a/lib/zk.mjs _run cx-1', `node /a/lib/not-zk.mjs _formation ${id}`, `vim /a/lib/zk.mjs _formation ${id}`, 'node /a/app/server.mjs', 'svchost.exe',
   ]) assert.equal(R.walksRun(line, id), false, line);
 });
