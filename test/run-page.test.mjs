@@ -88,7 +88,9 @@ test('草稿：做法、派活单、谁来写、验收命令都配好，不露�
   const { C, R, draft } = f;
   const at = (...names) => path.join(f.root, ...names);
   const set = (patch) => C.updateTask('甲', 't1', patch, 'user');
-  assert.deepEqual(await draft(), {
+  const { seats, ...first } = await draft();
+  assert.deepEqual(seats.map((s) => [s.key, s.does, s.cast.role, s.cast.name, s.cast.engine, s.cast.queued, s.note]), [['writer', 'write', 'backend', '后端大师', 'codex', false, '']]);
+  assert.deepEqual(first, {
     ok: true, why: '没写清要做成什么，写两句再开更稳。', formation: '单挑', brief: '做个小功能',
     writer: { id: 'backend', name: '后端大师', engine: 'codex' }, reviewer: { id: 'reviewer', name: '审查官', engine: 'claude' },
     checks: { auto: false, names: [] }, maxTokens: 3000000, running: null,
@@ -702,7 +704,7 @@ test('不要：停在半路的那一局留在待处理里的提醒，跟着关�
 test('没有口令、来源不对的一律 403；外派任务里也不给办', async (t) => {
   const f = await page(t);
   const run = f.planned();
-  const posts = ['', ...['stop', 'adopt', 'discard'].map((action) => `/${run.id}/${action}`)];
+  const posts = ['', ...['stop', 'answer', 'adopt', 'discard'].map((action) => `/${run.id}/${action}`)];
   const data = { project: '甲', task: 't1', formation: '单挑', brief: '做个小功能', seen: true };
   for (const opts of [{ withToken: false }, { origin: 'http://evil.example' }]) {
     assert.equal((await f.request('/api/runs/draft?project=甲&task=t1', 'GET', null, opts)).code, 403);

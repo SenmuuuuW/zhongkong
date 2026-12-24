@@ -317,12 +317,14 @@ test('「派一次活，自己走完」：默认关，页面改了 zk run 认、
   const seen = async () => [(await request('/api/config')).body.config.formations, (await request('/api/state')).body.formations];
   const file = () => C.readJSON(C.SETTINGS_FILE, {});
   const clones = 3; // 蜂群同时带几个分身，默认的
+  const { formationNames } = await import(pathToFileURL(path.join(f.home, 'lib/formation-file.mjs')));
+  assert.ok(['单挑', '写审改', '循环', '蜂群'].every((name) => formationNames().includes(name)));
   assert.deepEqual(await seen(), [{ enabled: false, clones }, []]);
   assert.match(f.zk(['run']), /这个功能现在关着/);
 
   const on = await request('/api/config', 'POST', { 'formations.enabled': true });
   assert.deepEqual([on.code, on.body.changed], [200, ['formations.enabled']]);
-  assert.deepEqual(await seen(), [{ enabled: true, clones }, ['单挑', '写审改', '循环', '蜂群']]);
+  assert.deepEqual(await seen(), [{ enabled: true, clones }, formationNames()]);
   assert.deepEqual(file(), { formations: { enabled: true } });
   assert.doesNotMatch(f.zk(['run']), /关着/);
 
@@ -332,7 +334,7 @@ test('「派一次活，自己走完」：默认关，页面改了 zk run 认、
   assert.deepEqual(await seen(), [{ enabled: false, clones }, []]);
   assert.deepEqual(file(), { failover: { warnAt: 60 } });
   f.zk(['run', 'on']);
-  assert.deepEqual(await seen(), [{ enabled: true, clones }, ['单挑', '写审改', '循环', '蜂群']]);
+  assert.deepEqual(await seen(), [{ enabled: true, clones }, formationNames()]);
 
   // config.json 里开着的，两边也都关得掉
   f.config({ formations: { enabled: true } });

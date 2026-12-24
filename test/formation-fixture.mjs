@@ -15,8 +15,9 @@ export const HOLD = "while (!fs.existsSync(require('node:path').join(__dirname, 
 export const release = (f) => fs.writeFileSync(path.join(f.home, 'go'), '');
 
 // 写的人是假 Codex（新用量每次 70），审的人是假 Claude。每次被叫到都在 calls 里记一笔。thread 是假 Codex 的对话号。
+// look：只看不改的假 Claude 照派活单（prompt）说什么，一段函数体，返回要说的话；没返回的照样交审查意见。
 // 等单、等局的间隔调小，免得时间都花在等下一次查看上
-export async function setup(t, { codex = WRITE, claude = '', mustFix = 0, thread = "'writer-session'", config: { formations, ...config } = {} } = {}) {
+export async function setup(t, { codex = WRITE, claude = '', look = '', mustFix = 0, thread = "'writer-session'", config: { formations, ...config } = {} } = {}) {
   const f = await fixture(t);
   const { C, home, root, project, env } = f;
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -50,9 +51,10 @@ export async function setup(t, { codex = WRITE, claude = '', mustFix = 0, thread
     "say({ type: 'system', subtype: 'init', session_id: 'claude-session' });",
     claude,
     "if (args.includes('acceptEdits')) fs.writeFileSync('rest.txt', '接着写完');",
-    `const result = args.includes('acceptEdits') ? ${JSON.stringify(REPLY)} : ${JSON.stringify(review)};`,
+    `const look = (prompt) => { ${look} };`,
+    `const result = args.includes('acceptEdits') ? ${JSON.stringify(REPLY)} : look(args.join('\\n')) || ${JSON.stringify(review)};`,
     "say({ type: 'result', result, is_error: false, usage: { input_tokens: 5, output_tokens: 5 } });",
-  ].join('\n'));
+  ].join('\n'), { promptInArgs: !!look });
   f.config({ formations: { enabled: true, pollMs: 50, ...formations }, codex: { command: codexCmd }, claude: { command: claudeCmd }, ...config });
   C.addTask('甲', { title: '做个小功能', who: 'backend' });
 

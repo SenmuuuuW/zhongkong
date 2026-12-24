@@ -21,7 +21,8 @@ import { followModels } from '../lib/model-follow.mjs';
 import { claudeReadDue, claudeUsage, codexUsage, engineUsage, geminiReadDue, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
-import { FORMATIONS, pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
+import { formationNames } from '../lib/formation-file.mjs';
+import { pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
 import { avatarEntryMeta } from '../lib/avatar-meta.mjs';
 import { buildSidebar } from '../lib/sidebar.mjs';
@@ -33,7 +34,7 @@ import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErr
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
-import { runsApi, withOutcome } from '../lib/run-page.mjs';
+import { formationsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
 import { pageRecord } from '../lib/formation-record.mjs';
 
@@ -226,7 +227,7 @@ function snapshotState() {
     covers: covers(),
     warnAt: cfg.failover?.warnAt ?? 85,
     // 任务上「怎么做」能选哪几种；总开关关着是空的，页面就不出这一栏
-    formations: cfg.formations?.enabled === true ? Object.keys(FORMATIONS) : [],
+    formations: cfg.formations?.enabled === true ? formationNames() : [],
     modelLabels: modelLabels(),
     models: {
       claude: cfg.claude.model,
@@ -651,7 +652,7 @@ async function handleApi(req, res, url) {
     return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
   }
 
-  // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
+  // 「阵型」页：有哪些阵型、现在派活会是谁上场、读不懂的文件、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
     return send(res, 200, withOutcome(pageFormations()));
   }
@@ -976,9 +977,9 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // 网页上开一局、停一局、收下、不要，规矩都在 lib/run-page.mjs
-  if (parts[1] === 'runs') {
-    const r = await runsApi(method, parts.slice(2), { query: url.searchParams, body });
+  // 网页上开一局、停一局、看过图纸回话、收下、不要，和看全文、加、去掉一个阵型，规矩都在 lib/run-page.mjs
+  if (parts[1] === 'runs' || parts[1] === 'formations') {
+    const r = await (parts[1] === 'runs' ? runsApi : formationsApi)(method, parts.slice(2), { query: url.searchParams, body });
     if (r) return send(res, r.code, r.body);
   }
 
