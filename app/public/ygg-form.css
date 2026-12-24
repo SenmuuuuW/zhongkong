@@ -1,0 +1,97 @@
+/* 「阵型」页的树（ygg-form.js）：中间是长成这种打法的树，底下一排小图，右边一块玻璃放说明、开打、战绩。
+   html 上有 data-form 才算数；没有的时候（画不出树、窗口窄），这一页照 formations.css 原来的排法 */
+#yggForm, .yf-panel.yf-panel { display: none; }
+:root[data-form] .app.app { grid-template-columns: 212px minmax(0, 1fr) 344px; }
+:root[data-form] #yggForm { display: block; grid-area: 1 / 2 / auto / 4; position: relative; min-width: 0; margin: -12px -12px -12px 0; user-select: none; -webkit-user-select: none; }
+:root[data-form]:not([data-page="overview"]) .main { grid-area: 1 / 2 / auto / 4; align-self: start; z-index: 3; min-height: 0; height: auto; pointer-events: none; }
+:root[data-form] #formationsView { background: none; box-shadow: none; height: auto; min-height: 0; overflow: visible; border: 0; }
+:root[data-form] #formationsView > .fm-scroll { display: none; }
+:root[data-form] #formationsView > .card-head { border: 0; background: none; }
+:root[data-form] #formationsView > .card-head .head-title { visibility: hidden; }
+:root[data-form] #formationsView .head-acts > * { pointer-events: auto; }
+:root[data-form] .yf-panel:not([hidden]) { display: flex; flex-direction: column; gap: 20px; grid-area: 1 / 3; z-index: 2; margin-top: 62px; max-height: calc(100% - 62px); }
+:root[data-form][data-rail] .yf-panel:not(.wide) { visibility: hidden; }
+:root[data-form][data-rail] #hud#hud { display: flex; grid-area: 1 / 3; z-index: 3; margin-top: 62px; }
+
+/* 左上角：难在哪是最大的字 */
+#yggForm .yg-head { top: 20px; left: 24px; max-width: 330px; }
+#yggForm .yg-say { font-size: 34px; line-height: 1.2; } #yggForm .yg-say.long { max-width: 268px; font-size: 25px; line-height: 1.32; text-wrap: balance; }
+#yggForm .yg-head p { margin-top: 8px; max-width: 250px; font-size: 13.5px; line-height: 1.6; white-space: normal; text-wrap: pretty; }
+.yf-more { margin-top: 14px; pointer-events: auto; } .yf-more .warn { font-size: 12.5px; }
+.yf-more .fm-tip { flex-direction: column; align-items: flex-start; max-width: 230px; } .yf-more .fm-tip > span { flex: none; }
+
+/* 谁上场，写在那一截丝旁边 */
+#yggForm .yg-tags { opacity: 0; transition: opacity 0.35s; } #yggForm.in .yg-tags { opacity: 1; transition: opacity 0.7s 0.5s; }
+.yf-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 10px; max-width: 230px; color: var(--ink2); text-shadow: 0 0 3px #060b0c, 0 0 8px #060b0c, 0 0 14px #060b0c; transition: opacity 0.2s; cursor: default; }
+.yf-tag[data-side="l"] { flex-direction: row-reverse; text-align: right; }
+.yf-tag::after { content: ""; position: absolute; top: 22px; width: 20px; height: 1px; background: linear-gradient(90deg, rgba(214, 236, 222, 0.38), rgba(214, 236, 222, 0.05)); }
+.yf-tag[data-side="l"]::after { left: calc(100% + 6px); } .yf-tag[data-side="r"]::after { right: calc(100% + 6px); transform: scaleX(-1); }
+.yf-t { display: grid; gap: 1px; min-width: 0; }
+.yf-t b { font: 600 17px/1.3 var(--serif); color: var(--ink); white-space: nowrap; }
+.yf-t span { font-size: 12.5px; line-height: 1.45; white-space: nowrap; }
+.yf-t em { font-style: normal; color: var(--ink3); } .yf-t em::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 9px; border-radius: 50%; background: var(--eng); }
+.yf-t small { font-size: 12px; line-height: 1.45; color: var(--ink3); }
+.yf-face, .yf-you { flex: none; position: relative; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--tint) 30%, #0d1618); box-shadow: 0 0 0 1px rgba(226, 240, 222, 0.16), 0 6px 18px rgba(0, 4, 6, 0.55); }
+.yf-face > span { position: absolute; inset: 0; background-repeat: no-repeat; }
+.yf-you { display: grid; place-items: center; background: rgba(20, 24, 16, 0.6); box-shadow: inset 0 0 0 1.5px rgba(217, 189, 116, 0.65); color: #edcf8c; font: 600 17px/1 var(--serif); }
+.yf-tag[data-now="run"] .yf-face { box-shadow: 0 0 0 2px #060b0c, 0 0 0 3.5px var(--eng, var(--st-doing)); } .yf-tag[data-now="run"] .st { color: var(--st-doing); }
+.yf-tag[data-now="wait"] .yf-you { background: #e6cd8b; color: #1d1806; } .yf-tag[data-now="wait"] b { color: #edcf8c; }
+.yf-tag[data-now="bad"] .st { color: #e58a7c; }
+#yggForm.aim .yf-tag:not(.on) { opacity: 0.35; }
+#yggForm .yg-root b { font-size: 12.5px; font-weight: 400; color: var(--ink3); }
+
+/* 底下一排：小图、名字、难在哪 */
+.yf-dock { position: absolute; left: 0; right: 356px; bottom: 24px; width: max-content; max-width: calc(100% - 392px); margin: 0 auto; padding: 10px 8px 9px; border-radius: 18px; overflow-x: auto; scrollbar-width: none; }
+.yf-dock .fm-sec > h2 { display: none; }
+.yf-dock .fm-kinds { display: flex; flex-direction: row; align-items: stretch; gap: 0; }
+.yf-dock .fm-kind { display: flex; flex-direction: column; gap: 3px; padding: 0 5px; flex: none; } .yf-dock .fm-kind + .fm-kind { border-left: 1px solid var(--line); }
+.yf-dock .fm-kind > h3 { padding: 0 6px; font-size: 11.5px; white-space: nowrap; }
+.yf-dock .fm-cards, .yf-dock .fm-kind:only-child > .fm-cards { display: flex; gap: 0; }
+.yf-dock .fm-card { align-items: center; gap: 0; padding: 5px 4px 7px; border-radius: 12px; background: none; box-shadow: none; text-align: center; transition: background 0.16s; flex: none; width: var(--cw, 72px); }
+.yf-dock .fm-card:hover { background: rgba(226, 236, 230, 0.05); }
+.yf-dock .fm-card.on { background: linear-gradient(180deg, rgba(226, 240, 222, 0.135), rgba(226, 240, 222, 0.05)); box-shadow: inset 0 1px 0 rgba(236, 244, 226, 0.2), inset 0 0 0 1px rgba(226, 240, 222, 0.05); }
+.yf-dock .fm-card-h { justify-content: center; width: 100%; min-height: 0; gap: 0 4px; } .yf-dock .fm-card:has(.st-chip) .fm-hard { min-height: 1.4em; font-size: 0; } .yf-dock .fm-card-h b { font-size: 13.5px; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .yf-dock .fm-card.on b { color: #edcf8c; }
+.yf-dock .fm-card-h .tag { display: none; } .yf-dock .fm-card-h .st-chip { margin: 0; padding-left: 0; font-size: 11.5px; }
+.yf-dock .fm-hard { font: 400 12px/1.4 var(--font); color: var(--ink3); min-height: 2.8em; }
+.yf-dock :is(.fm-card-line, .vs-tally) { display: none; } .yf-dock .fm-broken { flex: none; align-self: center; width: 176px; max-height: 128px; margin: 0; padding: 0 10px; overflow-y: auto; border-left: 1px solid var(--line); font-size: 12px; }
+.yf-glyph { display: block; overflow: visible; }
+.yf-glyph path { fill: none; stroke: #8fa59c; stroke-width: 0.75; stroke-linejoin: round; opacity: 0.62; transition: stroke 0.2s, opacity 0.2s; }
+.yf-glyph .other { stroke: #6fb6c8; opacity: 0.85; } .yf-glyph .lost { stroke-dasharray: 1.6 1.6; opacity: 0.45; }
+.fm-card:hover .yf-glyph path { opacity: 0.9; } .fm-card.on .yf-glyph .main { stroke: #e2c67f; opacity: 0.85; }
+/* 树不在的时候（成绩单、窄窗口），小图放在卡的右边 */
+.fm-scroll .fm-card { position: relative; padding-right: 74px; } .fm-scroll .yf-glyph { position: absolute; right: 8px; top: 8px; }
+
+/* 右边那块：一层玻璃，里面不再套小卡片 */
+.yf-panel > :is(.fm-stage, .fm-acts) { padding: 0; margin: 0; border-radius: 0; background: none; box-shadow: none; }
+.yf-panel > .fm-info { padding: 0; gap: 12px; } .yf-panel > .fm-acts { gap: 10px; }
+.yf-panel .fm-why { gap: 12px; } .yf-panel .fm-why > div { grid-template-columns: minmax(0, 1fr); } .yf-panel .fm-why dt { font-size: 12.5px; } .yf-panel .fm-why dd { font-size: 14px; line-height: 1.6; }
+.yf-panel .fm-from { flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.yf-panel .fm-sec > h2 { padding: 0; font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+.yf-panel .fm-score { grid-template-columns: minmax(0, 1fr); gap: 10px; } .yf-panel .fm-score > li { padding: 0; background: none; border-radius: 0; }
+.fm-bar { flex-basis: 100%; height: 3px; margin-top: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--v), rgba(226, 236, 230, 0.10) 0); }
+.yf-panel .fm-empty { padding: 0; background: none; } .yf-panel .fm-note { padding: 0; }
+.yf-panel .fm-row { padding: 8px 10px; margin: 0 -10px; width: calc(100% + 20px); } .yf-panel .fm-row-task { flex-basis: 100%; order: -1; } .yf-panel .fm-list { overflow: visible; max-height: none; }
+.yf-panel .fm-acts-row > .fm-acts-say { flex-basis: 100%; order: -1; }
+/* 一步一行：树上看走到哪，这里看过了几条、花了多少 */
+.yf-steps.run-steps { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 12px; }
+.yf-steps .run-step { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 1px 9px; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; border-radius: 9px; background: none; font-size: 13px; }
+.yf-steps button.run-step:hover { background: rgba(226, 236, 230, 0.05); box-shadow: none; } .yf-steps .run-step.is-running { background: rgba(226, 236, 230, 0.05); }
+.yf-steps .run-n { min-width: 4.4em; } .yf-steps .run-st { margin-left: auto; } .yf-steps :is(.run-score, .run-clones, .run-used) { font-size: 12.5px; }
+.yf-steps .yf-item { margin-top: 10px; font: 600 14px/1.5 var(--serif); color: var(--ink); } .yf-steps .yf-item:first-child { margin-top: 0; }
+.yf-clones { display: grid; gap: 4px; margin: 2px 0 8px; padding: 0 0 0 12px; border-left: 1px solid var(--line2); list-style: none; font-size: 12.5px; color: var(--ink2); }
+.yf-clones li { display: flex; align-items: center; gap: 7px; } .yf-clones span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 在你这里：这一种花多少，和一个 AI 做完就交比 */
+.yf-own { display: grid; gap: 7px; } .yf-own[hidden] { display: none; }
+.yf-own h2 { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+.yf-own strong { font: 600 27px/1.25 var(--serif); color: var(--ink); }
+.yf-own p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink2); text-wrap: pretty; }
+.yf-bar { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink3); } .yf-bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yf-bar i { height: 4px; border-radius: 4px; background: linear-gradient(90deg, #7f938c var(--v), rgba(226, 236, 230, 0.08) 0); } .yf-bar.on i { background: linear-gradient(90deg, var(--accent) var(--v), rgba(226, 236, 230, 0.08) 0); }
+.yf-bar.on > span { color: var(--ink); } .yf-bar .n { font-variant-numeric: tabular-nums; }
+.yf-dock .fm-blocked { display: none; }
+/* 台上是成绩单：这块铺开，树退到后面 */
+:root[data-form] .yf-panel.wide:not([hidden]) { grid-area: 1 / 2 / auto / 4; max-height: calc(100% - 62px - var(--dock, 176px)); padding: 20px 24px; }
+.yf-panel.wide > :not(.vs, .fm-sec), .yf-panel.wide > .fm-sec:not([aria-label="最近几局"]) { display: none; }
+#yggForm.sheet :is(.yg-tags, .yg-head) { display: none; } #yggForm.sheet .yf-dock { right: 0; max-width: calc(100% - 40px); }
+@media (max-width: 1180px) { :root[data-form] .app.app { grid-template-columns: 188px minmax(0, 1fr) 320px; } }
+@media (prefers-reduced-motion: reduce) { #yggForm .yg-tags, #yggForm.in .yg-tags { transition: none; } }

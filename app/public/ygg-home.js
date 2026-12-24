@@ -292,8 +292,8 @@
   const real = showPage; const hint = () => { for (const t of document.querySelectorAll('.card-head .head-title')) { const h = t.querySelector('h1'), q = t.querySelector('.sub'); if (h && q) h.title = q.textContent; } }; // 说明不占地方，停在标题上看
   showPage = function (p) { real(p); hint(); if (p !== 'overview' && picked) { picked = null; panel.hidden = true; } aim(); point(null); };
   addEventListener('resize', () => requestAnimationFrame(aim));
-  const PANES = [['.side', 0.66, 5, 1], ['.main > .card', 0.86, 5, 1], ['#hud', 0.84, 5, 1], ['#meetSide', 0.84, 5, 1], ['.yg-panel', 0.80, 5, 1], ['.yg-ask', 0.58, 4, 0.8]];
-  scene.panels = () => { const out = []; for (const [q, tint, frost, shade] of PANES) for (const e of document.querySelectorAll(q)) { if (e.hidden || (e.id === 'projectView' && root.hasAttribute('data-tree'))) continue; const c = getComputedStyle(e); if (c.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; out.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: parseFloat(c.borderTopLeftRadius) || 0, tint, frost, shade }); } return out; };
+  const PANES = [['.side', 0.66, 5, 1], ['.main > .card', 0.86, 5, 1], ['#hud', 0.84, 5, 1], ['#meetSide', 0.84, 5, 1], ['.yg-panel', 0.80, 5, 1], ['.yg-ask', 0.58, 4, 0.8], ['.yf-dock', 0.62, 4, 0.8]];
+  scene.panels = () => { const out = []; for (const [q, tint, frost, shade] of PANES) for (const e of document.querySelectorAll(q)) { if (e.hidden || (e.id === 'projectView' && root.hasAttribute('data-tree')) || (e.id === 'formationsView' && root.hasAttribute('data-form'))) continue; const c = getComputedStyle(e); if (c.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; out.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: parseFloat(c.borderTopLeftRadius) || 0, tint, frost, shade }); } return out; };
   const put = (t, x, y) => { t.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
   // 一层名字摆到位：枝头、根尖、主干。两棵树（总览、项目）共用
   function lay({ layer, head, limbs, tree, roots, trunk, ask, right, roof = 12 }) {

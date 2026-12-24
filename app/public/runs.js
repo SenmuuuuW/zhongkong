@@ -487,6 +487,6 @@
     },
     RUN_ST, STEP_ST, runSt, stepState, stepSt, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
     DO, doOf, planOf, isWaiting, askState, askEl, copyText, isPicked, wroteSteps, keptJob, dropText, hardOf, keepHard, needHard,
-    unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText,
+    unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText, stepEl,
   };
 })();

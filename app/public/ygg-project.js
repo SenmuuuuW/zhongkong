@@ -241,7 +241,7 @@
     if (!root.hasAttribute('data-tree')) return; root.removeAttribute('data-tree'); root.removeAttribute('data-picked'); picked = null; panel.hidden = true; tip.hidden = true;
     home.parts.home.append(ask); try { where.value = localStorage.getItem('zk.ygg.where') || where.value; } catch { /* 读不到就留着现在的 */ }
   }
-  function route() { if (here()) enter(); else { leave(); if (page !== 'project') { const t = home.tree(); if (t && scene.tree !== t) scene.show(t); } } }
+  function route() { if (here()) enter(); else { leave(); if (page !== 'project' && !window.yggForm?.on) { const t = home.tree(); if (t && scene.tree !== t) scene.show(t); } } }
   const page0 = showPage; showPage = function (p) { const r = page0(p); route(); return r; };
   const view0 = showView; showView = function (v) { const r = view0(v); if (page === 'project') { route(); if (!here() && tree) scene.view('project'); } return r; };
   const open0 = openProcess; openProcess = function (id) { if (!here()) return open0(id); if (task(id)) { from = null; if (!(picked?.kind === 'task' && picked.id === id)) choose({ kind: 'task', id }); } };
