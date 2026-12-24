@@ -142,7 +142,7 @@ test('08:00 出报，经真实职位入口派两次（模型拿不到原话、�
   // 提醒指向一项失败的外派任务：模型只拿到它的编号，页面按编号在本地报表里找回原文跳到历史
   const cfoTip = { ...cfo, tips: [{ fact: '一项外派任务失败。', action: '先看失败原因。', ref_id: 'cx-secret' }] };
   const copyTip = { ...copy, tips: [{ text: '有一项失败了，先看原因。', ref_id: 'cx-secret' }] };
-  // 两份财务官任务都要跨过第二次 08:00 检查，才能验证重启时从 cfo 推进到 copy。
+  // 让日报的财务官任务跨过第二次 08:00 检查，确认重启前后两期都按顺序写。
   const releaseCfo = path.join(f.home, 'release-cfo');
   fs.writeFileSync(releaseCfo, '');
   const codex = writeCommand(path.join(f.home, 'fake-codex.mjs'), `const fs = require('node:fs'), args = process.argv.slice(2);
@@ -180,30 +180,38 @@ console.log(JSON.stringify({event:'result',result:{response:${JSON.stringify(JSO
   tick(at(3, 8));
   const read = () => f.getReport('daily', '2025-06-02');
   const read7d = () => f.getReport('7d', '2025-05-27');
-  const daily = read(), recent = read7d();
+  const daily = read();
   assert.equal(daily.status, 'cfo');
   assert.equal(daily.numbers.prevTotal, 0, '前一天先补出了休市的报表');
-  assert.equal(recent.status, 'cfo', '每天同时生成最近 7 天报告');
+  assert.equal(read7d().status, 'cfo', '每天同时算出最近 7 天报告的数字');
   assert.deepEqual(f.listReports('weekly'), [], '不再生成周报');
   tick(at(3, 8));
   assert.deepEqual([read().status, read7d().status], ['cfo', 'cfo'], '财务官仍在运行，重复检查应停在原阶段');
+  assert.equal(read7d().jobs.cfo, null);
   fs.writeFileSync(releaseCfo, 'go');
-  assert.ok(await until(() => C.getJob(daily.jobs.cfo)?.status === 'done' && C.getJob(recent.jobs.cfo)?.status === 'done'));
+  assert.ok(await until(() => C.getJob(daily.jobs.cfo)?.status === 'done'));
   tick = scheduler();
   tick(at(3, 8, 1));
-  const text = read(), recentText = read7d();
+  const text = read();
   assert.equal(text.status, 'copy');
   assert.deepEqual(text.cfo, cfoTip);
-  assert.equal(recentText.status, 'copy');
-  assert.deepEqual(recentText.cfo, cfoTip);
-  assert.ok(await until(() => C.getJob(text.jobs.copy)?.status === 'done' && C.getJob(recentText.jobs.copy)?.status === 'done'));
+  assert.equal(read7d().jobs.cfo, null);
+  assert.ok(await until(() => C.getJob(text.jobs.copy)?.status === 'done'));
   tick = scheduler();
   tick(at(3, 8, 2));
+  const recent = read7d();
+  assert.equal(read().status, 'done');
+  assert.ok(await until(() => C.getJob(recent.jobs.cfo)?.status === 'done'));
   tick(at(3, 8, 3));
+  const recentText = read7d();
+  assert.equal(recentText.status, 'copy');
+  assert.deepEqual(recentText.cfo, cfoTip);
+  assert.ok(await until(() => C.getJob(recentText.jobs.copy)?.status === 'done'));
   scheduler()(at(3, 8, 4));
+  scheduler()(at(3, 8, 5));
   assert.deepEqual(stages, [
-    ['daily', 'cfo', daily.jobs.cfo], ['7d', 'cfo', recent.jobs.cfo],
-    ['daily', 'copy', text.jobs.copy], ['7d', 'copy', recentText.jobs.copy],
+    ['daily', 'cfo', daily.jobs.cfo], ['daily', 'copy', text.jobs.copy],
+    ['7d', 'cfo', recent.jobs.cfo], ['7d', 'copy', recentText.jobs.copy],
   ]);
   assert.equal(C.readJobs().length, 5);
   for (const [key, id] of Object.entries(text.jobs)) {
@@ -268,15 +276,15 @@ console.log(JSON.stringify({event:'result',result:{response:${JSON.stringify(JSO
   assert.deepEqual(events[0], { t: events[0].t, event: 'report', kind: 'daily', id: daily.id, status: 'done', headline: copy.headline,
     role: { id: 'cfo', name: '财务官' }, project: null });
   const result = await request('/api/reports/daily/' + daily.id);
-  assert.deepEqual(result, { code: 200, body: { ...read(), status: 'done', copy: copyTip } });
+  assert.deepEqual(result, { code: 200, body: { ...read(), status: 'done', copy: copyTip, waitingForQuota: false } });
   const recentResult = await request('/api/reports/7d/' + recent.id);
-  assert.deepEqual(recentResult, { code: 200, body: { ...read7d(), status: 'done', copy: copyTip } });
+  assert.deepEqual(recentResult, { code: 200, body: { ...read7d(), status: 'done', copy: copyTip, waitingForQuota: false } });
   const items = (await request('/api/reports?kind=daily')).body.items;
-  assert.deepEqual(items[0], { id: daily.id, kind: 'daily', from: at(2), to: at(3), status: 'done', mood: '平稳', headline: copy.headline });
+  assert.deepEqual(items[0], { id: daily.id, kind: 'daily', from: at(2), to: at(3), status: 'done', mood: '平稳', headline: copy.headline, waitingForQuota: false });
   assert.deepEqual(items.slice(1).map((i) => [i.id, i.status, i.headline]),
     ['06-01', '05-31', '05-30', '05-29', '05-28', '05-27'].map((d) => ['2025-' + d, 'closed', null]), '停机期间缺的六天只补数字');
   const recentItems = (await request('/api/reports?kind=7d')).body.items;
-  assert.deepEqual(recentItems[0], { id: recent.id, kind: '7d', from: f.midnight(at(3), -7), to: at(3), status: 'done', mood: '平稳', headline: copy.headline });
+  assert.deepEqual(recentItems[0], { id: recent.id, kind: '7d', from: f.midnight(at(3), -7), to: at(3), status: 'done', mood: '平稳', headline: copy.headline, waitingForQuota: false });
   assert.deepEqual(recentItems.slice(1).map((i) => [i.id, i.status, i.headline]),
     ['05-26', '05-25', '05-24', '05-23', '05-22', '05-21'].map((d) => ['2025-' + d, 'closed', null]));
   assert.deepEqual(await request('/api/reports/weekly/2025-05-05'), { code: 404, body: { error: '这一期没有报表' } });
@@ -562,7 +570,7 @@ test('出报自己的花销照样进账，但只有它的那一天休市，不�
   const dispatches = [];
   let now;
   const tick = f.reportScheduler(instantText(f, dispatches, () => now, { input: 20, output: 5 }), () => {});
-  for (const day of [4, 5, 6, 11]) for (const minute of [0, 1, 2]) tick(now = at(day, 8, minute));
+  for (const day of [4, 5, 6, 11]) for (const minute of [0, 1, 2, 3, 4]) tick(now = at(day, 8, minute));
   assert.deepEqual(dispatches.filter(([, kind]) => kind === 'daily'), [['cfo', 'daily', '2025-06-03'], ['copywriter', 'daily', '2025-06-03']]);
   assert.deepEqual(dispatches.filter(([, kind]) => kind === '7d'), [
     ['cfo', '7d', '2025-05-28'], ['copywriter', '7d', '2025-05-28'],
@@ -603,14 +611,14 @@ test('两个后台同时推进同一期：同一阶段只派一次、后到的�
   assert.equal(r.status, 'done');
   assert.equal(r7.status, 'done');
   assert.deepEqual(sent, [
-    ['A', 'cfo', r.jobs.cfo], ['B', 'cfo', r7.jobs.cfo],
-    ['A', 'copywriter', r7.jobs.copy], ['B', 'copywriter', r.jobs.copy],
+    ['A', 'cfo', r.jobs.cfo], ['B', 'copywriter', r.jobs.copy],
+    ['A', 'cfo', r7.jobs.cfo], ['B', 'copywriter', r7.jobs.copy],
   ]);
   assert.equal(f.C.readJobs().length, 4);
   assert.deepEqual(f.H.historyEvents().filter((e) => e.event === 'report').map((e) => [e.kind, e.status]), [['daily', 'done'], ['7d', 'done']]);
   assert.equal(notices.length, 2);
 
-  // 两个真正同时启动的后台进程，各自推进同一期：每期只有一方派出
+  // 两个真正同时启动的后台进程：只有一方派出日报，最近 7 天还没轮到
   const g = await setup(t);
   transcript(g, 'race', '甲', user(at(2, 10), '干活'), assistant(at(2, 10), 'a', 6, 4));
   const log = path.join(g.root, 'dispatch.jsonl'), script = path.join(g.root, 'race.mjs');
@@ -630,14 +638,11 @@ tick(Number(now));`);
   await Promise.all([0, 1].map(() => promisify(execFile)(process.execPath,
     [script, url('finance'), url('core'), log, String(startAt), String(at(3, 8))])));
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(calls.length, 2);
-  assert.deepEqual(
-    calls.map((c) => c.id).sort(),
-    [g.getReport('daily', '2025-06-02').jobs.cfo, g.getReport('7d', '2025-05-27').jobs.cfo].sort(),
-  );
+  assert.deepEqual(calls.map((c) => c.id), [g.getReport('daily', '2025-06-02').jobs.cfo]);
+  assert.equal(g.getReport('7d', '2025-05-27').jobs.cfo, null);
 });
 
-test('中控停了两天、跨过周一后恢复：缺的旧期次只补数字和图，只有最新一期派模型、发通知、记事件', async (t) => {
+test('中控停了两天、跨过周一后恢复：缺的旧期次只补数字和图，当天两份报告依次派模型、发通知、记事件', async (t) => {
   const f = await setup(t);
   // 6 月 5 日（周四）到 9 日（周一）每天上午有用量，第 d 天用 d
   transcript(f, 'days', '甲', ...[5, 6, 7, 8, 9].flatMap((d) => [user(at(d, 10), '第' + d + '天'), assistant(at(d, 10), 'm' + d, d, 0)]));
@@ -645,14 +650,14 @@ test('中控停了两天、跨过周一后恢复：缺的旧期次只补数字�
   let now;
   const run = () => f.reportScheduler(instantText(f, dispatches, () => now), (...msg) => notices.push(msg));
   let tick = run();
-  for (const minute of [0, 1, 2]) tick(now = at(7, 8, minute)); // 周六早上开着
+  for (const minute of [0, 1, 2, 3, 4]) tick(now = at(7, 8, minute)); // 周六早上开着
   tick = run(); // 停到下周二才开
-  for (const minute of [0, 1, 2]) tick(now = at(10, 9, minute));
+  for (const minute of [0, 1, 2, 3, 4]) tick(now = at(10, 9, minute));
   assert.deepEqual(dispatches, [
-    ['cfo', 'daily', '2025-06-06'], ['cfo', '7d', '2025-05-31'],
-    ['copywriter', 'daily', '2025-06-06'], ['copywriter', '7d', '2025-05-31'],
-    ['cfo', 'daily', '2025-06-09'], ['cfo', '7d', '2025-06-03'],
-    ['copywriter', 'daily', '2025-06-09'], ['copywriter', '7d', '2025-06-03'],
+    ['cfo', 'daily', '2025-06-06'], ['copywriter', 'daily', '2025-06-06'],
+    ['cfo', '7d', '2025-05-31'], ['copywriter', '7d', '2025-05-31'],
+    ['cfo', 'daily', '2025-06-09'], ['copywriter', 'daily', '2025-06-09'],
+    ['cfo', '7d', '2025-06-03'], ['copywriter', '7d', '2025-06-03'],
   ]);
   const daily = (d) => f.getReport('daily', '2025-06-0' + d);
   assert.deepEqual([5, 6, 7, 8, 9].map((d) => [d, daily(d).status, daily(d).numbers.total, daily(d).numbers.prevTotal]),
@@ -826,7 +831,7 @@ test('日报和最近 7 天补写：旧调度器只重派失败阶段，重复�
   assert.equal(code, 403, '缺通行码不能补写');
   assert.deepEqual(read(daily), failed);
   const res = await request(url(daily), 'POST');
-  assert.deepEqual(res, { code: 200, body: read(daily) });
+  assert.deepEqual(res, { code: 200, body: { ...read(daily), waitingForQuota: false } });
   assert.deepEqual([res.body.status, res.body.error, res.body.jobs.cfo], ['cfo', null, null]);
   assert.equal(fs.existsSync(claim(daily, 'cfo')), false);
   const conflict = await request(url(daily), 'POST');
@@ -849,7 +854,7 @@ test('日报和最近 7 天补写：旧调度器只重派失败阶段，重复�
   assert.equal((await request(url(recent), 'POST')).code, 409);
   for (const tick of [a, b, a, b]) tick(now);
   assert.deepEqual(sent, [['cfo', '7d', recent.id], ['cfo', 'daily', daily.id],
-    ['copywriter', '7d', recent.id], ['copywriter', 'daily', daily.id]]);
+    ['copywriter', 'daily', daily.id], ['copywriter', '7d', recent.id]]);
   for (const r of [daily, recent]) {
     const done = read(r);
     assert.deepEqual(done, { ...r, jobs: done.jobs, updated: iso(now), status: 'done', cfo, copy });
@@ -1170,32 +1175,35 @@ async function quotaSetup(t) {
     C.writeJSON(path.join(C.STATE, 'usage-claude.json'), { updated, rate_limits: { five_hour: { used_percentage: used.claude ?? 10, resets_at: Math.floor(resetsAt / 1000) } } });
     for (const e of ['codex', 'gemini']) C.writeJSON(path.join(C.STATE, `usage-${e}.json`), { updated, short: { used: used[e] ?? 10, resetsAt }, long: null });
   };
-  await api(f);
+  const request = await api(f);
   const { dispatchReport } = await import(pathToFileURL(path.join(f.home, 'app/server.mjs')));
   transcript(f, 'quota', '甲', user(at(2, 10), '干活'), assistant(at(2, 10), 'a', 6, 4));
   const notices = [];
   const reports = () => [f.getReport('daily', '2025-06-02'), f.getReport('7d', '2025-05-27')];
-  // 两期这一步的单都做完了，按日报、最近 7 天的顺序给出来
-  const written = async (stage) => {
-    const jobs = () => reports().map((r) => C.getJob(r.jobs[stage]));
-    assert.ok(await until(() => jobs().every((j) => j?.status === 'done')), JSON.stringify(jobs().map((j) => [j?.status, j?.warnings])));
-    return jobs();
+  const written = async (index, stage) => {
+    const id = reports()[index].jobs[stage];
+    assert.ok(id, `第 ${index + 1} 期的 ${stage} 还没派出`);
+    assert.ok(await until(() => C.getJob(id)?.status === 'done'), JSON.stringify(C.getJob(id)));
+    return C.getJob(id);
   };
-  return { ...f, relay, usage, dispatchReport, notices, reports, written, tick: f.reportScheduler(dispatchReport, (...msg) => notices.push(msg)),
+  return { ...f, request, relay, usage, dispatchReport, notices, reports, written, tick: f.reportScheduler(dispatchReport, (...msg) => notices.push(msg)),
     calls: () => C.readText(log).split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
 }
 
 test('财务官、文案高手用的那家额度暂停：报表换一家写，派活单一字不差，照样出完；只换这一单，不改职位、不算顶班', async (t) => {
   const f = await quotaSetup(t);
   const { C, tick, usage, reports, written, calls } = f;
-  usage({ codex: 91 });
-  tick(at(3, 8));
-  const first = await written('cfo');
-  // 文案那一步：Antigravity 暂停，排在最前面的 Claude Code 也暂停，轮到 Codex
-  usage({ gemini: 95, claude: 92 });
-  tick(at(3, 8, 1));
-  const second = await written('copy');
-  tick(at(3, 8, 2));
+  const first = [], second = [];
+  for (const index of [0, 1]) {
+    usage({ codex: 91 });
+    tick(at(3, 8, index * 2));
+    first.push(await written(index, 'cfo'));
+    // 文案那一步：Antigravity 暂停，排在最前面的 Claude Code 也暂停，轮到 Codex
+    usage({ gemini: 95, claude: 92 });
+    tick(at(3, 8, index * 2 + 1));
+    second.push(await written(index, 'copy'));
+  }
+  tick(at(3, 8, 4));
   const done = reports();
   assert.deepEqual(done.map((r) => [r.status, r.error, r.cfo, r.copy]), [['done', null, cfo, copy], ['done', null, cfo, copy]]);
   assert.equal(f.notices.length, 2);
@@ -1213,7 +1221,7 @@ test('财务官、文案高手用的那家额度暂停：报表换一家写，�
     });
   }
   // 真正交给模型的也是派活单原文，前后什么都没加；文案高手的单在 Codex 上不带财务官的格式文件
-  assert.deepEqual(calls().map((c) => [c.engine, c.schema]), [['claude', false], ['claude', false], ['codex', false], ['codex', false]]);
+  assert.deepEqual(calls().map((c) => [c.engine, c.schema]), [['claude', false], ['codex', false], ['claude', false], ['codex', false]]);
   assert.deepEqual(calls().map((c) => c.prompt).sort(), done.flatMap((r) => ['cfo', 'copy'].map((stage) => f.reportPrompt(r, stage))).sort());
   assert.deepEqual(['cfo', 'copywriter'].map((id) => C.findRole(id).engine), ['codex', 'gemini']);
   assert.equal(fs.existsSync(path.join(C.STATE, 'cover.json')), false);
@@ -1239,24 +1247,173 @@ test('三家都暂停：报表停在那一步等着，不派单、不标失败�
   assert.deepEqual(reports(), held, '等着的时候不再写报表文件');
   assert.deepEqual([claimed(), C.readJobs(), f.H.historyEvents().length, f.notices, C.listInbox()], [[], [], events, [], []]);
 
-  usage({ claude: 95, codex: 95 });
-  tick(at(3, 8, 4));
-  assert.deepEqual((await written('cfo')).map((j) => j.kind), ['gemini', 'gemini']);
-  // 要点写好了又都暂停：要点先存下，停在写文字这一步
-  usage(all);
-  tick(at(3, 8, 5));
-  const half = reports();
-  assert.deepEqual(half.map((r) => [r.status, r.cfo, r.jobs.copy, r.error]), [['copy', cfo, null, null], ['copy', cfo, null, null]]);
-  tick(at(3, 8, 6));
-  assert.deepEqual([reports(), C.readJobs().length], [half, 2]);
+  for (const index of [0, 1]) {
+    const minute = 4 + index * 4;
+    usage({ claude: 95, codex: 95 });
+    tick(at(3, 8, minute));
+    assert.equal((await written(index, 'cfo')).kind, 'gemini');
+    // 要点写好了又都暂停：要点先存下，停在写文字这一步
+    usage(all);
+    tick(at(3, 8, minute + 1));
+    const half = reports(), r = half[index];
+    assert.deepEqual([r.status, r.cfo, r.jobs.copy, r.error], ['copy', cfo, null, null]);
+    if (index === 0) assert.deepEqual(half[1], held[1], '前一期还没写完，后一期继续等');
+    tick(at(3, 8, minute + 2));
+    assert.deepEqual([reports(), C.readJobs().length], [half, 2 * index + 1]);
 
-  usage({ claude: 95, gemini: 95 });
-  tick(at(3, 8, 7));
-  assert.deepEqual((await written('copy')).map((j) => j.kind), ['codex', 'codex']);
-  tick(at(3, 8, 8));
+    usage({ claude: 95, gemini: 95 });
+    tick(at(3, 8, minute + 3));
+    assert.equal((await written(index, 'copy')).kind, 'codex');
+  }
+  tick(at(3, 8, 12));
   assert.deepEqual(reports().map((r) => [r.status, r.copy]), [['done', copy], ['done', copy]]);
   assert.deepEqual([C.readJobs().length, f.notices.length], [4, 2]);
   assert.deepEqual(f.H.historyEvents().filter((e) => e.event === 'report').map((e) => [e.kind, e.status]), [['daily', 'done'], ['7d', 'done']]);
+});
+
+test('列表、单期和补写接口按当前额度标明等待，不把标记存进报表', async (t) => {
+  const f = await quotaSetup(t);
+  const { request, usage, reports, C } = f;
+  usage({ claude: 95, codex: 95, gemini: 95 });
+  f.tick(at(3, 8));
+  const [daily, recent] = reports();
+  const file = f.reportFile(recent.kind, recent.id);
+  C.writeJSON(file, { ...recent, status: 'text-failed', cfo, jobs: { cfo: 'cx-done', copy: 'gm-failed' } });
+  const check = async (r, expected) => {
+    const list = (await request('/api/reports?kind=' + r.kind)).body.items;
+    const single = (await request('/api/reports/' + r.kind + '/' + r.id)).body;
+    assert.equal(list.find((i) => i.id === r.id).waitingForQuota, expected);
+    assert.equal(single.waitingForQuota, expected);
+    assert.equal('waitingForQuota' in C.readJSON(f.reportFile(r.kind, r.id)), false);
+  };
+  await check(daily, true);
+  await check(recent, false);
+  const retry = await request('/api/reports/7d/' + recent.id + '/retry', 'POST');
+  assert.deepEqual([retry.code, retry.body.status, retry.body.waitingForQuota], [200, 'copy', true]);
+  await check(recent, true);
+  const before = reports();
+  usage({ claude: 95, gemini: 95 });
+  await check(daily, false);
+  await check(recent, false);
+  assert.deepEqual(reports(), before, '不用等后台再跑一轮，接口就能看到恢复');
+});
+
+for (const fail of [false, true]) test('三家暂停 3 天后两种报表逐期写完要点和文字，' + (fail ? '中间失败不挡后面' : '六期都写完'), async (t) => {
+  const f = await quotaSetup(t);
+  const { C } = f;
+  transcript(f, 'more', '甲', ...[3, 4].flatMap((d) => [user(at(d, 10), '干活'), assistant(at(d, 10), 'm' + d, 6, 4)]));
+  const sent = [];
+  const dispatch = (role, id, prompt) => {
+    const { kind, id: period } = JSON.parse(prompt.split('\n本期数据\n')[1]);
+    assert.equal(C.readJobs().some((j) => j.status === 'running'), false, '上一张还在跑');
+    sent.push([kind, period, role]);
+    C.saveJob({ id, source: 'finance', status: 'running', pid: process.pid, started: C.now() });
+    return { ok: true };
+  };
+  const tick = f.reportScheduler(dispatch, () => {});
+  const periods = [3, 4, 5].flatMap((d) => [['daily', f.dateId(at(d - 1))], ['7d', f.dateId(at(d - 7))]]);
+  const read = () => periods.map(([kind, id]) => f.getReport(kind, id));
+  f.usage({ claude: 95, codex: 95, gemini: 95 });
+  for (const day of [3, 4, 5]) tick(at(day, 8));
+  assert.deepEqual(sent, []);
+  assert.ok(read().every((r) => r.status === 'cfo' && !r.jobs.cfo));
+  f.usage({ claude: 95, codex: 95 });
+  const expected = periods.flatMap(([kind, id]) => [[kind, id, 'cfo'], [kind, id, 'copywriter']]);
+  for (const [i, step] of expected.entries()) {
+    tick(at(5, 9, i));
+    f.reportScheduler(dispatch, () => {})(at(5, 9, i)); // 重启也得等这张做完
+    assert.equal(sent.length, i + 1);
+    assert.deepEqual(sent[i], step);
+    const running = C.readJobs().filter((j) => j.status === 'running');
+    assert.equal(running.length, 1);
+    const id = running[0].id;
+    fs.writeFileSync(C.jobResult(id), JSON.stringify(step[2] === 'cfo' ? cfo : copy));
+    C.updateJob(id, { status: fail && i === 5 ? 'failed' : 'done', ended: C.now() });
+  }
+  tick(at(5, 9, 12));
+  assert.deepEqual(sent, expected);
+  assert.deepEqual(read().map((r) => r.status), periods.map((_, i) => fail && i === 2 ? 'text-failed' : 'done'));
+});
+
+test('报表里只剩单号，工单和认领文件都找不到时沿用原单号补派，后一期照常写', async (t) => {
+  const f = await setup(t);
+  transcript(f, 'missing', '甲', user(at(2), '干活'), assistant(at(2), 'a', 6, 4));
+  const r = f.computeReport('daily', at(2));
+  r.status = 'cfo';
+  r.jobs.cfo = f.C.newId('cx');
+  const file = f.reportFile(r.kind, r.id);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  f.C.writeJSON(file, r);
+  const sent = [];
+  const tick = f.reportScheduler(instantText(f, sent, () => at(3, 8)), () => {});
+  tick(at(3, 8));
+  assert.equal(f.C.getJob(r.jobs.cfo).status, 'done');
+  assert.deepEqual(sent, [['cfo', 'daily', r.id]]);
+  for (let i = 1; i <= 4; i++) tick(at(3, 8, i));
+  assert.deepEqual([f.getReport(r.kind, r.id).status, f.getReport('7d', '2025-05-27').status], ['done', 'done']);
+  assert.equal(sent.length, 4);
+});
+
+test('报表单迟迟没有进程号，满两分钟放掉旧单，换单号写完后继续下一期', async (t) => {
+  const f = await setup(t);
+  const { C } = f;
+  transcript(f, 'lost', '甲', user(at(2), '干活'), assistant(at(2), 'a', 6, 4));
+  const sent = [];
+  const finish = instantText(f, sent, () => at(3, 8));
+  let lost;
+  const tick = f.reportScheduler((role, id, prompt) => {
+    if (lost) return finish(role, id, prompt);
+    lost = id;
+    C.saveJob({ id, source: 'finance', status: 'running', started: iso(at(3, 8)) });
+    return { ok: true };
+  }, () => {});
+  const daily = () => f.getReport('daily', '2025-06-02');
+  tick(at(3, 8));
+  tick(at(3, 8, 1));
+  assert.equal(daily().jobs.cfo, lost);
+  tick(at(3, 8, 2));
+  assert.equal(C.getJob(lost).status, 'lost');
+  assert.equal(daily().jobs.cfo, null);
+  assert.deepEqual(sent, []);
+  for (let i = 3; i <= 7; i++) tick(at(3, 8, i));
+  assert.notEqual(daily().jobs.cfo, lost);
+  assert.deepEqual(sent.map(([role, kind]) => [role, kind]), [
+    ['cfo', 'daily'], ['copywriter', 'daily'], ['cfo', '7d'], ['copywriter', '7d'],
+  ]);
+  assert.deepEqual([daily().status, f.getReport('7d', '2025-05-27').status], ['done', 'done']);
+});
+
+test('更早的日报点了补写，等正在排队、断网重试的最近 7 天写完再派，不漏掉补写', async (t) => {
+  const f = await setup(t);
+  const { C } = f;
+  transcript(f, 'wait', '甲', user(at(2), '干活'), assistant(at(2), 'a', 6, 4));
+  const now = at(12, 7);
+  const daily = { ...f.computeReport('daily', at(2)), status: 'text-failed' };
+  const recent = { ...f.computeReport('7d', at(2)), status: 'cfo', jobs: { cfo: 'cx-first', copy: null } };
+  for (const r of [daily, recent]) {
+    const file = f.reportFile(r.kind, r.id);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    C.writeJSON(file, r);
+  }
+  const sent = [];
+  const tick = f.reportScheduler(instantText(f, sent, () => now), () => {});
+  C.saveJob({ id: 'cx-first', source: 'finance', status: 'queued' });
+  tick(now);
+  f.retryReportText('daily', daily.id);
+  tick(now);
+  assert.deepEqual(sent, []);
+  C.updateJob('cx-first', { status: 'failed', retrying: true, netRetryAt: now + 60000, pid: process.pid });
+  tick(now);
+  assert.deepEqual(sent, []);
+  C.updateJob('cx-first', { retrying: false, retriedBy: 'cx-next' });
+  C.saveJob({ id: 'cx-next', source: 'finance', status: 'running', pid: process.pid });
+  tick(now);
+  assert.deepEqual(sent, []);
+  fs.writeFileSync(C.jobResult('cx-next'), JSON.stringify(cfo));
+  C.updateJob('cx-next', { status: 'done' });
+  for (let i = 0; i < 4; i++) tick(now);
+  assert.deepEqual(sent, [['copywriter', '7d', recent.id], ['cfo', 'daily', daily.id], ['copywriter', 'daily', daily.id]]);
+  for (const r of [daily, recent]) assert.equal(f.getReport(r.kind, r.id).status, 'done');
 });
 
 test('出报表的单：没暂停的由职位自己写；在冷却、停用的也换一家；断网重来的接着用原来那家；关掉接力的等它恢复，停用的照样换', async (t) => {

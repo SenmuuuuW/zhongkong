@@ -540,6 +540,48 @@ test('日报检查：10 点前不查；生成中不到 1 小时跳过，满 1 �
   }
 });
 
+test('日报等额度时收起超时提醒，有一家恢复后照常检查；认领过的单卡住仍报红', async (t) => {
+  const f = await fixture(t);
+  f.config({ failover: { enabled: true } });
+  const { H, FD } = await load(f);
+  const { setCooldown, clearCooldown } = await import(pathToFileURL(path.join(f.home, 'lib/relay.mjs')));
+  const now = at(2026, 12, 7, 11);
+  const report = { kind: 'daily', id: '2026-12-06', status: 'cfo', created: iso(now - 3 * HOUR), jobs: { cfo: null, copy: null } };
+  const opts = baseOpts({ now, getReport: () => report, notify() {} });
+  const check = () => H.runHealthCheck(opts);
+  const [old] = H.syncHealthInbox(check(), opts).opened;
+  assert.equal(old.key, 'health:report:2026-12-06');
+  assert.match(old.title, /日报停在/);
+
+  f.C.writeJSON(f.C.ENGINES_OFF_FILE, { claude: { at: Date.now(), changed: [] } });
+  for (const engine of ['codex', 'gemini']) setCooldown(engine, { until: Date.now() + HOUR });
+  assert.deepEqual(check(), []);
+  assert.deepEqual(H.syncHealthInbox(check(), opts).resolved, [old.id]);
+  assert.equal(f.C.getInbox(old.id).resolvedBy, 'health');
+  report.status = 'computing';
+  assert.deepEqual(check(), []);
+  report.jobs.cfo = 'cx-stuck';
+  for (const stage of ['computing', 'cfo']) {
+    report.status = stage;
+    assert.equal(check()[0].level, 'bad');
+  }
+  report.status = 'copy';
+  assert.deepEqual(check(), [], '要点的单号不妨碍文字等额度');
+  report.jobs.copy = 'gm-stuck';
+  assert.deepEqual(check().map((p) => [p.level, p.cmd]), [['bad', 'zk result gm-stuck']]);
+  report.jobs.copy = null;
+  const claim = FD.reportFile(report.kind, report.id).replace(/\.json$/, '.copy.claim');
+  fs.mkdirSync(path.dirname(claim), { recursive: true });
+  f.C.writeJSON(claim, { job: 'gm-stuck', at: now - 2 * HOUR });
+  assert.equal(check()[0].level, 'bad', '认领文件已写、单号还没写回报表也要报');
+  fs.unlinkSync(claim);
+  assert.deepEqual(check(), []);
+  clearCooldown('codex');
+  const [again] = H.syncHealthInbox(check(), opts).opened;
+  assert.equal(again.key, old.key);
+  assert.match(again.title, /日报停在「文案高手写文字」/);
+});
+
 test('外派失败扫描：按接力链首去重，排除额度/网络/手动停/已接替做完/只读改文件；模型报错换了工具或模型后不报', async (t) => {
   const f = await fixture(t);
   const { H } = await load(f);
