@@ -646,7 +646,7 @@ test('图纸画好了，等你点头：面板里摊开全文；照做、补一�
   assert.equal(h.ask().querySelectorAll('img').length, 0);
   assert.deepEqual(h.btns(), ['照这个做', '补一句再做', '不做了']);
   await h.tap('照这个做');
-  assert.deepEqual(h.saved, [[url, { go: true, note: '' }]]);
+  assert.deepEqual(h.saved, [[url, { go: true, note: '', step: 2 }]]);
   assert.deepEqual([h.btns(), h.textOf(h.ask().querySelector('.run-ask-told'))], [[], '收到，马上去办']);
 
   const more = await start();
@@ -661,7 +661,7 @@ test('图纸画好了，等你点头：面板里摊开全文；照做、补一�
   await more.tick(6000);
   assert.equal(line().value, '按钮放左边', '写到一半刷新，字还在');
   await more.tap('就这么做');
-  assert.deepEqual(more.saved, [[url, { go: true, note: '按钮放左边' }]]);
+  assert.deepEqual(more.saved, [[url, { go: true, note: '按钮放左边', step: 2 }]]);
 
   const no = await start();
   const sure = async (yes) => {
@@ -675,7 +675,7 @@ test('图纸画好了，等你点头：面板里摊开全文；照做、补一�
   await sure(false);
   assert.deepEqual(no.saved, [], '先问一句，不答应什么都不发');
   await sure(true);
-  assert.deepEqual(no.saved, [[url, { go: false }]]);
+  assert.deepEqual(no.saved, [[url, { go: false, step: 2 }]]);
 });
 
 test('花了多少：不到 1%、还没有数、没有用量记录', async () => {

@@ -818,7 +818,7 @@ test('图纸在等你点头：进来直接就是它，写「等你点头」；�
   const reads = h.reads();
   h.button('照这个做').fire('click');
   await settle();
-  assert.deepEqual(h.sent, [[`/api/runs/${ask.id}/answer`, { go: true, note: '' }]]);
+  assert.deepEqual(h.sent, [[`/api/runs/${ask.id}/answer`, { go: true, note: '', step: ask.waiting.step }]]);
   assert.deepEqual([h.text('.run-ask-told'), h.reads(), h.button('照这个做')], ['好，照图纸做。', reads + 1, undefined]);
 });
 

@@ -1416,7 +1416,7 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   const runs = await open({ ...cfg, formations: { enabled: false, clones: 3 } });
   const runPrefs = runs.$('settingsPrefs');
   assert.match(runs.textOf(runPrefs), /派一次活，自己走完/);
-  assert.match(runs.textOf(runPrefs), /打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好单挑、写审改、循环或蜂群，由老王来派。/);
+  assert.match(runs.textOf(runPrefs), /打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好阵型，由老王来派。/);
   const sw = runPrefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === 'formations.enabled');
   assert.equal(sw.checked, false);
   sw.checked = true;
@@ -1427,7 +1427,7 @@ test('设置：「没验过不许合并」「高危命令先问我」能开关�
   // 蜂群同时带几个分身：一个数字框，只存改过的这一项
   const clones = runPrefs.querySelectorAll('input[data-field]').find((el) => el.dataset.field === 'formations.clones');
   assert.deepEqual(['value', 'min', 'max'].map((k) => clones.getAttribute(k)), ['3', '2', '5']);
-  assert.match(runs.textOf(runPrefs), /蜂群同时带几个分身 选了蜂群，主将最多同时开几个分身一起写（2～5 个）。带得越多，额度用得越快。 个/);
+  assert.match(runs.textOf(runPrefs), /蜂群同时带几个分身 选了蜂群或探路，主将最多同时开几个分身（2～5 个）。带得越多，额度用得越快。 个/);
   clones.value = '5';
   clones.fire('input');
   runPrefs.querySelector('.st-form').fire('submit');

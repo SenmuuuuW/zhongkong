@@ -318,14 +318,14 @@
   }
 
   // 选中的这个阵型：什么活用它、什么活别用、比一个 AI 干好在哪。没比过就写没比过，不藏
-  const linkEl = (link, text) => (/^https:\/\//.test(link?.url || '')
-    ? h('a', { class: 'link', href: link.url, target: '_blank', rel: 'noopener noreferrer', text })
+  const linkEl = (link, text, cls = 'link') => (/^https:\/\//.test(link?.url || '')
+    ? h('a', { class: cls, href: link.url, target: '_blank', rel: 'noopener noreferrer', text })
     : null);
   function fromEl(label, link, more) {
     const text = words(link?.text);
     if (!text && !link?.url) return null;
     // 依据是一句话加出处；来自本身就是个名字，直接点它
-    return h('span', {}, `${label}：`, more ? text : linkEl(link, text || '看出处') || text, more ? linkEl(link, more) : null);
+    return h('span', {}, `${label}：`, more ? text : linkEl(link, text || '看出处') || text, more ? linkEl(link, more, 'link fm-src') : null);
   }
   let dropping = '';
   function drawInfo(plan) {

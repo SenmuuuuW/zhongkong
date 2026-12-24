@@ -47,6 +47,7 @@
 .fm-why dt { color: var(--ink3); }
 .fm-why dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .fm-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 0; font-size: 12px; line-height: 1.6; color: var(--ink3); overflow-wrap: anywhere; }
+.fm-src { margin-left: 6px; }
 .fm-from > * { min-width: 0; }
 .fm-from .link { font-size: 12px; }
 

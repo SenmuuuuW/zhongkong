@@ -769,7 +769,7 @@ test('图纸在等你点头：这一条不放按钮，要点的都在图纸下�
   h.button('照这个做').fire('click');
   h.button('照这个做')?.fire('click');
   await settle();
-  assert.deepEqual([h.posts(), h.toasts(), h.text('.run-ask .form-error')], [[[at(run, 'answer'), { go: true, note: '' }]], [GONE], GONE], '连点只发一次');
+  assert.deepEqual([h.posts(), h.toasts(), h.text('.run-ask .form-error')], [[[at(run, 'answer'), { go: true, note: '', step: 2 }]], [GONE], GONE], '连点只发一次');
 });
 
 test('没读到改动、没等读完就关了、没有改动可看的，都不算看过', async () => {

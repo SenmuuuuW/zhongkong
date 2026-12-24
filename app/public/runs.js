@@ -147,7 +147,7 @@
       if (askState(run)?.busy) return; // 连点只发一次
       set({ busy: kind, error: '' });
       try {
-        const { message } = await api(`/api/runs/${enc(run.id)}/answer`, { method: 'POST', body });
+        const { message } = await api(`/api/runs/${enc(run.id)}/answer`, { method: 'POST', body: { ...body, step: run.waiting.step } }); // 带上是第几步的图纸，后台对得上才算数
         set({ busy: '', open: false, note: '', told: words(message) || (body.go ? '好，接着往下做。' : '好，停在这里。'), at: Date.now() });
       } catch (e) {
         set({ busy: '', error: e.message });
@@ -175,7 +175,10 @@
     };
     const quitBtn = btn('no', '不做了', quit, { cls: 'danger', kind: 'no', doing: '正在停…' });
     const { note = '', top = 0 } = asks.get(key) || {};
-    const paper = h('pre', { class: 'run-ask-text', 'data-fold': `${fold}:paper`, tabindex: '0', 'aria-label': '图纸全文', text: String(run.waiting.text ?? ''), onscroll: () => keep({ top: paper.scrollTop }) });
+    // 排成标题、清单给人看；没有排版函数时照原样放，换行留着
+    const full = String(run.waiting.text ?? '');
+    const laid = typeof mdView === 'function';
+    const paper = h(laid ? 'div' : 'pre', { class: 'run-ask-text' + (laid ? '' : ' is-plain'), 'data-fold': `${fold}:paper`, tabindex: '0', role: 'document', 'aria-label': '图纸全文', ...(laid ? {} : { text: full }), onscroll: () => keep({ top: paper.scrollTop }) }, laid ? mdView(full) : null);
     if (top) requestAnimationFrame(() => (paper.scrollTop = top));
     const line = () => {
       const el = h('input', {
