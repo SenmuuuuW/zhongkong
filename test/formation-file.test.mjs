@@ -49,7 +49,7 @@ function wrong(changes, expected) {
   for (const e of errors) assert.doesNotMatch(e.text, /第 ?\d+ ?行/, '行号只放在 line 里');
 }
 
-const seat = (key, name, does, more) => ({ key, name, does, clones: false, prefer: null, differs: null, ...more });
+const seat = (key, name, does, more) => ({ key, name, does, clones: false, prefer: null, differs: null, pack: null, ...more });
 const step = (n, kind, seats, say = '', more) => ({ n, do: kind, seats, say, ...more });
 
 test('自带的都读得懂，说明里的例子也是', () => {
@@ -59,8 +59,9 @@ test('自带的都读得懂，说明里的例子也是', () => {
     const { ok, errors, plan } = parseFormation(builtin(name));
     assert.deepEqual([ok, errors, plan?.name], [true, [], name]);
   }
-  const example = fs.readFileSync(path.join(REPO, '投稿阵型.md'), 'utf8').match(/```markdown\r?\n([\s\S]*?)```/)[1];
-  assert.deepEqual(parseFormation(example).errors, []);
+  const examples = [...fs.readFileSync(path.join(REPO, '投稿阵型.md'), 'utf8').matchAll(/```markdown\r?\n([\s\S]*?)```/g)].map((m) => parseFormation(m[1]));
+  assert.deepEqual(examples.map((r) => r.errors), [[], []]);
+  assert.equal(examples[1].plan.seats[0].pack, 'superpowers');
 });
 
 test('赛马、逐件、循环：整份对一遍', () => {
@@ -159,7 +160,8 @@ test('开头那几行', () => {
   wrong({ 6: '别用:', 7: ['好在哪: 甲', '好在哪: 乙', '作者: 我'] }, [[6, /空的/], [8, /两遍/], [9, /看不懂「作者: 我」.*阵型、难在哪/]]);
   wrong({ 8: '依据: 听说很好', 9: '类别: 别的' }, [[8, /链接.*没比过/], [9, /及格线、自带编排、外置 harness、传统框架/]]);
   wrong({ 8: '依据: 比过 http://a.com', 10: '来自: https://a.com' }, [[8, /https:\/\//], [10, /不能只有链接/]]);
-  for (const name of ['一二三四五六七', '甲 乙', '../x', 'a/b', 'a.b', 'show', 'OK', '无', 'CON', 'nul']) wrong({ 2: `阵型: ${name}` }, [[2, /不能当名字/]]);
+  for (const name of ['一二三四五六七', '甲 乙', '../x', 'a/b', 'a.b', 'show', 'OK', '无', 'CON', 'nul', '-abc', 'a'.repeat(21), 'super-试试']) wrong({ 2: `阵型: ${name}` }, [[2, /不能当名字/]]);
+  for (const name of ['superpowers', 'oh-my-claudecode', 'a'.repeat(20)]) assert.equal(parseFormation(edit({ 2: `阵型: ${name}` })).plan?.name, name);
 });
 
 test('谁上，和谁能做什么', () => {
@@ -172,6 +174,17 @@ test('谁上，和谁能做什么', () => {
   wrong({ 14: '- 甲：画画' }, [[14, /不认得「画画」.*写代码、审查、只看/]]);
   wrong({ 20: '2. 丙 审', 15: [] }, [[19, /没有「丙」/]]);
   wrong({ 15: ['- 乙：审查', '- 丙：审查', '- 丁：审查', '- 戊：审查'], 20: '2. 乙 审', 21: ['3. 丙 审', '4. 丁 审', '5. 戊 审'] }, [[18, /最多 4 个人，现在有 5 个/]]);
+});
+
+test('挂外面的 harness：写代码的人才能挂，最多一套，只有 Claude Code 挂得了', () => {
+  const seatOf = (row) => parseFormation(edit({ 14: row })).plan?.seats[0];
+  assert.deepEqual(seatOf('- 甲：写代码，挂 superpowers'), seat('writer', '甲', 'write', { pack: 'superpowers' }));
+  assert.deepEqual(seatOf('- 甲：写代码，带分身，最好是 Claude Code，挂oh-my-claudecode'), seat('writer', '甲', 'write', { clones: true, prefer: 'claude', pack: 'oh-my-claudecode' }));
+  wrong({ 14: '- 甲：写代码，挂 superpowers，挂 ecc' }, [[14, /「挂」只能写一个/]]);
+  wrong({ 14: '- 甲：写代码，挂 ../x' }, [[14, /「挂 superpowers」.*「\.\.\/x」不像一个名字/]]);
+  wrong({ 14: '- 甲：写代码，挂' }, [[14, /不认得「挂」.*挂 superpowers/]]);
+  wrong({ 15: '- 乙：审查，挂 superpowers' }, [[15, /只有「写代码」的人能挂/]]);
+  wrong({ 14: '- 甲：写代码，挂 superpowers，最好是 Codex' }, [[14, /现在只有 Claude Code 挂得了外面的 harness/]]);
 });
 
 test('哪一步前面要有哪一步', () => {

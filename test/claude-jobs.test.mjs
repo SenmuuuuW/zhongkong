@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { gitBashPath } from '../lib/platform.mjs';
 import { api, fixture, lines, until, writeCommand } from './fixture.mjs';
 
 const sage = { id: 'sage', name: '大贤者', engine: 'claude', mode: 'consult', model: 'claude-fable-5-2', desc: '负责架构方向' };
@@ -273,6 +274,43 @@ test('封住的单：读文件的工具不放行，审查的只开放着那份�
       }
     }
   }
+});
+
+// 平时写代码的参数在上一条里整份对过，这里只看挂了以后变成什么样
+test('挂着外面 harness 的单：只这一次带上它，能用技能和分身，不读用户自己的设置；命令、改别处照旧不许，封住的只多放行读它', async (t) => {
+  const { C, home, project } = await fixture(t);
+  const lib = (name) => import(pathToFileURL(path.join(home, 'lib', `${name}.mjs`)));
+  const { buildCommand } = await lib('zk');
+  const { getPack, packNote } = await lib('packs');
+  const dir = path.join(C.STATE, 'packs', 'superpowers');
+  fs.mkdirSync(dir, { recursive: true });
+  C.writeJSON(path.join(dir, 'pack.json'), { name: 'superpowers', version: '4.1.0', skills: [{ name: 'using-superpowers', description: '先看' }], agents: [] });
+  const cfg = C.loadConfig();
+  const pack = { name: 'superpowers', version: '4.1.0' };
+  const built = (more, kind = 'claude') => {
+    const { args } = buildCommand({ id: 'cc-1223-100000-abcd', kind, mode: 'write', repo: project, cwd: project, model: '型号', effort: 'high', task: '看看', warnings: [], ...more }, cfg, 'darwin');
+    return { rest: args.slice(2), prompt: args[1], args };
+  };
+  const expected = (allowed) => ['--output-format', 'stream-json', '--verbose', '--model', '型号', '--strict-mcp-config',
+    '--settings', '{"disableAllHooks":true,"disableSkillShellExecution":true}', '--plugin-dir', dir,
+    '--permission-mode', 'acceptEdits', '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit,Skill,Agent', '--allowedTools', ...allowed, 'Skill', 'Agent',
+    '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)', 'Edit(**/.claude/**)', 'Agent(isolation:worktree)', 'Agent(isolation:remote)',
+    '--setting-sources', 'project', '--effort', 'high'];
+  const hung = built({ pack });
+  assert.deepEqual(hung.rest, expected(['Read', 'Glob', 'Grep']));
+  assert.equal(hung.prompt, built().prompt + packNote(getPack('superpowers'), 3));
+  assert.deepEqual(built({ pack, sealed: true }).rest, expected([`Read(/${gitBashPath(dir)}/**)`]));
+
+  // 接着原来的对话改：照样带着，那段说明前面说过了
+  const fix = built({ pack, resumeSession: '对话-1' });
+  assert.deepEqual(fix.rest, [...hung.rest, '--resume', '对话-1']);
+  assert.match(fix.prompt, /挂着的 superpowers 还在，照样用。/);
+  assert.doesNotMatch(fix.prompt, /# 这一单挂了/);
+
+  // 别家挂不了；文件夹没了就不跑，不能当成没挂照跑
+  for (const kind of ['codex', 'gemini']) assert.deepEqual(built({ pack }, kind).args, built({}, kind).args, kind);
+  fs.rmSync(dir, { recursive: true });
+  assert.throws(() => built({ pack }), /superpowers 已经去掉了/);
 });
 
 test('封住的审查单没派出去：单独放改动的文件夹跟着删干净；平时的审查单照旧', async (t) => {
