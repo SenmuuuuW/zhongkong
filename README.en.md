@@ -38,6 +38,13 @@ Are several AIs better than one? Sometimes. Sometimes you just pay a few times m
 
 Compare a few and each project builds its own record: which jobs one AI can handle, and which are worth a formation.
 
+<table><tr>
+<td width="50%"><img src="docs/score-solo.webp" alt="Scorecard: one AI was enough for this job. Both sides got it right; write-review-fix cost 2.3 times as much and added nothing" width="100%"></td>
+<td width="50%"><img src="docs/score-harness.webp" alt="Scorecard: careful was worth the money. It cost 1.5 times as much as one AI, but one AI missed a real bug and careful didn’t" width="100%"></td>
+</tr></table>
+
+Both scorecards are real, one match each, on a small bookkeeping project we use for testing. On the left, importing a bank statement: both sides got it right, so the extra money bought nothing. On the right, exporting the ledger to a spreadsheet: one AI alone wrote code that could overwrite the ledger itself, and the side carrying an outside harness blocked it. (careful is a tiny example we wrote, with just two skills.)
+
 ## Day to day
 
 You talk to the project manager, who splits up the work, assigns it and checks what comes back. The back-end engineer, the reviewer, the copywriter and the rest do their parts. It works for software, research and writing.
