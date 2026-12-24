@@ -19,6 +19,7 @@ window.formationMatch = (host) => {
   const plans = () => host.data()?.formations || [];
   const planNamed = (name) => plans().find((f) => f.name === name) || null;
   const once = (n) => Math.round(n * 10) / 10;
+  const tail = (name) => name.replace(/(?<=\w)$/, ' '); // 前面是标点的，只在后面留
   const gap = (name) => name.replace(/^(?=\w)|(?<=\w)$/g, ' '); // 英文名字和两边的中文之间留个空
   const alike = (n) => Math.abs(n - 1) <= 0.05; // 几倍四舍五入以后就是 1 倍
   // 两边摆在一起比，十几万的也留一位小数，不然看不出差多少
@@ -255,12 +256,12 @@ window.formationMatch = (host) => {
     const last = (Array.isArray(r.last) ? r.last : []).map((x) => ({ a, b })[x] || '');
     // 没分出高下的不算比过，那唯一的一场不是眼前这场
     if (r.played === 1 && m.status === 'done' && m.verdict && !['none', 'unclear'].includes(m.verdict.kind)) return { last, a, bits: [['第一次比，先当参考。']] };
-    const counts = [[r.aBetter, a === SOLO ? `${a}就够` : `${a}更好`], [r.bBetter, `${b}更好`], [r.same, '差不多']].filter(([n]) => num(n));
-    const cost = !num(r.costTimes) ? [] : alike(r.costTimes) ? [['花的钱差不多。']] : [[`${b}平均要花 `], [`${once(r.costTimes)} 倍`, true], ['的钱。']];
+    const counts = [[r.aBetter, a === SOLO ? `${a}就够` : `${tail(a)}更好`], [r.bBetter, `${tail(b)}更好`], [r.same, '差不多']].filter(([n]) => num(n));
+    const cost = !num(r.costTimes) ? [] : alike(r.costTimes) ? [['花的钱差不多。']] : [[`${tail(b)}平均要花 `], [`${once(r.costTimes)} 倍`, true], ['的钱。']];
     return {
       last, a,
       bits: [
-        ...(project ? [['在 '], [project, true], [' 里，']] : []), [`${a}和${b}比过 `], [String(r.played), true], [' 场'],
+        ...(project ? [['在 '], [project, true], [' 里，']] : []), [`${tail(a)}和${gap(b)}比过 `], [String(r.played), true], [' 场'],
         ...counts.flatMap(([n, say], i) => [[`${i ? '，' : '：'}${say} `], [String(n), true], [' 场']]), ['。'], ...cost,
       ],
     };
@@ -311,7 +312,7 @@ window.formationMatch = (host) => {
   function recordEl(m) {
     const r = recordOf(m, words(m.project));
     if (!r) return null;
-    const told = r.last.map((name) => (name ? `${name}更好` : '差不多')).join('、');
+    const told = r.last.map((name) => (name ? `${tail(name)}更好` : '差不多')).join('、');
     return h(
       'div',
       { class: 'vs-record' },
