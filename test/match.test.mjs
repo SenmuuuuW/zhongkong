@@ -323,6 +323,20 @@ test('补的那份没开成、中途停掉、开到一半断了：单挑的副�
   assert.equal(f.R.getMatch(alone).status, 'stopped');
   intact('停掉补的那一局');
 
+  // 补的那份的记录坏了（写到一半断电）：没叫停的接着等，叫停了就停得下来，单挑还回去
+  const torn = more(f, run);
+  assert.ok(await until(() => f.calls().length === 4), '补的那份没开始写');
+  const { runId } = f.R.getMatch(torn).sides[1];
+  const kept = fs.readFileSync(f.R.runFile(runId));
+  fs.writeFileSync(f.R.runFile(runId), '');
+  f.tick();
+  assert.equal(f.R.getMatch(torn).status, 'running');
+  f.zk(['match', 'stop', torn]);
+  assert.deepEqual([f.R.getMatch(torn).status, f.R.getMatch(torn).settled], ['stopped', true]);
+  fs.writeFileSync(f.R.runFile(runId), kept);
+  f.zk(['run', 'stop', runId]);
+  intact('补的那份记录坏了，停掉');
+
   // 开场的进程断在半路：补的那份还没建；建出来了，副本要清
   const cut = (patch, b) => {
     const next = f.C.newId('match');
@@ -371,6 +385,14 @@ test('拿不来比的说清原因：收过的、不要了的、还在跑的、�
   no(/找不到这一局/, { id: 'run-0101-000000-abcd' });
   no(/不能和自己比/, { b: '单挑' });
   no(/--check 写得不对/, { args: ['--check', '测试'] });
+  // 单挑那份这会儿读不出改动、什么都没改：开了也收不了它，先拦下
+  const inCopy = (name) => path.join(run.worktree, name);
+  fs.renameSync(inCopy('b.txt'), path.join(f.root, 'b.txt'));
+  no(/单挑那份没有改出任何东西，没法拿来比/);
+  fs.renameSync(path.join(f.root, 'b.txt'), inCopy('b.txt'));
+  f.initRepo(inCopy('里面的仓库'));
+  no(/没有开场。单挑那份.*没法拿来比/);
+  fs.rmSync(inCopy('里面的仓库'), { recursive: true, force: true });
 
   // 同时点两下「开始比」只开得了一场
   slow(f);
