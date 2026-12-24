@@ -370,6 +370,10 @@ test('派活单后面那一段：先看 using- 开头的，说明太长的截短
   const note = packNote({ name: 'ecc', agents: [{ name: 'reviewer', description: '挑毛病' }],
     skills: [...skills, { name: 'using-ecc', description: '先看' }, { name: 'by-hand', description: '手动', manual: true }] }, 3);
   assert.match(note, /^\n\n# 这一单挂了 ecc\n[^]*\n1\. 先用 Skill 工具打开 ecc:using-ecc/);
+  // superpowers 里 using-git-worktrees 排在 using-superpowers 前面，要认同名的那个；都不同名就不点名
+  const guide = (...names) => packNote({ name: 'superpowers', agents: [], skills: names.map((name) => ({ name, description: '看' })) }, 3);
+  assert.match(guide('using-git-worktrees', 'using-superpowers'), /\n1\. 先用 Skill 工具打开 superpowers:using-superpowers，/);
+  assert.match(guide('using-git-worktrees', 'using-other'), /\n1\. 动手之前/);
   for (const words of [/跑命令、开新副本、提交、推送、联网、问用户的，这里都做不到：跳过/, /冲突的，照派活单和规矩/, /同时最多 3 个/, /\n\n它的分身：\n- ecc:reviewer：挑毛病$/]) assert.match(note, words);
   assert.doesNotMatch(note, /by-hand/);
   const size = (s) => [...s].length;
