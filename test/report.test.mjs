@@ -156,6 +156,36 @@ test('报表页：按期禁用补写按钮，重画、翻期、重进不重复�
   assert.deepEqual(p.messages, []);
 });
 
+test('报表页：三家都不能写时说明在等额度，补写按钮保持禁用，恢复后轮询改回正在写', async () => {
+  const p = reportPage(() => {
+    Object.assign(p.daily, { status: 'copy', textRetryAt: Date.now(), waitingForQuota: true });
+    return { ...p.daily };
+  });
+  const waiting = '三家现在都没额度，等恢复了会自动补上，不用管它。';
+  const normal = '算好后会自动显示，稍等片刻。';
+  const subtitle = () => p.all('rp-head-t')[0].kids.find((el) => el.tag === 'p').text;
+  const recent = p.reports[2];
+  Object.assign(recent, { status: 'cfo', waitingForQuota: true });
+  await p.open(recent);
+  assert.equal(subtitle(), waiting);
+  assert.equal(p.button(), undefined);
+  recent.waitingForQuota = false;
+  await p.poll();
+  assert.equal(subtitle(), normal);
+
+  await p.open(p.daily);
+  await p.button().onclick();
+  assert.equal(subtitle(), waiting);
+  assert.equal(p.button().text, '在等额度');
+  assert.equal(p.button().disabled, true);
+  p.daily.waitingForQuota = false;
+  await p.poll();
+  assert.equal(subtitle(), normal);
+  assert.equal(p.button().text, '正在写…');
+  assert.equal(p.button().disabled, true);
+  assert.equal(p.posts.length, 1);
+});
+
 test('最近 7 天补写出错用页面提示，409 跟进真实进度，晚到的读取不覆盖补写，旧周报只读', async () => {
   const pending = Promise.withResolvers();
   const p = reportPage(() => {

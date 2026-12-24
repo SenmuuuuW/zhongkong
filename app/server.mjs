@@ -11,7 +11,7 @@ import { startMeeting, getMeeting, listMeetings, followUp, shutdownMeetings } fr
 import * as history from '../lib/history.mjs';
 import { runFreezeReminders } from '../lib/freeze.mjs';
 import { startTaskPlan, taskPlanResult } from '../lib/task-plan.mjs';
-import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, retryReportText } from '../lib/finance.mjs';
+import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, reportWaitingForQuota, retryReportText } from '../lib/finance.mjs';
 import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../lib/ledger.mjs';
 import { readProjectParts, readTaskParts } from '../lib/task-parts.mjs';
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
@@ -342,6 +342,8 @@ export function dispatchReport(role, id, prompt) {
   return runZk(['role', role, financeDir, '-'], { cwd: financeDir, input: prompt, env: { ...process.env, ZK_FINANCE_JOB: id } });
 }
 
+const reportResponse = (report) => ({ ...report, waitingForQuota: reportWaitingForQuota(report) });
+
 // 「看改动」：{ diff, tree, files }。副本还在、还没处理的才有 tree 和 files，读不出来就抛错
 async function jobDiff(job) {
   if (job.mode === 'review' && job.diffFile) return { diff: C.readText(job.diffFile, '（找不到改动记录文件）') };
@@ -549,14 +551,14 @@ async function handleApi(req, res, url) {
       return send(res, 200, { items: listReports(kind) });
     }
     const report = parts.length === 4 && getReport(parts[2], parts[3]);
-    return report ? send(res, 200, report) : send(res, 404, { error: '这一期没有报表' });
+    return report ? send(res, 200, reportResponse(report)) : send(res, 404, { error: '这一期没有报表' });
   }
   if (method === 'POST' && parts[1] === 'reports' && parts.length === 5 && parts[4] === 'retry') {
     try {
       const report = retryReportText(parts[2], parts[3]);
       try { resolveFixedHealthInbox(); } catch {}
       invalidateHealthCache();
-      return send(res, 200, report);
+      return send(res, 200, reportResponse(report));
     } catch (e) {
       if (e instanceof C.LockBusyError) return send(res, 409, { error: e.message });
       return send(res, e.status || 500, { error: e.status ? e.message : '没能开始补写，请稍后重试' });
