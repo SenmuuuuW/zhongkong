@@ -732,6 +732,8 @@ test('命令里认局号：zk run --task 归到任务，局号换成那一局所
     `zk run show ${run}`,
     // 停一局只认局号，后面误写的 --task 不算
     `zk run stop ${run} --task t9`,
+    // 补一份来比的不写 --task，算到单挑那一局的任务
+    `zk match --from ${run} 写审改 --max-tokens 100000`,
     // 分号后面的另一段命令也要认
     `echo 好; zk wait ${run}`,
     `cd /tmp;zk run show ${run}`,

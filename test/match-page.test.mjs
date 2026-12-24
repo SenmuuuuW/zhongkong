@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { shieldKind } from '../lib/shield.mjs';
 import { api, until } from './fixture.mjs';
-import { JUDGE, judgeText, setup } from './formation-fixture.mjs';
+import { HOLD, JUDGE, judgeText, release, setup } from './formation-fixture.mjs';
 
 const ENV = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'ZK_SESSION', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]));
 
-async function page(t) {
+async function page(t, before = '') {
   // 每次写的都不一样：收下一场以后再比一场，照样改得出东西
-  const f = await setup(t, { look: JUDGE(), codex: "fs.writeFileSync('b.txt', '写好了' + process.pid); done();" });
+  const f = await setup(t, { look: JUDGE(), codex: `${before}\nfs.writeFileSync('b.txt', '写好了' + process.pid); done();` });
   fs.writeFileSync(path.join(f.home, 'judge.txt'), judgeText(0, 0));
   // 后台就在这个进程里，它起的命令跟着用这个进程的环境：主目录指到临时目录
   Object.assign(process.env, { HOME: f.root, USERPROFILE: f.root, CODEX_HOME: path.join(f.root, '.codex') });
@@ -41,7 +41,7 @@ async function page(t) {
     return { code, ...body };
   };
   const { treeOf } = await f.mod('copy-diff');
-  return { ...f, post, matches: () => get(''),
+  return { ...f, request, noPath, clean, post, matches: () => get(''),
     draft: (a, b, task = 't1') => get(`/draft?${new URLSearchParams({ project: '甲', task, a, b })}`),
     start: (more) => post('/api/matches', { project: '甲', task: 't1', a: '写审改', b: '单挑', brief: '做个小功能', ...more }),
     act: (id, action, body) => post(`/api/matches/${id}/${action}`, body),
@@ -127,4 +127,86 @@ test('比一场：开打前说清楚，走完有成绩单；没收成两边都�
   assert.equal(gone.code, 200, gone.error);
   assert.deepEqual([f.copies(second.id), (await f.matches()).matches[0].outcome], [[false, false], 'discarded']);
   assert.equal((await f.act('match-0101-000000-abcd', 'stop')).code, 404);
+});
+
+test('先单挑再补一份：哪一局能比、草稿、开场、收下都从页面走；连点两下只开一场；停掉以后单挑那份回到它自己那一局去收', async (t) => {
+  const f = await page(t, `if (fs.existsSync(require('node:path').join(__dirname, 'slow'))) { ${HOLD} }`);
+  f.allow('测试', '0');
+  f.auto();
+  const at = path.join(f.project, 'src', 'a.txt');
+  const solo = async (task) => {
+    const r = await f.post('/api/runs', { project: '甲', task, formation: '单挑', brief: `改 ${at}，做个小功能`, checks: ['测试'] });
+    assert.equal(r.code, 200, r.error);
+    assert.ok(await until(() => f.R.getRun(r.id)?.settled, 30000), '单挑没走完');
+    return f.R.getRun(r.id);
+  };
+  const draft = async (from, b) => {
+    const { code, body } = await f.request(`/api/matches/draft?${new URLSearchParams({ from, b })}`);
+    f.noPath(body);
+    for (const text of [body.why, body.error]) if (text) f.clean(text);
+    return { code, ...body };
+  };
+  // 两个列表上，每一局能不能比：[/api/runs 说的, /api/formations 说的]
+  const canMatch = async (id) => Promise.all(['/api/runs?project=甲&task=t1', '/api/formations']
+    .map(async (url) => (await f.request(encodeURI(url))).body.runs.find((r) => r.id === id).canMatch));
+  const start = (from, more) => f.post('/api/matches', { from, b: '写审改', ...more });
+
+  const run = await solo('t1');
+  assert.deepEqual([run.status, await canMatch(run.id)], ['done', [true, true]]);
+  const d = await draft(run.id, '写审改');
+  assert.deepEqual([d.ok, d.why, d.from, d.brief, d.checks, d.same], [true, '', run.id, `改 ${path.join('src', 'a.txt')}，做个小功能`,
+    { auto: true, names: ['测试'], self: false, shield: shieldKind(), open: [] }, { role: '后端大师', engine: 'codex', model: f.C.getJob(run.steps[0].jobId).model }]);
+  assert.deepEqual(d.sides.map((s) => [s.key, s.formation, s.seats.map((x) => x.cast.engine), s.runs, s.avgFresh, s.blocked, s.done, s.fresh]),
+    [['a', '单挑', ['codex'], 1, 70, '', true, 70], ['b', '写审改', ['codex', 'claude'], 0, null, '', undefined, undefined]]);
+  assert.deepEqual([d.estimate, d.judge, d.maxTokens], [null, null, 3000000], '没跑过的估不出来，单挑花过的不算在内');
+  const swarm = await draft(run.id, '蜂群');
+  assert.deepEqual([swarm.ok, swarm.sides[1].blocked === swarm.why], [false, true]);
+  assert.match(swarm.why, /只有 Claude Code 写得了/);
+  assert.equal((await draft('run-0101-000000-abcd', '写审改')).code, 404);
+  for (const [more, code, why] of [[{ b: '单挑' }, 400, /不能和自己比/], [{ b: '没有的' }, 400, /怎么做只能选/], [{ maxTokens: -1 }, 400, /正整数/], [{ b: '蜂群' }, 409, /只有 Claude Code 写得了/]]) {
+    const r = await start(run.id, more);
+    assert.equal(r.code, code, r.error);
+    assert.match(r.error, why);
+  }
+
+  const [opened, refused] = (await Promise.all([start(run.id, { maxTokens: 500000 }), start(run.id)])).sort((a, b) => a.code - b.code);
+  assert.deepEqual([opened.code, opened.notes, refused.code, f.R.readMatches().length], [200, [], 409, 1], opened.error);
+  assert.deepEqual(await canMatch(run.id), [false, false]);
+  const m = await f.finished(opened.id);
+  assert.deepEqual([m.status, m.reused, m.sides.map((s) => [s.formation, s.runId === run.id, s.state, s.fresh, s.checks]), m.sides[0].ms],
+    ['done', 'a', [['单挑', true, 'done', 70, { passed: 1, total: 1 }], ['写审改', false, 'done', 80, { passed: 1, total: 1 }]], Date.parse(run.ended) - Date.parse(run.started)], m.reason);
+  const again = await start(run.id);
+  assert.deepEqual([again.code, again.error], [409, '这一局已经比过一场了，去成绩单上收。']);
+  const done = await f.act(opened.id, 'adopt', { side: 'b', seen: await f.seen(opened.id, 'b') });
+  assert.equal(done.code, 200, done.error);
+  assert.match(done.message, /另一份清掉了/);
+  assert.deepEqual([f.copies(opened.id), f.task().status, await canMatch(run.id)], [[false, false], 'done', [false, false]]);
+  assert.match((await draft(run.id, '写审改')).why, /已经不要了/);
+
+  // 都跑过了：只算还要再花的，就是补的那份加裁判
+  f.C.addTask('甲', { title: '另一件', who: 'backend' });
+  const second = await solo('t2');
+  const next = await draft(second.id, '写审改');
+  assert.deepEqual([next.ok, next.estimate, next.judge], [true, 90, 10], next.why);
+
+  // 停掉：成绩单上不再管单挑那份，它自己那一局照旧能收
+  fs.writeFileSync(path.join(f.home, 'slow'), '');
+  const wrote = f.calls().length;
+  const { id, error } = await start(second.id);
+  assert.ok(await until(() => f.calls().length > wrote), '补的那份没开始写：' + error);
+  const busy = await f.post(`/api/runs/${second.id}/adopt`, { seen: 'x' });
+  assert.deepEqual([busy.code, busy.error], [409, '这一局在比试里，去成绩单上收。']);
+  assert.equal((await f.act(id, 'stop')).code, 200);
+  const stopped = await f.finished(id);
+  assert.deepEqual([stopped.status, stopped.reused, stopped.outcome, f.C.loadTasks('甲').tasks.find((x) => x.id === 't2').status], ['stopped', 'a', null, 'review']);
+  const wrong = await f.act(id, 'adopt', { side: 'a' });
+  assert.deepEqual([wrong.code, wrong.error], [409, '这一场没比成。单挑那份没动，去它自己那一局收下或者不要。']);
+  const cleared = await f.act(id, 'discard');
+  assert.equal(cleared.code, 200, cleared.error);
+  assert.match(cleared.message, /^补的那份清掉了.*单挑那份没动/);
+  assert.deepEqual([f.copies(id), (await f.matches()).matches[0].outcome], [[true, false], 'discarded']);
+  release(f);
+  const kept = await f.post(`/api/runs/${second.id}/adopt`, { seen: await f.seen(id, 'a') });
+  assert.equal(kept.code, 200, kept.error);
+  assert.equal(f.copies(id)[0], false);
 });
