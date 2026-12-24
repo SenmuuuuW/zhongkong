@@ -8,7 +8,8 @@
 // 任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
 // host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，pin 把台上定在这一局，show 把某一局放上台；
-// versus 拿这个阵型去比一比，sheetOf 这一局在比试里的话、怎么打开它的成绩单（没装上「比一比」就没有这两个）
+// versus 拿这个阵型去比一比，compare 拿做完的这一局去比，soloSaid 这个项目以前比出来的一句话，
+// sheetOf 这一局在比试里的话、怎么打开它的成绩单（没装上「比一比」就没有这几个）
 window.formationOpen = (host) => {
   const { RUN_ST, num, words, markEl, stepsOf, seatOf, doOf, askState, wroteSteps, dropText } = window.runsView;
 
@@ -107,8 +108,12 @@ window.formationOpen = (host) => {
       const { passed, total } = run.receipt?.checks || {};
       const ask = !told && total > 0 && passed === total ? '自动验收过了。收之前，这几处还要你看一眼：' : '收之前，这几处要你看一眼：';
       const drop = dropText(run);
+      // 做好的单挑：不放心就补一份来比，这份不用重做
+      const doubt = enabled && run.canMatch && host.compare
+        ? { say: `这份不用重做，再补一份来比。${host.soloSaid(run.project)}`, btn: { key: 'compare', text: '再来一份比比', off: !!busy, go: () => host.compare(run) } }
+        : null;
       return {
-        id, job: job?.id, error, list, mark: must ? 'warn' : 'ok', more: drop && `收下以后，${drop}。`,
+        id, job: job?.id, error, list, mark: must ? 'warn' : 'ok', more: drop && `收下以后，${drop}。`, doubt,
         say: !list.length ? '验收都过了，可以直接收下' : must ? ask : '改动看过了，这几处没问题就收下：',
         btns: [
           { ...lookBtn, cls: must ? 'primary' : '' },
@@ -144,6 +149,7 @@ window.formationOpen = (host) => {
       v.beside ? h('div', { class: 'fm-acts-row' }, btns, say) : say,
       v.list?.length ? h('ul', { class: 'run-look' }, v.list.map((x) => h('li', { text: x }))) : null,
       !v.beside && btns.length ? h('div', { class: 'fm-acts-row' }, btns) : null,
+      v.doubt ? h('div', { class: 'fm-doubt' }, h('p', {}, h('b', { text: '不放心？' }), v.doubt.say), btnEl(v.doubt.btn)) : null,
       v.more ? h('p', { text: v.more }) : null,
       v.error ? h('p', { class: 'form-error', role: 'alert', text: v.error }) : null,
     ];
@@ -376,8 +382,12 @@ window.formationOpen = (host) => {
   wire($('formationDlg'), () => back('open'));
 
   function openDlg(name, plan) {
-    openJob($('formationDlg'), {
-      id: 'fmDlg', title: `按「${name}」开打`, none: '还没有项目。先建一个，加上要做的任务，再回来开打。',
+    openJob($('formationDlg'), { id: 'fmDlg', title: `按「${name}」开打`, ...jobOf(name, plan) });
+  }
+  // 开一局要的那几样。「先单挑」（formation-match.js）也用这一份
+  function jobOf(name, plan) {
+    return {
+      none: '还没有项目。先建一个，加上要做的任务，再回来开打。',
       name, go: ['开打', '正在开…'], quit: '先不开了？', told: '开打了。',
       url: (project, task) => `/api/runs/draft?project=${enc(project)}&task=${enc(task.id)}&formation=${enc(name)}`,
       path: '/api/runs', more: () => ({ formation: name }),
@@ -386,7 +396,7 @@ window.formationOpen = (host) => {
         : task?.status === 'blocked' && task.jobs?.length ? `这件之前做到一半停了。只记着的话，要跟${pmName()}说一声，让它重新开。`
           : `「开打」马上开始。「只记着」现在不花额度，以后派这件活就按「${name}」来。`),
       show: (id) => host.show(id, name),
-    });
+    };
   }
 
   // 挑项目、挑任务、改派活单、「更多」，再发出去。it 是「开打」和「比一比」各自不一样的：
@@ -394,7 +404,8 @@ window.formationOpen = (host) => {
   // quit 改过又要关时问什么，told 开好了说什么，url 草稿的地址（阵型还没挑齐时是空的，先说 hold 那句），path、more 发到哪、另外带什么，
   // loops 靠验收命令判对错的是哪个阵型，each 「最多花多少」前面加的字，tip 按钮上面那句提示，show 开好的放上台，
   // top、foot 各放一块自己的（有 foot 的，「让它自己跑测试」跟在它下面，没有的放在「更多」里验收命令下面），drawn 有变化时跟着画。
-  // 回一个 again：换了阵型，再问一次草稿
+  // set 是任务已经定好了的（拿做好的那一份来比）：回 { project, task }，不挑任务、不改派活单，只问还要再花多少。
+  // 回两个：again 换了阵型，再问一次草稿；swap 关掉这个、换开另一个，派活单改过的先问
   function openJob(dlg, it) {
     const me = (now = { dlg, leave });
     const none = !S.projects.length;
@@ -411,6 +422,7 @@ window.formationOpen = (host) => {
     let turn = 0; // 换了项目或任务就加一，晚到的结果认得出
     let busy = ''; // 正在开是 open，正在记是 save
     let sent = 0; // busy 的是哪一次（turn）点的：换去看别的任务了，就不是眼前这件
+    if (it.set) ({ project, task } = it.set());
     const still = (mine) => now === me && mine === turn;
     const sending = () => !!busy && sent === turn;
     const edited = () => !!draft && !sending() && brief.value !== filled; // 正在发的字已经交上去了，不算
@@ -433,7 +445,7 @@ window.formationOpen = (host) => {
     const extra = h(
       'div',
       { class: 'fs-body' },
-      cmds,
+      it.set ? null : cmds,
       it.foot ? null : own.el,
       h('label', { class: 'field' }, h('span', { text: `${it.each || ''}最多花多少（单位是万），到了就停` }), most),
     );
@@ -441,10 +453,10 @@ window.formationOpen = (host) => {
       'details',
       // 它在弹窗最下面，展开了要滚到看得见
       { class: 'fold-sect fm-more', ontoggle: () => more.open && extra.scrollIntoView?.({ block: 'nearest' }) },
-      h('summary', { class: 'fold-h' }, h('span', { text: '更多：验收命令、最多花多少' }), icon('chev', 'i fold-chev')),
+      h('summary', { class: 'fold-h' }, h('span', { text: it.set ? '更多：最多花多少' : '更多：验收命令、最多花多少' }), icon('chev', 'i fold-chev')),
       extra,
     );
-    const work = h('div', {}, who, h('label', { class: 'field' }, h('span', { text: '派活单（写清要做什么，可以改）' }), brief), more);
+    const work = h('div', {}, it.set ? null : [who, h('label', { class: 'field' }, h('span', { text: '派活单（写清要做什么，可以改）' }), brief)], more);
     const why = h('div', { class: 'warn', id: `${it.id}Why` });
     const tip = h('p', { class: 'fm-note' });
     const said = h('p', { role: 'alert' });
@@ -488,7 +500,7 @@ window.formationOpen = (host) => {
     }
     function drawn() {
       const max = cap();
-      it.drawn?.({ draft: stale ? null : draft, busy: !!busy, max: max > 0 ? max : draft?.maxTokens, self: runsSelf(draft?.checks) });
+      it.drawn?.({ project, draft: stale ? null : draft, busy: !!busy, max: max > 0 ? max : draft?.maxTokens, self: runsSelf(draft?.checks) });
     }
     function drawTasks() {
       btns = (tasks || []).map((t) => h(
@@ -529,8 +541,8 @@ window.formationOpen = (host) => {
       work.hidden = !draft;
       why.textContent = stale ? '' : words(draft?.why);
       why.hidden = !why.textContent;
-      fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(again)) : empty(it.url(project, task) ? '正在准备派活单…' : it.hold));
-      own.show(project, draft?.checks);
+      fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(again)) : empty(!it.url(project, task) ? it.hold : it.set ? '正在算还要再花多少…' : '正在准备派活单…'));
+      if (!it.set) own.show(project, draft?.checks); // 这份照做好的那份来，这里开关不了
       const form = formOf();
       if (draft && form !== drew) {
         drew = form;
@@ -612,10 +624,11 @@ window.formationOpen = (host) => {
         return;
       }
       drawDraft();
-      if (!held) work.scrollIntoView?.({ block: 'nearest' }); // 窗口矮的时候它在列表下面，看不见
+      if (!held && !it.set) work.scrollIntoView?.({ block: 'nearest' }); // 窗口矮的时候它在列表下面，看不见
     }
     function again() {
       if (now !== me) return;
+      if (it.set) ({ project, task } = it.set());
       if (task) readDraft(!!draft);
       else sync();
     }
@@ -639,9 +652,11 @@ window.formationOpen = (host) => {
       project = next;
       read();
     }
-    async function leave() {
+    async function leave(next) {
       if (edited() && !(await lose(it.quit, '丢掉，关掉'))) return;
-      if (now === me) shut();
+      if (now !== me) return;
+      shut();
+      next?.();
     }
 
     // 只记着：把选中的阵型写进这件任务的 formation，不开局
@@ -702,9 +717,9 @@ window.formationOpen = (host) => {
       const mine = turn;
       const title = firstLine(task.title, 24);
       const body = {
-        project, task: task.id, ...it.more(), brief: brief.value,
+        ...(it.set ? it.more() : { project, task: task.id, ...it.more(), brief: brief.value }),
         ...(max ? { maxTokens: max } : {}),
-        ...(boxes.length ? { checks: picked } : {}),
+        ...(boxes.length && !it.set ? { checks: picked } : {}),
       };
       busy = 'open';
       sent = mine;
@@ -739,7 +754,7 @@ window.formationOpen = (host) => {
         { class: 'fm-dlg-body' },
         none
           ? h('p', { class: 'dlg-text', text: it.none })
-          : [it.top, h('label', { class: 'field' }, h('span', { text: '哪个项目' }), select), list, wait, work],
+          : [it.top, ...(it.set ? [] : [h('label', { class: 'field' }, h('span', { text: '哪个项目' }), select), list]), wait, work],
       ),
       h(
         'div',
@@ -748,7 +763,7 @@ window.formationOpen = (host) => {
         h(
           'div',
           { class: 'dlg-actions' },
-          h('button', { class: 'btn', type: 'button', text: '取消', onclick: leave }),
+          h('button', { class: 'btn', type: 'button', text: '取消', onclick: () => leave() }),
           none
             ? h('button', {
               class: 'btn primary', type: 'button', text: '新建项目',
@@ -762,14 +777,15 @@ window.formationOpen = (host) => {
       ),
     ));
     dlg.showModal();
-    if (!none) read();
-    return { again };
+    if (!none) (it.set ? again : read)();
+    return { again, swap: leave };
   }
 
   return {
     draw,
     wire,
     openJob,
+    jobOf,
     reset() {
       at = '';
     },

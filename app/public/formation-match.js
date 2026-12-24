@@ -1,13 +1,14 @@
 'use strict';
-// 「比一比」：一件正好要做的活，两种阵型各做一份，出一张成绩单，收下赢的那份。formations.js 里只留调用。
+// 「比一比」：先单挑，做完不放心，再补一份别的阵型来比，出一张成绩单，收下赢的那份。formations.js 里只留调用。
 // 1. 成绩单：在比的写两边做到哪了，比完写谁赢了、差在哪；占舞台的位置，看改动、收下、都不要都在上面。
-// 2. 开比的弹窗：挑两种阵型。挑任务、改派活单那一大块和「开打」共用（formation-open.js 的 openJob）。
+// 2. 开比的弹窗有三种样子（open 挑一种）：手上有做好的单挑，就拿它来比，只补另一份（openFrom）；没有，就先单挑（openFirst）；
+//    等不及的，两种一起开（openBoth）。挑任务、改派活单那一大块和「开打」共用（formation-open.js 的 openJob）。
 // 3. 存成图片：照成绩单用 canvas 画一张，默认不带任务名和项目名。
 // 4. 「最近几局」里同一场的两局合成一行，阵型卡片底下那句战绩。
 // 谁赢了、那两句话怎么说，都是后台算好的（/api/matches 的 verdict），这里不自己判。任务名、裁判的话、原因都是别处写来的字，一律当纯文字放。
 
 // host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，data 阵型页手上的数据，show 把单独一局放上台；
-// wire、openJob 是「开打」弹窗那一套；attach 打开「挂一套外面的」，没有就不放那一片
+// wire、openJob、jobOf 是「开打」弹窗那一套；attach 打开「挂一套外面的」，没有就不放那一片
 window.formationMatch = (host) => {
   const { num, words, markEl } = window.runsView;
   const SOLO = '单挑'; // 有它的时候它总在左边（a），别的都跟它比
@@ -77,7 +78,10 @@ window.formationMatch = (host) => {
   let waiting = null; // 刚开好、还没读回来的那一场
 
   const byId = (id) => c.matches.find((m) => m.id === id) || null;
-  const ofRun = (run) => c.matches.find((m) => m.id === run?.match || m.sides.some((s) => s.runId && s.runId === run?.id)) || null;
+  // 拿做好的那一份来比（reused），没比成就还给它自己：它照旧单独收，不归那一场管
+  const over = (m) => !live(m) && !m.verdict;
+  const isBack = (m, s) => m.reused === s.key && over(m);
+  const ofRun = (run) => c.matches.find((m) => m.sides.some((s) => s.runId && s.runId === run?.id && !isBack(m, s))) || null;
   function onStage() {
     if (away) return null;
     const mine = byId(picked);
@@ -166,7 +170,8 @@ window.formationMatch = (host) => {
   }
   const which = (m) => (words(m.taskTitle) ? `任务：${firstLine(m.taskTitle, 40)}` : `项目：${words(m.project)}`);
   async function stop(m) {
-    if (!(await sure(m, 'vs:stop', '停下这一场？', `${which(m)}\n两边已经写好的会留着，这一场不会接着比。`, '停下'))) return;
+    const kept = m.reused ? `「${sideOf(m, m.reused).formation}」那份不动，照样能收。补的这份不会接着做。` : '两边已经写好的会留着，这一场不会接着比。';
+    if (!(await sure(m, 'vs:stop', '停下这一场？', `${which(m)}\n${kept}`, '停下'))) return;
     act(m, 'stop', 'stop', undefined, (told) => ({ stopped: told || STOPPING }));
   }
   async function discard(m) {
@@ -190,9 +195,11 @@ window.formationMatch = (host) => {
 
   // ---------- 成绩单上写什么 ----------
   // 页面和图片都从这里拿，两边写的一样
+  const sideOf = (m, key) => m.sides.find((s) => s.key === key);
   const wonBy = (m) => (m.status === 'done' && m.verdict?.winner) || null;
   const outOf = (m, s) => !live(m) && ['failed', 'stopped'].includes(s.state);
   function headline(m) {
+    if (m.status === 'running' && m.reused) return ['正在比', `${tail(sideOf(m, m.reused).formation)}那份是现成的，正在补${gap(m.sides.find((s) => s.key !== m.reused).formation)}这份。`];
     if (m.status === 'running') return ['正在比', '两边各做各的，都做完了在这里看谁赢。'];
     if (m.status === 'judging') return ['两份都写好了', '裁判在看，不告诉他哪份是谁做的。'];
     if (m.verdict) return [words(m.verdict.title) || '比完了', words(m.verdict.detail)];
@@ -217,6 +224,7 @@ window.formationMatch = (host) => {
       if (!say) return '正在准备';
       return num(s.step.total) > 1 ? `第 ${s.step.n} 步，共 ${s.step.total} 步：${say}` : say === '写' ? '正在写' : say;
     }
+    if (m.reused === s.key) return '先做好的那份';
     if (s.state === 'done') return live(m) ? '做完了' : '';
     return words(s.note) || (s.state === 'stopped' ? '停下了' : '没做成');
   }
@@ -361,11 +369,19 @@ window.formationMatch = (host) => {
       const say = said || (outcome === 'adopted' ? `已经收下${name ? `「${name}」这份` : ''}，改动在项目里。` : '两份都不要了，改动清掉了。');
       return [row([h('p', { class: 'vs-done' }, outcome === 'adopted' ? markEl('ok') : null, h('b', { text: say }))], [shotBtn])];
     }
+    // 没比成：先做好的那份还给它自己了，去它那里收
+    const own = m.sides.find((s) => isBack(m, s) && s.runId);
     // 赢的放前面。没派出去过的、一个文件都没改的，没什么可看
-    const sides = m.sides.filter((s) => s.jobId && s.files?.count !== 0).sort((x, y) => (y.key === wonBy(m)) - (x.key === wonBy(m)));
+    const sides = own ? [] : m.sides.filter((s) => s.jobId && s.files?.count !== 0).sort((x, y) => (y.key === wonBy(m)) - (x.key === wonBy(m)));
     const talk = sides.find((s) => s.key === near) || sides.find((s) => s.key === wonBy(m));
     const list = (talk ? told?.[talk.key] || talk.look || [] : []).map(words).filter(Boolean);
     const ok = !!talk && !!seen[talk.key];
+    if (own) {
+      return [row([
+        btnEl({ key: 'vs:own', text: `去收${gap(own.formation)}那份`, cls: 'primary', go: () => host.show(own.runId, own.formation) }),
+        h('span', { text: '那份没动过，照样能收，也能再拿来比。' }),
+      ])];
+    }
     return [
       row(sides.map((s) => btnEl(sideBtn(m, s, busy))), [
         shotBtn,
@@ -385,8 +401,8 @@ window.formationMatch = (host) => {
     const d = host.data();
     const btn = $('fmMatchBtn');
     btn.disabled = !d?.enabled;
-    btn.title = d && !d.enabled ? '要先在设置里打开「派一次活，自己走完」，才能比。' : '一件活，两种阵型各做一份，收下赢的那份';
-    if (dlg.open) paintPick();
+    btn.title = d && !d.enabled ? '要先在设置里打开「派一次活，自己走完」，才能比。' : '先单挑。做完不放心，再补一份来比，收下好的那份';
+    if (dlg.open) paint();
     const m = d ? onStage() : null;
     el.hidden = !m;
     if (!m) return false;
@@ -423,42 +439,112 @@ window.formationMatch = (host) => {
   let job = null;
   let top = null;
   let foot = null;
-  let now = {}; // 挑任务那一块现在怎样：draft 照这两个阵型算的草稿（还没读到是 null）、busy 正在开、max 每一边最多花多少、self 能不能自己跑测试
+  let now = {}; // 弹窗里现在怎样：project 哪个项目、draft 照这两个阵型算的草稿（还没读到是 null）、busy 正在开、max 最多花多少、self 能不能自己跑测试
+  let base = null; // 拿哪一局做好的单挑来比。别的样子是 null
+  let paint = () => {}; // 开着的是哪种样子，就画哪种
+  const wish = new Map(); // 「先单挑」开出来的局 → 当时想拿谁来比，做完了先站上它
   host.wire(dlg, () => back(from));
 
+  const solo = () => (planNamed(SOLO) ? SOLO : plans()[0]?.name || '');
+  // 做好了、还没收的单挑，新的在前
+  const ready = () => (host.data()?.runs || []).filter((r) => r.canMatch);
+  // 没说拿谁来比：写审改，没有它、开不了它，就用第一种能开的
+  function rival() {
+    const can = plans().filter((f) => f.name !== solo() && !words(f.blocked));
+    return (can.find((f) => f.name === '写审改') || can[0])?.name || '';
+  }
+
+  // name 是想拿谁来比，没点名是空的
   function open(name = '', opener = '#fmMatchBtn') {
-    const solo = planNamed(SOLO) ? SOLO : plans()[0]?.name || '';
-    pair = [solo, name === solo ? '' : name];
-    slot = 1;
+    const want = name === solo() ? '' : name;
     // 开着的时候又挂好了一套外面的：换上它，任务和派活单不动
-    if (dlg.open) {
-      paintPick();
-      return job.again();
+    if (dlg.open && paint === paintPick) {
+      pair[1] = want;
+      slot = 1;
+      paint();
+      job.again();
+      return;
     }
     from = opener;
+    const [run] = ready();
+    if (run) openFrom(run, want);
+    else if (planNamed(SOLO)) openFirst(want);
+    else openBoth(want);
+  }
+  function begin(draw) {
     now = {};
     top = h('div', { class: 'vs-pick' });
     foot = h('div', { class: 'vs-same' });
-    paintPick();
-    job = host.openJob(dlg, {
-      id: 'vsDlg', title: '比一比', none: '还没有项目。先建一个，加上要做的任务，再回来比。',
-      go: ['开始比', '正在开…'], quit: '先不比了？', told: '比上了。', each: '每一边',
-      url: (project, task) => (pair.every(Boolean) ? `/api/matches/draft?project=${enc(project)}&task=${enc(task.id)}&a=${enc(pair[0])}&b=${enc(pair[1])}` : ''),
-      hold: '先在上面挑好两种阵型。',
-      path: '/api/matches', more: () => ({ a: pair[0], b: pair[1] }),
-      loops: () => pair.find((x) => planNamed(x)?.steps.some((s) => s.do === 'check')) || '',
-      tip: (task) => (!pair.every(Boolean) ? '再挑一种阵型，就能比了。' : task ? '' : '挑一件正好要做的活，比完收下赢的那份，活也就做完了。'),
+    paint = draw;
+    paint();
+    return {
+      id: 'vsDlg', top, path: '/api/matches', go: ['开始比', '正在开…'], quit: '先不比了？', told: '比上了。',
       // 这件任务已经在跑：可能是一场，也可能是单独一局
       show(id) {
         if (!/^match-/.test(id)) return host.show(id);
         from = '.vs-say';
         choose(id);
       },
-      top, foot,
       drawn(x) {
         now = x;
-        paintPick();
+        paint();
       },
+    };
+  }
+
+  // 先单挑：只花 1 份用量
+  function openFirst(name) {
+    base = null;
+    const draw = () => {
+      const say = soloSaid(now.project);
+      host.put(top, [name, say, !!now.busy], () => [
+        h('p', {}, '先让一个 AI 做一份，只花 1 份用量。做完看着不放心，再', ...(name ? ['拿', h('b', { text: `「${name}」` })] : ['补一份']), '来比，这份直接算一边，不用重做。'),
+        say ? h('p', {}, say) : null,
+        h('p', {}, h('button', { class: 'link', type: 'button', 'data-fold': 'vs:both', disabled: !!now.busy, text: '等不及，两种一起开', onclick: () => job.swap(() => openBoth(name)) })),
+      ]);
+    };
+    const more = begin(draw);
+    top.className = 'vs-first';
+    const plan = planNamed(SOLO);
+    job = host.openJob(dlg, {
+      ...more, ...host.jobOf(SOLO, plan), title: '先单挑一份', name: '', go: ['先单挑', '正在开…'], told: '开打了。做完在这里收，不放心再补一份来比。',
+      tip: (task) => (task ? '' : '挑一件正好要做的活。'),
+      show(id) {
+        if (name) wish.set(id, name);
+        host.show(id, SOLO);
+      },
+    });
+  }
+  // 拿做好的那一份来比：任务、派活单、起点、写的人都照它，只补另一份
+  function openFrom(run, name = '') {
+    base = run;
+    const want = name || wish.get(run.id) || '';
+    pair = [words(run.formation), want && want !== run.formation ? want : rival()];
+    slot = 1;
+    const more = begin(paintPick);
+    job = host.openJob(dlg, {
+      ...more, title: '再来一份比比', foot, each: '这一份',
+      set: () => ({ project: words(base.project), task: { id: base.taskId, title: words(base.taskTitle) || '这件活' } }),
+      url: () => (pair[1] ? `/api/matches/draft?from=${enc(base.id)}&b=${enc(pair[1])}` : ''),
+      hold: '先在上面挑一种打法。',
+      more: () => ({ from: base.id, b: pair[1] }),
+      loops: () => '', // 验收命令照做好的那份，这里改不了
+      tip: () => '',
+    });
+  }
+  // 两种一起开：两份都从头做
+  function openBoth(name) {
+    base = null;
+    pair = [solo(), name];
+    slot = 1;
+    const more = begin(paintPick);
+    job = host.openJob(dlg, {
+      ...more, title: '两种一起开', foot, none: '还没有项目。先建一个，加上要做的任务，再回来比。', each: '每一边',
+      url: (project, task) => (pair.every(Boolean) ? `/api/matches/draft?project=${enc(project)}&task=${enc(task.id)}&a=${enc(pair[0])}&b=${enc(pair[1])}` : ''),
+      hold: '先在上面挑好两种阵型。',
+      more: () => ({ a: pair[0], b: pair[1] }),
+      loops: () => pair.find((x) => planNamed(x)?.steps.some((s) => s.do === 'check')) || '',
+      tip: (task) => (!pair.every(Boolean) ? '再挑一种阵型，就能比了。' : task ? '' : '挑一件正好要做的活，比完收下赢的那份，活也就做完了。'),
     });
   }
   function pick(name) {
@@ -484,8 +570,13 @@ window.formationMatch = (host) => {
       ran: !runs ? '还没跑过' : `你这里跑过 ${runs} 局，${avg ? `平均 ${costText(avg)}` : '用量记录不全'}`,
     };
   }
+  // 做好的那份：是哪件活、花了多少
+  function doneCard() {
+    const cost = num(now.draft?.sides?.[0]?.fresh) || num(base.cost?.fresh);
+    return { name: pair[0], line: words(base.taskTitle) || '没挂任务', ran: `已经做好了${cost ? `，花了 ${costText(cost)}` : ''}`, blocked: '' };
+  }
   function paintPick() {
-    const cards = pair.map((name) => (name ? cardOf(name) : null));
+    const cards = [base ? doneCard() : pair[0] ? cardOf(pair[0]) : null, pair[1] ? cardOf(pair[1]) : null];
     const rest = plans().filter((f) => !pair.includes(f.name)).map((f) => ({ name: f.name, line: words(f.line), out: !!f.external, blocked: words(f.blocked) }));
     const busy = !!now.busy;
     const cardEl = (x, i) => h(
@@ -500,8 +591,18 @@ window.formationMatch = (host) => {
       x ? [h('b', { text: x.name }), h('span', { text: x.line }), h('small', { text: x.ran }), x.blocked ? h('small', { class: 'fm-blocked', text: x.blocked }) : null]
         : [h('b', { text: '跟谁比？' }), h('span', { text: '点下面的一种，它就站到这边。' })],
     );
-    host.put(top, [cards, rest, slot, busy], () => [
-      h('div', { class: 'vs-pair', role: 'group', 'aria-label': '谁和谁比：选一张卡，再点下面的阵型换掉它' }, cardEl(cards[0], 0), h('i', { 'aria-hidden': 'true', text: '对' }), cardEl(cards[1], 1)),
+    // 手上不止一份做好的：挑哪一份
+    const mine = base ? ready() : [];
+    const others = mine.length > 1 ? mine.map((r) => [r.id, `${firstLine(words(r.taskTitle) || '没挂任务', 40)}（${words(r.project)}）`]) : [];
+    const doneEl = (x) => h('div', { class: 'vs-card is-done', role: 'group', 'aria-label': `${x.name}，${x.ran}` },
+      h('b', { text: x.name }), h('span', { text: x.line }), h('small', {}, markEl('ok'), h('span', { text: x.ran })));
+    host.put(top, [cards, rest, slot, busy, base?.id, others], () => [
+      others.length
+        ? h('label', { class: 'field' }, h('span', { text: '拿哪一份来比' }), h('select', { 'data-fold': 'vs:base', disabled: busy, onchange: (e) => rebase(e.currentTarget.value) },
+          others.map(([id, text]) => h('option', { value: id, text, selected: id === base.id }))))
+        : null,
+      h('div', { class: 'vs-pair', role: 'group', 'aria-label': base ? '做好的那份，和要补的这份' : '谁和谁比：选一张卡，再点下面的阵型换掉它' },
+        base ? doneEl(cards[0]) : cardEl(cards[0], 0), h('i', { 'aria-hidden': 'true', text: '对' }), cardEl(cards[1], 1)),
       h('div', { class: 'vs-chips', role: 'group', 'aria-label': '能换上去的阵型' },
         rest.map((x) => h('button', {
           class: `vs-chip${x.out ? ' is-out' : ''}${x.blocked ? ' is-blocked' : ''}`, type: 'button', 'data-fold': `vs:chip:${x.name}`, disabled: busy,
@@ -511,6 +612,7 @@ window.formationMatch = (host) => {
     ]);
 
     const { draft, max, self } = now;
+    if (base) return paintCost(draft, max);
     const { role, engine } = draft?.same || {};
     const who = words(role) && ENGINE_NAME[engine] ? `${words(role)}（${ENGINE_NAME[engine]}）` : words(role) || ENGINE_NAME[engine];
     const same = ['起点', '派活单', who, draft?.checks?.auto && draft.checks.names?.length ? '验收命令' : ''].filter(Boolean).join('、') + (self ? '，都能自己跑测试' : '');
@@ -521,6 +623,28 @@ window.formationMatch = (host) => {
       guess ? h('p', {}, '按你以前跑过的算，这一场大约花 ', h('b', { text: tokenText(guess) }), '。比完收下赢的那份，活也就做完了。')
         : h('p', {}, '有一边没跑过，估不出来', num(max) ? ['，每一边最多花 ', h('b', { text: tokenText(max) })] : null, '。'),
     ] : []));
+  }
+
+  function rebase(id) {
+    const run = ready().find((r) => r.id === id);
+    if (!run || now.busy) return;
+    base = run;
+    paint();
+    job.again();
+  }
+  // 还要再花多少，和这两种以前在这个项目里比出来的结果
+  function paintCost(draft, max) {
+    const [, b] = pair;
+    const guess = num(draft?.estimate);
+    const parts = [[b, num(draft?.sides?.[1]?.avgFresh)], ['裁判', num(draft?.judge)]].filter(([, n]) => n);
+    const past = recordOf({ project: words(base.project), sides: pair.map((formation) => ({ formation })) });
+    foot.hidden = !draft && !past;
+    host.put(foot, [pair, guess, parts, max, !!draft, past], () => [
+      !draft ? null : guess
+        ? h('p', {}, '做好的那份不用重做。再花大约 ', h('b', { text: costText(guess) }), parts.length > 1 ? `：${parts.map(([who, n]) => `${tail(who)}${who === '裁判' ? ' ' : ''}${costText(n)}`).join('，')}。` : '。')
+        : h('p', {}, `做好的那份不用重做。${tail(b)}还没跑过，估不出来`, num(max) ? ['，最多花 ', h('b', { text: tokenText(max) }), ' 就停'] : null, '。'),
+      past ? h('p', {}, '以前', past.bits.map(([text, strong]) => (strong ? h('b', { text }) : text))) : null,
+    ]);
   }
 
   // ---------- 存成图片 ----------
@@ -776,9 +900,22 @@ window.formationMatch = (host) => {
     ].filter(Boolean).join('，');
   }
 
+  // 这个项目里单挑和别的一共比出来什么样，一句话。没比过是空的
+  function soloSaid(project) {
+    const list = c.record.filter((r) => r.a === SOLO && r.project === project && num(r.played));
+    const [played, enough, better] = ['played', 'aBetter', 'bBetter'].map((key) => list.reduce((n, r) => n + num(r[key]), 0));
+    if (!played) return '';
+    if (played > 1 && enough === played) return `这个项目比过 ${played} 场，每场都是单挑就够了。`;
+    return `这个项目比过 ${played} 场${enough ? `，${enough} 场单挑就够了` : ''}${better ? `，${better} 场别的做得更好` : ''}。`;
+  }
+
   $('fmMatchBtn').addEventListener('click', () => open());
   return {
-    load, enter, leave, draw, mix, rowOf, rowEl, against, tally, open,
+    load, enter, leave, draw, mix, rowOf, rowEl, against, tally, open, soloSaid,
+    compare(run) {
+      from = fold('act:compare');
+      openFrom(run);
+    },
     sheetOf(run) {
       const m = ofRun(run);
       return m && (() => choose(m.id));

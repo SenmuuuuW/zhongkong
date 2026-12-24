@@ -573,10 +573,13 @@
 
   const acts = window.formationOpen({
     put, render, reload, pin, show,
-    ...(window.formationMatch ? { versus: (name) => match.open(name, '[data-fold="act:versus"]'), sheetOf: (run) => match.sheetOf(run) } : {}),
+    ...(window.formationMatch ? {
+      versus: (name) => match.open(name, '[data-fold="act:versus"]'), sheetOf: (run) => match.sheetOf(run),
+      compare: (run) => match.compare(run), soloSaid: (project) => match.soloSaid(project),
+    } : {}),
   });
   const match = window.formationMatch?.({
-    put, render, reload, show, data: () => c.data, wire: acts.wire, openJob: acts.openJob, attach: window.formationAdd ? () => adder.open(true) : null,
+    put, render, reload, show, data: () => c.data, wire: acts.wire, openJob: acts.openJob, jobOf: acts.jobOf, attach: window.formationAdd ? () => adder.open(true) : null,
   });
   // 加好了：重新读，台上直接是它
   const adder = window.formationAdd?.({
