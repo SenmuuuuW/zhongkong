@@ -7,7 +7,7 @@
 (() => {
   const home = window.yggHome, scene = window.yggScene;
   if (!home?.ok) return;
-  const { el, button, part, top, waitCard, stopBtn, quotaBars, rootState, ripe, runs, lay, ask, tell, where, setWho, ENGS } = home.parts;
+  const { el, button, part, top, waitCard, stopBtn, quotaBars, rootState, ripe, nods, runs, lay, ask, tell, where, setWho, ENGS } = home.parts;
   const root = document.documentElement, app = document.querySelector('.app');
   const layer = el('div'); layer.id = 'yggProj';
   const say = button('yg-say', ''), sub = el('p'), head = el('header', 'yg-head', say, sub), talk = el('div', 'yg-talk'), tags = el('div', 'yg-tags');
@@ -64,8 +64,10 @@
 
   // ---------- 名字 ----------
   const label = (L) => (L.kind === 'task' ? short(L.name, 13) : L.name);
+  const nodOf = (id) => nods().find((r) => r.project === T.project && r.taskId === id); // 这件活的图纸在等你点头
+  function goLimb(L) { const r = L.kind === 'task' && nodOf(L.id); if (r) return views.formations.show(r); choose({ kind: L.kind, id: L.id }); } // 等点头的直接去「阵型」页那一局
   function tag(kind, L, i) {
-    const b = button('yg-tag', '', () => choose(kind === 'limb' ? (L.kind === 'task' ? { kind: 'task', id: L.id } : { kind: L.kind, id: L.id }) : { kind, i })); b.append(el('b', '', kind === 'limb' ? label(L) : kind === 'root' ? ENGINE_NAME[ENGS[i]] : pmName()), el('span'));
+    const b = button('yg-tag', '', () => (kind === 'limb' ? goLimb(L) : choose({ kind, i }))); b.append(el('b', '', kind === 'limb' ? label(L) : kind === 'root' ? ENGINE_NAME[ENGS[i]] : pmName()), el('span'));
     b.dataset.kind = kind; if (kind === 'root') b.classList.add('yg-root'); if (L) b.dataset.what = L.kind; if (L?.kind === 'task') b.title = L.name;
     const at = () => (kind === 'limb' ? { kind, i: limbs.indexOf(L) } : { kind, i: i ?? 0 });
     b.onpointerenter = () => point(at()); b.onpointerleave = () => point(null); b.onfocus = () => { if (b.matches(':focus-visible')) point(at()); }; b.onblur = () => point(null); return b;
@@ -75,8 +77,10 @@
 
   // ---------- 现在有什么事 ----------
   function waits(p) {
-    const out = ripe().filter((r) => r.project === p.name).map((r) => ({ key: `run:${r.id}`, run: r, job: (r.steps || []).filter((s) => s?.seat === 'writer' && s.last).map((s) => s.last).at(-1), title: short(r.taskTitle || task(r.taskId)?.title, 40), task: r.taskId }));
-    for (const it of openInbox()) if (it.project === p.name && !String(it.key || '').startsWith('claude-wait:')) out.push({ key: `in:${it.id}`, it, title: it.title || '待处理事项', task: jobById(it.jobId)?.taskId || it.taskId || null });
+    const mine = (r) => r.project === p.name, name = (r) => short(r.taskTitle || task(r.taskId)?.title, 40), nod = nods().filter(mine);
+    const out = nod.map((r) => ({ key: `ask:${r.id}`, nod: r, title: name(r), task: r.taskId }));
+    out.push(...ripe().filter(mine).map((r) => ({ key: `run:${r.id}`, run: r, job: window.runsView.keptJob(r), title: name(r), task: r.taskId })));
+    for (const it of openInbox()) if (it.project === p.name && !String(it.key || '').startsWith('claude-wait:') && !nod.some((r) => String(it.key || '').includes(r.id))) out.push({ key: `in:${it.id}`, it, title: it.title || '待处理事项', task: jobById(it.jobId)?.taskId || it.taskId || null });
     for (const a of p.approvals || []) out.push({ key: `ap:${a.session || ''}`, ap: a, title: `${pmName()}${inMainApp('里')}等你批准`, task: null });
     for (const t of T.tasks) if (t.who === 'user' && (t.status === 'doing' || isReady(t))) out.push({ key: `u:${t.id}`, own: t, title: t.title, task: t.id });
     for (const w of out) if (!limbs.some((L) => L.id === w.task)) w.task = limbs.find((L) => L.ts?.some((t) => t.id === w.task))?.id || null;
@@ -86,7 +90,7 @@
   function state(t) { // 枝头那一行小字
     const js = taskJobs(t), run = js.filter((j) => j.status === 'running'), wait = js.find((j) => j.status === 'queued'), lastJob = js.at(-1), who = whoLabel(t.who), r = runs().find((q) => q.project === T.project && q.taskId === t.id && q.status === 'running');
     if (run.length) return ['run', `${[...new Set(run.map(jobWorkerName))].join('、')} · ${dur(run[0].started)}`];
-    if (r) return ['run', '正在验'];
+    if (r) return nods().includes(r) ? ['wait', '等你点头'] : ['run', '正在验'];
     if (wait) return ['', queueText(wait)];
     if (t.status === 'blocked') return ['bad', '已卡住'];
     if (lastJob && !lastJob.outcome && !lastJob.retriedBy && !lastJob.substitutedBy && (lastJob.needsHuman || lastJob.status === 'failed' || lastJob.status === 'lost') && t.status !== 'todo') return ['bad', '没做成'];
@@ -109,7 +113,7 @@
       if (L.kind === 'rest') { put(L.tag, w.length ? 'wait' : 'off', w.length ? `${w.length} 件等你` : '排在后面'); continue; }
       const [st, text] = state(L.t), last = L.jobs.at(-1);
       for (const j of L.jobs) if (jobById(j.id)?.status === 'running') lit.set(j.id, 2);
-      if (w.length) { lit.set(last.id, 3); put(L.tag, 'wait', w[0].run ? '做完了，等你收' : w[0].own ? '要你来做' : '等你'); } else { put(L.tag, st, text); if (st === 'run' && !L.jobs.some((j) => lit.has(j.id))) lit.set(last.id, 2); if (st === 'bad') lit.set(last.id, 4); }
+      if (w.length) { lit.set(last.id, 3); put(L.tag, 'wait', w[0].nod ? '等你点头' : w[0].run ? '做完了，等你收' : w[0].own ? '要你来做' : '等你'); } else { put(L.tag, st, text); if (st === 'run' && !L.jobs.some((j) => lit.has(j.id))) lit.set(last.id, 2); if (st === 'bad') lit.set(last.id, 4); }
     }
     ENGS.forEach((k, i) => { const [st, text] = rootState(k); put(roots[i], st, text); });
     const free = W.filter((w) => !w.task), act = mainAction(p); trunk.firstChild.textContent = pmName();
@@ -135,7 +139,7 @@
   function relight() { sync(); }
   const when = (t) => (Date.now() - t < DAY ? ago(new Date(t).toISOString()) : `${new Date(t).getMonth() + 1} 月 ${new Date(t).getDate()} 日`);
   function card(w, p) {
-    if (w.it || w.run) return waitCard({ ...w, job: w.job });
+    if (w.it || w.run || w.nod) return waitCard({ ...w, job: w.job });
     if (w.ap) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', `${w.ap.message ? `${firstLine(w.ap.message, 120)}。` : ''}${inMainApp('里')}点批准，它就接着做。`));
     return el('article', 'yg-wait', el('b', '', '这件要你来做'), w.own.desc ? el('p', 'yg-detail', w.own.desc) : null, el('div', 'yg-acts', userDoneBtn(p.name, w.own)));
   }
@@ -144,7 +148,7 @@
     const r = roleForWho(t.who); const redo = t.status === 'blocked' || thrown(t);
     if (!(redo ? !taskJobs(t).some(live) && !runs().some((q) => q.project === p.name && q.taskId === t.id && q.status === 'running') : t.status === 'todo' && isReady(t)) || r?.mode !== 'write') return null;
     const list = S.formations?.length ? S.formations : ['单挑'], pick = list.includes(formation) ? formation : list.includes(t.formation) ? t.formation : list[0];
-    const ways = el('div', 'yg-ways', list.map((f) => { const b = button(f === pick ? 'on' : '', f, () => { formation = f; sync(true); }); b.setAttribute('aria-pressed', String(f === pick)); return b; })); ways.setAttribute('role', 'group'); ways.setAttribute('aria-label', '怎么打');
+    const ways = el('div', 'yg-ways', list.map((f) => { const b = button(f === pick ? 'on' : '', f, () => { formation = f; sync(true); }); b.setAttribute('aria-pressed', String(f === pick)); b.title = window.runsView.hardOf(f); return b; })); ways.setAttribute('role', 'group'); ways.setAttribute('aria-label', '怎么打');
     const go = button('btn primary', busy === t.id ? '正在开…' : redo ? '重新开工' : '开工', () => begin(t, p, pick)); go.disabled = busy === t.id;
     return part('怎么打', ways, el('div', 'yg-acts', go), err ? el('p', 'form-error', err) : null);
   }
@@ -209,9 +213,9 @@
   layer.addEventListener('pointerleave', () => { leaf = null; tip.hidden = true; over = null; point(null); sync(); });
   layer.addEventListener('click', (e) => {
     if (!bare(e)) return; const q = scene.pickLeaf(e.clientX, e.clientY); from = null; if (q && task(q.id)) { tip.hidden = true; return choose({ kind: 'task', id: q.id }); }
-    const at = scene.pick(e.clientX, e.clientY), L = at?.kind === 'limb' ? limbs[at.i] : null; choose(L ? { kind: L.kind, id: L.id } : at ? { kind: at.kind, i: at.i } : null);
+    const at = scene.pick(e.clientX, e.clientY), L = at?.kind === 'limb' ? limbs[at.i] : null; if (L) goLimb(L); else choose(at ? { kind: at.kind, i: at.i } : null);
   });
-  say.onclick = () => { const w = waits(currentProject())[0]; if (!w) return; picked = null; const L = limbs.find((q) => q.id === w.task); choose(L ? { kind: L.kind, id: L.id } : { kind: 'trunk', i: 0 }); };
+  say.onclick = () => { const w = waits(currentProject())[0]; if (!w) return; if (w.nod) return views.formations.show(w.nod); picked = null; const L = limbs.find((q) => q.id === w.task); choose(L ? { kind: L.kind, id: L.id } : { kind: 'trunk', i: 0 }); };
   const sheet = document.getElementById('jobDetail'); // 外派记录那张单子，开着时盖住右边
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && here() && sheet.hidden && picked && !document.querySelector('dialog[open]') && !e.isComposing) close(); });
 

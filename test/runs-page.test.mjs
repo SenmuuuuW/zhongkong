@@ -366,6 +366,8 @@ const RUN = {
   receipt: { look: ['动了测试文件'], text: FULL_TEXT },
 };
 const DONE = { ...RUN, status: 'done', ended: '2026-12-22T08:12:03.000Z', cost: { ...RUN.cost, running: 0 } };
+// 每种阵型难在哪，/api/formations 给的（只列用得到的两个字段）
+const HARD = [{ name: '单挑', hard: '不难，直接做' }, { name: '写审改', hard: '错不起' }, { name: '循环', hard: '改来改去老不对' }, { name: '蜂群', hard: '活太大，拆得开' }];
 
 const okJson = (body) => ({ ok: true, status: 200, json: async () => body });
 const settle = async () => {
@@ -373,12 +375,13 @@ const settle = async () => {
 };
 
 // runs：/api/runs 这次回哪几局，null 是没有这个接口（404），中途改 state.runs 就换；给函数就按地址回，能晚点再回。
-// asked 记下问过的地址，clock 是页面上的钟。点「保存」改的是 state.tasks，saved 记下发了什么
+// asked 记下问过的地址，clock 是页面上的钟。点「保存」改的是 state.tasks，给一局回话的不改什么，saved 记下发了什么。
+// state.formations 是阵型名单里每一种难在哪
 function runsHarness(runs, files = FILES) {
   const asked = [];
   const saved = [];
   const copy = (v) => JSON.parse(JSON.stringify(v));
-  const state = { runs, tasks: [copy(TASK)] };
+  const state = { runs, tasks: [copy(TASK)], formations: HARD, reads: 0 };
   const h = createHarness({
     files,
     fetchImpl: async (url, opts = {}) => {
@@ -386,8 +389,13 @@ function runsHarness(runs, files = FILES) {
       if (opts.method === 'POST') {
         const body = JSON.parse(opts.body);
         saved.push([u, body]);
+        if (u.startsWith('/api/runs/')) return okJson({ ok: true, message: '收到，马上去办' });
         Object.assign(state.tasks.find((t) => u.endsWith('/' + t.id)), body);
         return okJson({});
+      }
+      if (u === '/api/formations') {
+        state.reads += 1;
+        return state.formations ? okJson({ formations: copy(state.formations) }) : { ok: false, status: 404, json: async () => ({ error: '没有这个接口' }) };
       }
       if (u === '/api/projects/甲/tasks') return okJson({ type: 'code', tasks: copy(state.tasks) });
       if (!u.startsWith('/api/runs')) return okJson({ events: [], context: [], tasks: [] });
@@ -548,10 +556,11 @@ test('五种步骤状态：从左到右一步一格，记号形状各不同；�
 });
 
 test('循环：一步叫一轮，格子里写过了几条，标出最好的、撤掉的、不算数的；没验过的不写', async () => {
-  const round = (step, state, more) => ({ step, seat: 'writer', jobId: state === 'skipped' ? null : `cx-${step}`, state, ...more });
+  const round = (step, state, more) => ({ step, do: step === 1 ? 'write' : 'again', seat: 'writer', jobId: state === 'skipped' ? null : `cx-${step}`, state, ...more });
   const score = (passed, total) => ({ checks: { passed: Number(passed === total), total: 1 }, tests: { passed, total } });
+  const plan = [{ n: 1, do: 'write', seats: ['writer'], say: '' }, { n: 2, do: 'check', seats: [], say: '', to: 1 }];
   const show = async (run, steps) => {
-    const h = runsHarness([{ ...run, formation: '循环', steps }]);
+    const h = runsHarness([{ ...run, formation: '循环', plan, steps }]);
     await h.open();
     const all = (sel) => h.box().querySelectorAll(sel);
     return { ...h, all, texts: (sel) => all(sel).map(h.textOf) };
@@ -585,6 +594,88 @@ test('蜂群：格子里写带了几个分身、做完几个；没列全的只�
   assert.deepEqual(await cell({ clones }), ['第 1 步 后端大师 正在做 带了 3 个分身，做完 2 个 用量 70 万']);
   assert.deepEqual(await cell({ clones, clonesMore: 5 }), ['第 1 步 后端大师 正在做 带了 8 个分身 用量 70 万']);
   assert.deepEqual(await cell({}), ['第 1 步 后端大师 正在做 用量 70 万']);
+  // 探路的分身只看不动手
+  assert.deepEqual(await cell({ do: 'scout', clones }), ['第 1 步 后端大师 正在做 派了 3 个分身去看，看完 2 个 用量 70 万']);
+});
+
+test('各写一份的写是谁那份、验收过了几条、选中了哪份；一件一件做的写第几件', async () => {
+  const cells = async (run) => {
+    const h = runsHarness([{ ...RUN, ...run, cost: { fresh: 0 } }]);
+    await h.open();
+    return h.box().querySelectorAll('.run-step').map(h.textOf);
+  };
+  const seatNames = { writer: '甲', writer2: '乙', reviewer: '裁判' };
+  const seats = { writer: { role: '后端大师' }, writer2: { role: '项目经理' }, reviewer: { role: '审查官' } };
+  const race = (step, seat, copy) => ({ step, do: 'race', seat, jobId: `cx-${step}`, state: 'done', copy });
+  assert.deepEqual(await cells({ formation: '赛马', seats, seatNames, picked: { step: 2, why: '过得多' }, steps: [
+    race(1, 'writer', { passed: 2, total: 3, picked: false }), race(2, 'writer2', { passed: 3, total: 3, picked: true }), { step: 3, do: 'pick', seat: 'reviewer', jobId: 'cc-3', state: 'done' },
+  ] }), ['甲那份 后端大师 做完了 验收过了 2 / 3', '乙那份 项目经理 做完了 验收过了 3 / 3 选中了', '第 3 步 审查官 做完了']);
+
+  const one = (step, act, item, state) => ({ step, do: act, item, seat: act === 'review' ? 'reviewer' : 'writer', jobId: null, state });
+  assert.deepEqual(await cells({ formation: '逐件', items: ['改首页', '改文案'], steps: [one(1, 'write', 1, 'done'), one(2, 'review', 1, 'done'), one(3, 'write', 2, 'running')] }),
+    ['第 1 件「写」 后端大师 做完了', '第 1 件「审」 审查官 做完了', '第 2 件「写」 后端大师 正在做']);
+});
+
+test('图纸画好了，等你点头：面板里摊开全文；照做、补一句、不做，各发各的；回过话就不再问', async () => {
+  const PAPER = '做成以后：首页多一个按钮\n\n  不做：<img src=x onerror=alert(1)>';
+  const ASK = {
+    ...RUN, formation: '图纸', receipt: null, seats: { reader: { role: '审查官' }, writer: { role: '后端大师' } },
+    plan: [{ n: 1, do: 'plan', seats: ['reader'], say: '' }, { n: 2, do: 'ok', seats: [], say: '' }, { n: 3, do: 'write', seats: ['writer'], say: '' }],
+    steps: [{ step: 1, do: 'plan', seat: 'reader', jobId: 'gm-1', state: 'done' }, { step: 2, do: 'ok', state: 'planned' }, { step: 3, do: 'write', seat: 'writer', jobId: null, state: 'planned' }],
+    waiting: { step: 2, text: PAPER },
+  };
+  const url = `/api/runs/${ASK.id}/answer`;
+  const start = async () => {
+    const h = runsHarness([ASK]);
+    await h.open();
+    const ask = () => h.box().querySelector('.run-ask');
+    return Object.assign(h, {
+      ask,
+      btns: () => ask().querySelectorAll('button').map(h.textOf),
+      tap: async (text) => {
+        ask().querySelectorAll('button').find((b) => h.textOf(b) === text).fire('click');
+        await settle();
+      },
+    });
+  };
+
+  const h = await start();
+  assert.match(h.textOf(h.box().querySelector('.run-head')), /^图纸 等你点头 /, '不写正在跑');
+  assert.deepEqual(h.box().querySelectorAll('.run-step').map(h.textOf), ['第 1 步 审查官 做完了 用量 70 万', '第 2 步 你 等你点头', '第 3 步 后端大师 还没开始']);
+  assert.equal(h.ask().querySelector('pre').textContent, PAPER, '换行和缩进都在，尖括号只当文字');
+  assert.equal(h.ask().querySelectorAll('img').length, 0);
+  assert.deepEqual(h.btns(), ['照这个做', '补一句再做', '不做了']);
+  await h.tap('照这个做');
+  assert.deepEqual(h.saved, [[url, { go: true, note: '', step: 2 }]]);
+  assert.deepEqual([h.btns(), h.textOf(h.ask().querySelector('.run-ask-told'))], [[], '收到，马上去办']);
+
+  const more = await start();
+  await more.tap('补一句再做');
+  const line = () => more.ask().querySelector('input');
+  assert.equal(more.doc.activeElement, line(), '点开就能写');
+  await more.tap('就这么做');
+  assert.deepEqual([more.saved, more.textOf(more.ask().querySelector('.form-error'))], [[], '先写一句。不用补的话，点「不补了」。']);
+  line().value = '按钮放左边';
+  line().fire('input');
+  more.touch();
+  await more.tick(6000);
+  assert.equal(line().value, '按钮放左边', '写到一半刷新，字还在');
+  await more.tap('就这么做');
+  assert.deepEqual(more.saved, [[url, { go: true, note: '按钮放左边', step: 2 }]]);
+
+  const no = await start();
+  const sure = async (yes) => {
+    await no.tap('不做了');
+    const d = no.$('confirmDlg');
+    assert.deepEqual([d.open, no.$('confirmTitle').textContent], [true, '这一局不做了？']);
+    d.returnValue = yes ? 'yes' : '';
+    d.close();
+    await settle();
+  };
+  await sure(false);
+  assert.deepEqual(no.saved, [], '先问一句，不答应什么都不发');
+  await sure(true);
+  assert.deepEqual(no.saved, [[url, { go: false, step: 2 }]]);
 });
 
 test('花了多少：不到 1%、还没有数、没有用量记录', async () => {
@@ -820,10 +911,13 @@ async function howHarness(task = {}, formations = ['单挑', '写审改']) {
   });
 }
 
-test('怎么做：在「负责人」下面，每一种都带说明，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
-  const h = await howHarness({}, ['单挑', '写审改', '循环', '蜂群']);
+test('怎么做：在「负责人」下面，每一种都写难在哪，默认项目经理定；总开关关着、旧后台没有这一项时面板和原来一样', async () => {
+  const h = await howHarness({}, ['单挑', '写审改', '循环', '蜂群', '新加的']);
   assert.equal(h.shown(), true);
-  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 一个 AI 从头做到尾', '写审改 写完有人审，有必须改的改一次', '循环 验收没过就换个新对话接着改，最多 4 轮', '蜂群 主将带着几个分身，拆成几块同时写']);
+  assert.deepEqual(h.btns().map(h.textOf), ['项目经理定', '单挑 不难，直接做', '写审改 错不起', '循环 改来改去老不对', '蜂群 活太大，拆得开', '新加的'], '名单里没写难处的只有名字');
+  h.touch();
+  await h.tick(6000);
+  assert.equal(h.state.reads, 1, '读一次存着用');
   assert.equal(h.on(), '项目经理定');
   assert.ok(h.btns().every((b) => b.tagName === 'BUTTON' && b.getAttribute('type') === 'button'), '是按钮，键盘能选');
   const at = (sel) => h.panel.children.indexOf(h.panel.querySelector(sel).parentNode);

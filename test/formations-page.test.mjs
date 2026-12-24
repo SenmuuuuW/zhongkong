@@ -39,21 +39,36 @@ async function server(t) {
   };
 }
 
-test('接口：一局都没有时也给开放的阵型和现在会上场的人，总开关关着也照给；没带通行码不给', async (t) => {
+// 自带的阵型：formations/ 里一个文件一个
+const BUILT_IN = fs.readdirSync(new URL('../formations', import.meta.url)).filter((x) => x.endsWith('.md')).map((x) => x.slice(0, -3)).sort();
+const NONE = { done: 0, avgFresh: null };
+
+test('接口：一局都没有时也给每一个阵型、怎么走、现在会上场的人，总开关关着也照给；没带通行码不给', async (t) => {
   const f = await server(t);
   const model = (id) => f.C.findRole(id).model;
-  const rest = {
-    formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }, { name: '循环', steps: ['write', 'again', 'again', 'again'] }, { name: '蜂群', steps: ['lead'] }],
-    seats: {
+  const check = async (enabled) => {
+    const body = await f.get();
+    assert.deepEqual([body.enabled, body.runs, body.broken], [enabled, [], []]);
+    assert.deepEqual(body.seats, {
       writer: { role: 'backend', name: '后端大师', engine: 'codex', model: model('backend') },
       reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: model('reviewer') },
-    },
-    runs: [],
-    totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null }, 循环: { done: 0, avgFresh: null }, 蜂群: { done: 0, avgFresh: null } },
+    });
+    assert.deepEqual(body.formations.map((p) => p.name).sort(), BUILT_IN);
+    assert.deepEqual(body.totals, Object.fromEntries(BUILT_IN.map((name) => [name, NONE])));
+    // 页面用得到的那几样都在
+    for (const p of body.formations) {
+      assert.ok(p.hard && p.line && p.use && p.avoid && p.gain && p.kind && p.proof.text && p.from.text, p.name);
+      assert.deepEqual([p.mine, typeof p.blocked], [false, 'string'], p.name);
+      const keys = p.seats.map((s) => s.key);
+      assert.ok(p.steps.length && p.steps.every((s) => s.do && s.seats.every((k) => keys.includes(k))), p.name);
+      assert.ok(p.seats.every((s) => typeof s.note === 'string' && (s.cast === null || (s.cast.name && s.cast.engine))), p.name);
+    }
+    const { role, name, engine } = body.formations.find((p) => p.name === '单挑').seats[0].cast;
+    assert.deepEqual([role, name, engine], ['backend', '后端大师', 'codex']);
   };
-  assert.deepEqual(await f.get(), { enabled: true, ...rest });
+  await check(true);
   f.config({ formations: { enabled: false } });
-  assert.deepEqual(await f.get(), { enabled: false, ...rest });
+  await check(false);
   assert.equal((await f.request('/api/formations', 'GET', null, { withToken: false })).code, 403);
 });
 
@@ -131,7 +146,7 @@ test('接口：战绩只数走完的局，平均只用用量记录齐全的算�
   play('done', [null], { formation: '写审改' });
 
   const totals = async () => (await f.get()).totals;
-  const now = { 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null }, 循环: { done: 0, avgFresh: null }, 蜂群: { done: 0, avgFresh: null } };
+  const now = { ...Object.fromEntries(BUILT_IN.map((name) => [name, NONE])), 单挑: { done: 3, avgFresh: 90 }, 写审改: { done: 1, avgFresh: null } };
   assert.deepEqual(await totals(), now);
   assert.deepEqual(await totals(), now, '再问一次还是这个数');
   f.C.updateJob(`cc-${later.id}-0`, { usage: { input: 70, output: 10 } });
@@ -486,31 +501,43 @@ const ROLES = [
 // 每个职位在别家的样子，后台算好的
 const ROLE_AVATARS = { backend: { claude: { avatarUrl: '/avatars/ai-claude-backend.webp' }, gemini: { avatarUrl: '/avatars/ai-gemini-backend.webp' } } };
 const PROJECTS = [{ name: '甲', state: 'idle', dir: '/tmp/a' }, { name: '乙', state: 'idle', dir: '/tmp/b' }];
+// 现在开打会是谁上场
+const WRITER = { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra', queued: false };
+const REVIEWER = { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6', queued: false };
+// 一份阵型，照接口给的样子：seat 是一个位置，act 是一步
+const seat = (key, name, does, cast, more = {}) => ({ key, name, does, clones: false, prefer: null, differs: null, cast, note: '', ...more });
+const act = (n, what, seats = [], more = {}) => ({ n, do: what, seats, say: '', ...more });
+const plan = (name, more) => ({
+  v: 1, name, hard: '难处', line: '怎么打。', use: '用在这种活', avoid: '别用在那种活', gain: '好在这里', proof: { text: '没比过', url: null }, kind: '及格线', from: { text: '自己写的', url: null },
+  seats: [seat('writer', '甲', 'write', WRITER)], steps: [act(1, 'write', ['writer'])], stops: { rounds: null, stale: null, items: null, budget: null, lines: ['走完就停'] }, mine: false, blocked: '', ...more,
+});
+const ONE = plan('单挑', { hard: '不难，直接做', line: '一个 AI 从头做到尾。' });
+const THREE = plan('写审改', {
+  hard: '错不起', line: '一个写，另一个审，再改一次。', kind: '传统框架',
+  seats: [seat('writer', '甲', 'write', WRITER), seat('reviewer', '乙', 'review', REVIEWER)], steps: [act(1, 'write', ['writer']), act(2, 'review', ['reviewer']), act(3, 'fix', ['writer'])],
+});
+const LOOP = plan('循环', { hard: '改来改去老不对', line: '做完就验，没过再改。', kind: '外置 harness', steps: [act(1, 'write', ['writer']), act(2, 'check', [], { to: 1 })], stops: { rounds: 3, stale: 2, items: null, budget: null, lines: [] } });
 const DATA = {
-  enabled: true,
-  formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }],
-  seats: {
-    writer: { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra' },
-    reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6' },
-  },
-  runs: [],
-  totals: { 单挑: { done: 0, avgFresh: null }, 写审改: { done: 0, avgFresh: null } },
+  enabled: true, formations: [ONE, THREE], broken: [], seats: { writer: WRITER, reviewer: REVIEWER }, runs: [],
+  totals: { 单挑: NONE, 写审改: NONE },
 };
+// 写代码那个位置换成别的样子，null 是没有人能上
+const withWriter = (more) => ({ ...DATA, formations: DATA.formations.map((f) => ({ ...f, seats: f.seats.map((s) => (s.key === 'writer' ? { ...s, cast: more && { ...WRITER, ...more } } : s)) })) });
 const LIVE = {
   id: 'run-1222-160000-ab12', project: '甲', taskId: 't2', taskTitle: '正在写的', formation: '写审改', status: 'running', reason: null,
   started: '2026-12-22T08:00:00.000Z', ended: null, maxTokens: 3000000, checks: ['全套测试'],
-  seats: { writer: { role: '后端大师' }, reviewer: { role: '审查官' } },
+  seats: { writer: { role: '后端大师' }, reviewer: { role: '审查官' } }, seatNames: { writer: '甲', reviewer: '乙' }, plan: THREE.steps,
   steps: [
-    { step: 1, seat: 'writer', jobId: 'cx-1', last: 'cx-1', state: 'done', note: null, engine: 'codex', cover: false },
-    { step: 2, seat: 'reviewer', jobId: 'cc-2', last: 'cc-2', state: 'running', note: null, engine: 'claude', cover: false },
-    { step: 3, seat: 'writer', jobId: null, last: null, state: 'planned', note: null, engine: null, cover: false },
+    { step: 1, do: 'write', seat: 'writer', jobId: 'cx-1', last: 'cx-1', state: 'done', note: null, engine: 'codex', cover: false },
+    { step: 2, do: 'review', seat: 'reviewer', jobId: 'cc-2', last: 'cc-2', state: 'running', note: null, engine: 'claude', cover: false },
+    { step: 3, do: 'fix', seat: 'writer', jobId: null, last: null, state: 'planned', note: null, engine: null, cover: false },
   ],
   cost: { fresh: 820000, cached: 9100000, jobs: 2, running: 1, unmetered: 0, byStep: [] },
   receipt: null,
 };
 const SOLO = {
   ...LIVE, id: 'run-1222-140000-cd34', project: '乙', taskId: 't7', taskTitle: '修登录页', formation: '单挑', status: 'done',
-  started: '2026-12-22T06:00:00.000Z', ended: '2026-12-22T06:12:03.000Z', steps: LIVE.steps.slice(0, 1),
+  started: '2026-12-22T06:00:00.000Z', ended: '2026-12-22T06:12:03.000Z', plan: ONE.steps, steps: LIVE.steps.slice(0, 1),
   cost: { fresh: 300000, cached: 0, jobs: 1, running: 0, unmetered: 0, byStep: [] }, receipt: { look: [] },
 };
 // 审的人没返回结果，停在半路；那件任务后来删掉了
@@ -527,17 +554,21 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
 };
 
-// data：/api/formations 这次回什么，null 是没有这个接口（404），中途改 state.data 就换。
+// data：/api/formations 这次回什么，null 是没有这个接口（404），中途改 state.data 就换。别的地址回什么用 reply 定好，sent 是发出去的。
 // went() 是页面叫别处去做的事（看任务、打开设置）。开打、停下、收下的在 test/formation-open.test.mjs
 function pageHarness({ data = DATA } = {}) {
   const asked = [];
+  const sent = [];
+  const replies = new Map();
   const state = { data };
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const h = createHarness({
-    files: ['app.js', 'monitor.js', 'diff-view.js', 'runs.js', 'formation-open.js', 'formations.js'],
-    fetchImpl: async (url) => {
+    files: ['app.js', 'monitor.js', 'diff-view.js', 'runs.js', 'formation-open.js', 'formation-add.js', 'formations.js'],
+    fetchImpl: async (url, { method = 'GET', body } = {}) => {
       const u = decodeURIComponent(String(url));
       asked.push(u);
+      if (method === 'POST') sent.push([u, JSON.parse(body)]);
+      if (replies.has(u)) return replies.get(u);
       return state.data ? okJson(copy(state.data)) : badJson(404, '没有这个接口');
     },
   });
@@ -556,7 +587,18 @@ function pageHarness({ data = DATA } = {}) {
   const all = (sel, root = page) => root.querySelectorAll(sel);
   const texts = (sel, root) => all(sel, root).map(h.textOf);
   return Object.assign(h, {
-    state, page, all, texts,
+    state, page, all, texts, sent,
+    reply: (u, r) => replies.set(u, r),
+    // 替用户答「确定吗」，回来的是问了什么
+    answer: async (yes) => {
+      const d = h.$('confirmDlg');
+      assert.equal(d.open, true, '应该正在问');
+      const title = h.$('confirmTitle').textContent;
+      d.returnValue = yes ? 'yes' : '';
+      d.close();
+      await settle();
+      return title;
+    },
     went: () => JSON.parse(h.run('JSON.stringify(went)')),
     reads: () => asked.filter((u) => u === '/api/formations').length,
     text: (sel, root = page) => h.textOf(root.querySelector(sel)),
@@ -591,29 +633,205 @@ test('左边栏点「阵型」进得来；中控重启、页面重新载入后�
   const html = read('index.html');
   assert.match(html, /id="formationsView" hidden>[\s\S]*?<h1>阵型<\/h1>[\s\S]*?id="fmBody"/);
   assert.match(html, /<dialog id="formationDlg"[^>]*aria-labelledby="fmDlgTitle"/);
+  assert.match(html, /<dialog id="formationAddDlg"[^>]*aria-labelledby="fmAddTitle"/);
+  assert.match(html, /id="formationsView" hidden>[\s\S]*?<button class="btn" id="fmAddBtn" type="button">加一个阵型<\/button>[\s\S]*?id="fmBody"/);
   assert.match(html, /<link rel="stylesheet" href="\/formations\.css"/);
-  const order = ['app', 'monitor', 'runs', 'formation-stage', 'formation-record', 'formation-open', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
+  const order = ['app', 'monitor', 'runs', 'formation-stage', 'formation-record', 'formation-open', 'formation-add', 'formations'].map((f) => html.indexOf(`<script src="/${f}.js">`));
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), '要排在它用到的几个脚本后面');
 });
 
-test('选阵型：后台名单里有的能选，别的写「还没开放」、点不了；名单里多一种，它就变成能选', async () => {
-  const h = pageHarness();
+test('选阵型：后台给几个就列几个，一类一行小标题；卡上写难在哪；自己加的有标签，现在开不了的压暗、写原因、仍点得开', async () => {
+  const mine = plan('新打法', { hard: '怕漏一处', line: '写完自己再改一遍。', kind: '传统框架', mine: true });
+  const shut = { ...LOOP, blocked: '这个项目还没登记验收命令' };
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, shut, THREE, mine] } });
   await h.open();
-  const open = () => h.all('.fm-card').filter((b) => !b.disabled).map(h.textOf);
-  const later = () => h.all('.fm-card').filter((b) => b.disabled);
-  assert.deepEqual(open(), ['单挑 一个 AI 从头做到尾。 适合：不难的活，先用它。', '写审改 一个写，一个审，再改一次。 适合：错不起的活。']);
-  assert.deepEqual(later().map(h.textOf), [
-    '循环 还没开放 做完就查，不行再改。', '蜂群 还没开放 拆开一起做。', '赛马 还没开放 几家各做一份，留最好的。',
-    '攻防 还没开放 一个写，一个专门挑错。', '图纸 还没开放 先画清楚，你点头再动手。',
+  assert.deepEqual(h.all('.fm-kind').map((el) => [h.textOf(el.querySelector('h3')), h.texts('.fm-card', el)]), [
+    ['及格线', ['单挑 不难，直接做 一个 AI 从头做到尾。']],
+    ['外置 harness', ['循环 改来改去老不对 做完就验，没过再改。 这个项目还没登记验收命令']],
+    ['传统框架', ['写审改 错不起 一个写，另一个审，再改一次。', '新打法 自己加的 怕漏一处 写完自己再改一遍。']],
   ]);
-  assert.ok(later().every((b) => !b.listeners.click));
+  assert.deepEqual(h.texts('.fm-hard'), ['不难，直接做', '改来改去老不对', '错不起', '怕漏一处']);
+  assert.deepEqual(h.all('.fm-card').map((b) => [b.disabled, b.classList.contains('is-blocked')]), [[false, false], [false, true], [false, false], [false, false]]);
 
-  h.state.data = { ...DATA, formations: [...DATA.formations, { name: '循环', steps: ['write', 'again', 'again'] }, { name: '新打法', steps: ['write', 'fix'] }] };
-  await h.open();
-  assert.deepEqual(open().slice(2), ['循环 做完就查，不行再改。 适合：能自动判对错的活。', '新打法 写、改']);
-  assert.equal(later().length, 4);
   h.card('循环').fire('click');
-  assert.deepEqual([h.on(), h.cast()], ['循环', ['写 后端大师 Codex', '再改 后端大师 Codex', '再改 后端大师 Codex']]);
+  assert.deepEqual([h.on(), h.cast()], ['循环', ['写 后端大师 Codex', '再改 后端大师 Codex', '再改 后端大师 Codex']], '最多 3 轮就排 3 个');
+  assert.deepEqual([h.text('.fm-where'), h.button('开打').disabled, h.textOf(h.$('fmActSay'))], ['现在还开不了', true, '这个项目还没登记验收命令']);
+});
+
+test('选中一个：写清用在、别用、好在哪、依据、来自；没比过照写；链接只认 https，新窗口打开', async () => {
+  const known = { ...THREE, proof: { text: '换一家来审，对得更多', url: 'https://example.com/paper' }, from: { text: '老规矩', url: 'https://example.com/from' } };
+  const odd = plan('怪的', { proof: { text: '点我', url: 'javascript:alert(1)' }, from: { text: '不知道', url: 'http://example.com' } });
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, known, odd] } });
+  await h.open();
+  const info = () => [h.texts('.fm-why div'), h.text('.fm-from')];
+  const links = () => h.all('.fm-from a').map((a) => [h.textOf(a), a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')]);
+  assert.deepEqual([info(), links()], [[['用在 用在这种活', '别用 别用在那种活', '好在哪 好在这里'], '依据： 没比过 来自： 自己写的'], []]);
+
+  h.card('写审改').fire('click');
+  assert.equal(h.text('.fm-from'), '依据： 换一家来审，对得更多 看出处 来自： 老规矩');
+  assert.deepEqual(links(), [['看出处', 'https://example.com/paper', '_blank', 'noopener noreferrer'], ['老规矩', 'https://example.com/from', '_blank', 'noopener noreferrer']]);
+  h.card('怪的').fire('click');
+  assert.deepEqual([h.text('.fm-from'), links()], ['依据： 点我 来自： 不知道', []]);
+  assert.equal(h.button('去掉'), undefined, '自带的去不掉');
+});
+
+test('自己加的：能看原文；去掉之前先问一句，去掉了就不列；没读懂的文件写在最下面：哪个文件、第几行、哪里不对', async () => {
+  const mine = plan('新打法', { mine: true });
+  const bad = { file: '乱写的.md', errors: [{ line: 3, text: '「难在哪」最多 12 个字' }, { line: 0, text: '少了「谁上」这一段' }] };
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, THREE, mine], broken: [bad] } });
+  await h.open();
+  assert.deepEqual(h.texts('.fm-broken li'), ['乱写的.md 没读懂，先不列。第 3 行：「难在哪」最多 12 个字；少了「谁上」这一段']);
+
+  h.card('新打法').fire('click');
+  const evil = '---\n阵型: 新打法\n> <img src=x onerror=alert(1)>';
+  h.reply('/api/formations/text?name=新打法', okJson({ text: evil }));
+  h.button('看原文').fire('click');
+  await settle();
+  const dlg = h.$('formationAddDlg');
+  assert.deepEqual([dlg.open, h.text('h3', dlg), h.texts('.fa-line span', dlg)], [true, '「新打法」的原文', evil.split('\n')]);
+  assert.equal(h.all('img', dlg).length, 0, '只当文字放');
+  h.button('关闭', dlg).fire('click');
+  assert.equal(dlg.open, false);
+
+  const url = '/api/formations/remove';
+  h.button('去掉').fire('click');
+  assert.equal(await h.answer(false), '去掉「新打法」？');
+  assert.deepEqual(h.sent, []);
+  h.reply(url, badJson(409, '这个是自带的，去不掉'));
+  h.button('去掉').fire('click');
+  await h.answer(true);
+  assert.deepEqual([h.textOf(h.$('toasts')), !!h.card('新打法')], ['这个是自带的，去不掉', true], '没去掉的说清为什么，还列着');
+  h.reply(url, okJson({ ok: true }));
+  h.state.data = { ...DATA, broken: [] };
+  h.button('去掉').fire('click');
+  await h.answer(true);
+  assert.deepEqual(h.sent, [[url, { name: '新打法' }], [url, { name: '新打法' }]]);
+  assert.deepEqual([h.card('新打法'), h.on(), h.all('.fm-broken').length], [undefined, '单挑', 0]);
+});
+
+// ---------- 加一个阵型 ----------
+const FILE = ['---', '阵型: 新打法', '难在哪: 这一句写得实在是太长太长太长了', '---', '## 谁上', '> <img src=x onerror=alert(1)>'];
+const file = (text, name = '新打法.md') => ({ name, size: text.length, text: async () => text });
+const [CHECK, ADD] = ['/api/formations/check', '/api/formations/add'];
+async function addHarness(opts) {
+  const h = pageHarness(opts);
+  await h.open();
+  const dlg = h.$('formationAddDlg');
+  h.$('fmAddBtn').fire('click');
+  return Object.assign(h, {
+    dlg,
+    drop: async (f) => {
+      const e = dlg.fire('drop', { dataTransfer: { types: ['Files'], files: [f] } });
+      await settle();
+      return e;
+    },
+    tap: async (text) => {
+      h.button(text, dlg).fire('click');
+      await settle();
+    },
+    said: () => h.text('.form-error', dlg),
+    lines: () => h.all('.fa-line', dlg).map((li) => li.querySelector('span')?.textContent ?? li.querySelector('textarea').value),
+  });
+}
+
+test('加一个阵型：拖进来先查；写错的那行标出来、旁边写怎么改，就地改完再查；看懂了先看整份原文，点了才加，加完就选中它', async () => {
+  const h = await addHarness();
+  assert.deepEqual([h.dlg.open, h.text('h3', h.dlg)], [true, '加一个阵型']);
+  const guide = h.all('a', h.dlg)[0];
+  assert.deepEqual([h.textOf(guide), guide.getAttribute('href'), guide.getAttribute('rel')], ['怎么写', `https://github.com/SenmuuuuW/zhongkong/blob/main/${encodeURIComponent('投稿阵型.md')}`, 'noopener noreferrer']);
+
+  h.reply(CHECK, okJson({ ok: false, errors: [{ line: 3, text: '「难在哪」最多 12 个字，删掉几个' }, { line: 40, text: '少了「怎么配合」这一段' }] }));
+  const e = await h.drop(file(FILE.join('\r\n')));
+  assert.equal(e.defaultPrevented, true, '不让浏览器把整页换成那个文件');
+  assert.deepEqual(h.sent, [[CHECK, { text: FILE.join('\n') }]], 'Windows 的换行也统一了');
+  assert.deepEqual(h.lines(), FILE, '整份原文一行一行都在');
+  const bad = () => h.all('.fa-line', h.dlg).filter((li) => li.classList.contains('is-bad'));
+  assert.deepEqual(bad().map((li) => [h.textOf(li.querySelector('i')), li.querySelector('textarea').value, h.text('p', li)]), [['3', FILE[2], '「难在哪」最多 12 个字，删掉几个']]);
+  assert.deepEqual(h.texts('.fa-loose li', h.dlg), ['少了「怎么配合」这一段'], '说不上是哪一行的写在最上面');
+  assert.equal(h.doc.activeElement, bad()[0].querySelector('textarea'), '光标直接停在要改的那行');
+  assert.equal(h.all('img', h.dlg).length, 0, '文件里的尖括号只当文字');
+  assert.equal(h.button('加进来', h.dlg), undefined, '没看懂的加不了');
+
+  const box = bad()[0].querySelector('textarea');
+  box.value = '难在哪: 怕漏一处\n一句话: 写完再看一遍';
+  box.fire('input');
+  const good = [...FILE.slice(0, 2), '难在哪: 怕漏一处', '一句话: 写完再看一遍', ...FILE.slice(3)];
+  h.reply(CHECK, okJson({ ok: true, formation: plan('新打法') }));
+  await h.tap('改好了，再查一次');
+  assert.deepEqual(h.sent.at(-1), [CHECK, { text: good.join('\n') }]);
+  assert.deepEqual([h.lines(), h.text('.dlg-text', h.dlg), bad().length], [good, '看懂了。加之前把原文看一遍， 这些话会原样交给 AI 。', 0]);
+
+  h.reply(ADD, okJson({ ok: true, formation: plan('新打法') }));
+  h.state.data = { ...DATA, formations: [...DATA.formations, plan('新打法', { mine: true })] };
+  await h.tap('加进来');
+  assert.deepEqual(h.sent.at(-1), [ADD, { text: good.join('\n') }]);
+  assert.deepEqual([h.dlg.open, h.on(), h.textOf(h.$('toasts'))], [false, '新打法', '「新打法」加进来了，挑件任务试试']);
+});
+
+test('加一个阵型：也能粘贴；重名、没连上、文件不对都说得清，写的字不丢', async () => {
+  const h = await addHarness();
+  const box = () => h.dlg.querySelector('.fa-text');
+  await h.tap('查一遍');
+  assert.deepEqual([h.said(), h.sent], ['先放一个文件，或者把字贴进来。', []]);
+  box().value = FILE.join('\n');
+  box().fire('input');
+
+  for (const [f, want] of [[file('图', '图.png'), /^要 \.md 文件/], [{ ...file(''), size: 9e6 }, /太大了/], [file('乱\uFFFD码'), /另存为.*UTF-8/], [file('  '), /空的/]]) {
+    await h.drop(f);
+    assert.match(h.said(), want);
+    assert.equal(box().value, FILE.join('\n'), '框里的字还在');
+  }
+  await h.drop(file('别的文件'));
+  assert.equal(await h.answer(false), '换成这个文件？', '自己写过字的，换之前先问');
+  assert.deepEqual([box().value, h.sent], [FILE.join('\n'), []]);
+
+  h.reply(CHECK, badJson(500, '后台正忙'));
+  await h.tap('查一遍');
+  assert.deepEqual([h.said(), box().value], ['后台正忙', FILE.join('\n')]);
+
+  // 关掉再打开，字还在
+  await h.tap('取消');
+  h.$('fmAddBtn').fire('click');
+  assert.deepEqual([h.dlg.open, box().value, h.said()], [true, FILE.join('\n'), '']);
+
+  // 查的时候好好的，加的时候才发现重名：回到那一行
+  h.reply(CHECK, okJson({ ok: true, formation: plan('新打法') }));
+  h.reply(ADD, okJson({ ok: false, errors: [{ line: 2, text: '已经有「新打法」了，换个名字' }] }));
+  await h.tap('查一遍');
+  await h.tap('加进来');
+  assert.deepEqual([h.dlg.open, h.texts('.fa-line p', h.dlg), h.all('.fa-fix', h.dlg).map((el) => el.value)], [true, ['已经有「新打法」了，换个名字'], [FILE[1]]]);
+});
+
+test('图纸在等你点头：进来直接就是它，写「等你点头」；照这个做，发出去以后马上重新读', async () => {
+  const PAPER = plan('图纸', { hard: '自己也没想清楚', seats: [seat('reader', '画图的', 'read', REVIEWER), seat('writer', '甲', 'write', WRITER)], steps: [act(1, 'plan', ['reader']), act(2, 'ok'), act(3, 'write', ['writer'])] });
+  const ask = {
+    ...LIVE, id: 'run-1222-150000-aa11', formation: '图纸', plan: PAPER.steps, seats: { reader: { role: '审查官' }, writer: { role: '后端大师' } },
+    steps: [{ ...LIVE.steps[1], step: 1, do: 'plan', seat: 'reader', state: 'done' }, { step: 2, do: 'ok', state: 'planned' }, { ...LIVE.steps[2], do: 'write' }], waiting: { step: 2, text: '做成以后：多一个按钮' },
+  };
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, THREE, PAPER], runs: [LIVE, ask] } });
+  await h.open();
+  assert.deepEqual([h.on(), h.text('.run-ask-text')], ['图纸', '做成以后：多一个按钮'], '等你的排在别的在跑的前面');
+  assert.match(h.text('.run-head'), /^图纸 等你点头 /);
+  assert.match(h.textOf(h.card('图纸')), /^图纸 等你点头 /);
+  assert.equal(h.text('.fm-acts'), '图纸在上面，等你一句话。');
+  h.reply(`/api/runs/${ask.id}/answer`, okJson({ ok: true, message: '好，照图纸做。' }));
+  const reads = h.reads();
+  h.button('照这个做').fire('click');
+  await settle();
+  assert.deepEqual(h.sent, [[`/api/runs/${ask.id}/answer`, { go: true, note: '', step: ask.waiting.step }]]);
+  assert.deepEqual([h.text('.run-ask-told'), h.reads(), h.button('照这个做')], ['好，照图纸做。', reads + 1, undefined]);
+});
+
+test('待处理里的图纸：点「去看图纸」直接到「阵型」页那一局，不是那张画图纸的单', async () => {
+  const PAPER = plan('图纸', { seats: [seat('reader', '画图的', 'read', REVIEWER)], steps: [act(1, 'plan', ['reader']), act(2, 'ok')] });
+  const ask = (n) => ({ ...LIVE, id: `run-1222-15000${n}-aa1${n}`, formation: '图纸', plan: PAPER.steps, steps: [{ ...LIVE.steps[1], step: 1, do: 'plan', seat: 'reader', state: 'done' }, { step: 2, do: 'ok', state: 'planned' }], waiting: { step: 2, text: `图纸 ${n}` } });
+  const h = pageHarness({ data: { ...DATA, formations: [ONE, PAPER], runs: [ask(1), ask(2)] } });
+  h.run(`globalThis.btn = inboxLinkButton({ id: 'i1', key: 'run:${ask(2).id}:ok', project: '甲', jobId: 'cc-1222-150000-0001' })`);
+  const btn = h.run('btn');
+  assert.equal(btn.textContent, '去看图纸');
+  btn.fire('click');
+  await settle();
+  assert.deepEqual([h.on(), h.text('.run-ask-text')], ['图纸', '图纸 2']);
 });
 
 test('没有在跑的局：台上是现在派活会上场的人，选哪种就换成哪种；刷新不跳走，没变不重画，键盘焦点不丢', async () => {
@@ -637,7 +855,7 @@ test('没有在跑的局：台上是现在派活会上场的人，选哪种就�
   assert.equal(h.reads(), 1, '没有局在跑、什么都没变：不再问');
 
   // 职位表改了：重新读，台上跟着换，选中的还是写审改
-  h.state.data = { ...DATA, seats: { ...DATA.seats, writer: { ...DATA.seats.writer, name: '写手' } } };
+  h.state.data = withWriter({ name: '写手' });
   h.run("S.rolesVersion = '改过一次'");
   await h.tick(6000);
   assert.deepEqual([h.reads(), h.on(), h.cast()[0]], [2, '写审改', '写 写手 Codex']);
@@ -682,8 +900,8 @@ test('有局在跑：不用点就是它，正在做的突出、做完的打勾�
 });
 
 test('循环停下来：一步叫一轮，写停在最后做完的那一轮，不算还没开始的', async () => {
-  const round = (step, state) => ({ ...LIVE.steps[0], step, state, ...(state === 'planned' ? { jobId: null, last: null, engine: null } : {}) });
-  const loop = { ...STUCK, formation: '循环', reason: '连着 2 轮没比第 1 轮更好', steps: [round(1, 'done'), round(2, 'done'), round(3, 'done'), round(4, 'planned')] };
+  const round = (step, state) => ({ ...LIVE.steps[0], step, do: step === 1 ? 'write' : 'again', state, ...(state === 'planned' ? { jobId: null, last: null, engine: null } : {}) });
+  const loop = { ...STUCK, formation: '循环', plan: LOOP.steps, reason: '连着 2 轮没比第 1 轮更好', steps: [round(1, 'done'), round(2, 'done'), round(3, 'done'), round(4, 'planned')] };
   const h = pageHarness({ data: withRuns(loop) });
   await h.open();
   h.all('.fm-row')[0].fire('click');
@@ -744,7 +962,7 @@ test('由别家顶上的：用实际那一家的全身像和名字，写明小�
   assert.deepEqual(h.figs(), ['/avatars/ai-gemini-backend.webp', '/avatars/ai-claude-reviewer.webp', '/avatars/ai-gemini-backend.webp']);
 
   // 没有局、现在派活就会换人的，也一样
-  const soon = pageHarness({ data: { ...DATA, seats: { ...DATA.seats, writer: { ...DATA.seats.writer, engine: 'claude', model: 'claude-opus-5-5' } } } });
+  const soon = pageHarness({ data: withWriter({ engine: 'claude', model: 'claude-opus-5-5' }) });
   await soon.open();
   assert.deepEqual([soon.cast(), soon.figs()], [['写 后端大师 Claude Code 小时工接替'], ['/avatars/ai-claude-backend.webp']]);
 });
@@ -756,11 +974,11 @@ test('在排队的不说「正在做」；现在派活要排队、位置上没�
   assert.equal(h.cast()[1], '审 审查官 Claude Code 排队中：额度暂停');
   assert.equal(h.all('.fm-step')[1].className, 'fm-step', '没有光环');
 
-  const wait = pageHarness({ data: { ...DATA, seats: { ...DATA.seats, writer: { ...DATA.seats.writer, queued: true } } } });
+  const wait = pageHarness({ data: withWriter({ queued: true }) });
   await wait.open();
   assert.equal(wait.text('.fm-where'), '现在派活要先排队，轮到了由他们上场');
 
-  const gone = pageHarness({ data: { ...DATA, seats: { writer: null, reviewer: null } } });
+  const gone = pageHarness({ data: withWriter(null) });
   await gone.open();
   assert.deepEqual([gone.text('.fm-where'), gone.cast()], ['「写」现在没有人能上场 去团队页补上', ['写 没有人']]);
   gone.button('去团队页补上').fire('click');
@@ -821,9 +1039,9 @@ test('没有局、没读到：页面不空、不报错，说得清下一步；�
 });
 
 test('战绩：只写真实的数，固定写「还没攒够」，不下结论，不写做对率', async () => {
-  const h = pageHarness({ data: { ...DATA, formations: [...DATA.formations, { name: '循环', steps: ['write'] }], totals: { 单挑: { done: 3, avgFresh: 820000 }, 写审改: { done: 1, avgFresh: null } } } });
+  const h = pageHarness({ data: { ...DATA, formations: [...DATA.formations, LOOP, plan('新打法')], totals: { 单挑: { done: 3, avgFresh: 820000 }, 写审改: { done: 1, avgFresh: null } } } });
   await h.open();
-  assert.deepEqual(h.texts('.fm-score li'), ['单挑 走完 3 局，平均一局用量 82 万', '写审改 走完 1 局，用量记录不全，算不出平均', '循环 还没走完过']);
+  assert.deepEqual(h.texts('.fm-score li'), ['单挑 走完 3 局，平均一局用量 82 万', '写审改 走完 1 局，用量记录不全，算不出平均', '循环、新打法 还没走完过']);
   const note = '还没攒够，现在看不出哪种更好';
   const text = h.textOf(h.page);
   assert.ok(text.includes(note));
@@ -838,9 +1056,18 @@ test('别处写来的字里有尖括号：原样当文字放，不变成页面�
   for (const sel of ['.run-name', '.fm-where', '.run-why', '.fm-row']) assert.ok(h.text(sel).includes(bad), sel);
   assert.deepEqual(h.page.all().filter((el) => el.tagName === 'SCRIPT' || (el.tagName === 'IMG' && !el.src.startsWith('/avatars/'))), []);
 
-  const js = read('formations.js').replace(/^\s*\/\/.*$/gm, '');
-  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML/);
-  assert.doesNotMatch(js, /setInterval|setTimeout/, '跟着页面的刷新走，不另起定时器');
+  // 别人写的阵型：名字、难处、说明、没读懂的原因，也都是别处写来的字
+  const theirs = plan(bad, { hard: bad, line: bad, use: bad, avoid: bad, gain: bad, kind: bad, blocked: bad, proof: { text: bad, url: null }, from: { text: bad, url: null }, seats: [seat('writer', bad, 'write', WRITER, { note: bad })] });
+  const other = pageHarness({ data: { ...DATA, formations: [theirs], broken: [{ file: bad, errors: [{ line: 1, text: bad }] }] } });
+  await other.open();
+  for (const sel of ['.fm-kind h3', '.fm-card b', '.fm-hard', '.fm-blocked', '.fm-why', '.fm-from', '.fm-seat-note', '.fm-broken', '.fm-acts']) assert.ok(other.text(sel).includes(bad), sel);
+  assert.deepEqual(other.page.all().filter((el) => el.tagName === 'SCRIPT' || (el.tagName === 'IMG' && !el.src.startsWith('/avatars/'))), []);
+
+  for (const name of ['formations.js', 'formation-add.js']) {
+    const js = read(name).replace(/^\s*\/\/.*$/gm, '');
+    assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML/, name);
+    assert.doesNotMatch(js, /setInterval|setTimeout/, `${name}：跟着页面的刷新走，不另起定时器`);
+  }
 });
 
 test('样式：只用现有的颜色变量，不写死颜色；不加会动的效果', () => {

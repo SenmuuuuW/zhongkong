@@ -77,14 +77,23 @@ By evening the changes are checked, reviewed and merged. You can look up who did
 
 ### 1. If one AI can finish it, don’t send two
 
-More AIs isn’t always better. It depends on what makes the job hard. Yggdrasil has four ready-made formations (阵型): pick a task, pick a formation, click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
+More AIs isn’t always better. It depends on what makes the job hard. Find the line that sounds like you, pick that formation (阵型), click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
 
-| Formation | How it works | Use it for |
+| What’s hard | Formation | How it works |
 | --- | --- | --- |
-| **Solo** (单挑) | One AI does it from start to finish | Jobs that aren’t hard. Start here |
-| **Write-review-fix** (写审改) | One writes, one reviews, then one round of fixes; writer and reviewer can be different AIs | Jobs you can’t afford to get wrong |
-| **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept | Jobs where tests can tell right from wrong |
-| **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once | Jobs that split into unrelated pieces |
+| Nothing, just do it | **Solo** (单挑) | One AI does it from start to finish. Start here |
+| It always stops a little short | **Self-check** (自查) | One AI does it, then checks its own work from the top before handing it in |
+| Big project, something might get missed | **Scouts** (探路) | A few clones look around first, then one AI makes the changes |
+| Big job that splits cleanly | **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once |
+| You haven’t figured it out yet | **Blueprint** (图纸) | It draws up what will be built, and nothing starts until you say yes |
+| Fix after fix, still wrong | **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept |
+| A long list that could drift | **One by one** (逐件) | Split into pieces; each is reviewed before the next one starts |
+| You can’t afford to get it wrong | **Write-review-fix** (写审改) | One writes, one reviews, then one round of fixes; writer and reviewer can be different AIs |
+| Not sure which way is right | **Race** (赛马) | Two AIs each do the whole job. Whoever passes more checks wins; a judge breaks ties |
+
+Every formation says what not to use it for, and what evidence it has. We haven’t properly compared Scouts, Blueprint or One by one yet, so the page says exactly that: “没比过” (not compared).
+
+**A formation is one file**: who’s in it, how they work together, and when to stop. Write your own or take someone else’s, click “加一个阵型” (Add a formation) on the Formations page, and it’s ready to use. If a line is wrong, that line gets marked and you’re told how to fix it. The format and how to submit one are in [投稿阵型.md](投稿阵型.md) (in Chinese).
 
 <img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
 
@@ -92,11 +101,13 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
 
 <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 
+We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
+
 We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
 
 The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
 
-Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm for now. Each run stops at 3 million tokens by default, and finished work is kept.
+Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm or send scouts for now. Each run stops at 3 million tokens by default, and finished work is kept.
 
 ### 2. You hire a role, not a model
 

@@ -1,4 +1,4 @@
-// 「阵型」页舞台上循环、蜂群的画法（app/public/formation-stage.js）。
+// 「阵型」页舞台上的几种画法（app/public/formation-stage.js）：赛马、图纸、逐件、循环、带分身的蜂群和探路。
 // 假页面测试台照 test/formations-page.test.mjs 的 createHarness 搭，数据照 GET /api/formations 的格式编。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -330,24 +330,35 @@ const NOW_MS = Date.parse('2026-12-22T08:20:00.000Z');
 const ROLES = [
   { id: 'pm', name: '项目经理', engine: 'claude', mode: 'self', main: true },
   { id: 'backend', name: '后端大师', engine: 'codex', mode: 'write', avatarUrl: '/avatars/ai-chatgpt-backend.webp' },
+  { id: 'frontend', name: '前端大师', engine: 'claude', mode: 'write', avatarUrl: '/avatars/ai-claude-frontend.webp' },
   { id: 'reviewer', name: '审查官', engine: 'claude', mode: 'review', avatarUrl: '/avatars/ai-claude-reviewer.webp' },
   { id: 'temp', name: '小时工', engine: 'claude', mode: 'self', avatarUrl: '/avatars/ai-claude-temp.webp' },
 ];
-const DATA = {
-  enabled: true,
-  formations: [
-    { name: '单挑', steps: ['write'] },
-    { name: '写审改', steps: ['write', 'review', 'fix'] },
-    { name: '循环', steps: ['write', 'again', 'again', 'again'] },
-    { name: '蜂群', steps: ['lead'] },
-  ],
-  seats: {
-    writer: { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra' },
-    reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6' },
-  },
-  runs: [],
-  totals: {},
-};
+// 现在开打会是谁上场
+const WRITER = { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra', queued: false };
+const OTHER = { role: 'frontend', name: '前端大师', engine: 'claude', model: 'claude-opus-5-6', queued: false };
+const REVIEWER = { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6', queued: false };
+// 一份阵型，照接口给的样子：seat 是一个位置，act 是一步
+const seat = (key, name, does, cast, more = {}) => ({ key, name, does, clones: false, prefer: null, differs: null, cast, note: '', ...more });
+const act = (n, what, seats = [], more = {}) => ({ n, do: what, seats, say: '', ...more });
+const plan = (name, hard, seats, steps, stops = {}) => ({
+  v: 1, name, hard, line: `${name}怎么打。`, use: '', avoid: '', gain: '', proof: { text: '没比过', url: null }, kind: '及格线', from: { text: '自己写的', url: null },
+  seats, steps, stops: { rounds: null, stale: null, items: null, budget: null, lines: [], ...stops }, mine: false, blocked: '',
+});
+const LEAD = seat('writer', '主将', 'write', { ...WRITER, engine: 'claude', model: 'claude-opus-5-6' }, { clones: true });
+const FORMATIONS = [
+  plan('单挑', '不难，直接做', [seat('writer', '甲', 'write', WRITER)], [act(1, 'write', ['writer'])]),
+  plan('写审改', '错不起', [seat('writer', '甲', 'write', WRITER), seat('reviewer', '乙', 'review', REVIEWER)], [act(1, 'write', ['writer']), act(2, 'review', ['reviewer']), act(3, 'fix', ['writer'])]),
+  plan('循环', '改来改去老不对', [seat('writer', '甲', 'write', WRITER)], [act(1, 'write', ['writer']), act(2, 'check', [], { to: 1 })], { rounds: 4, stale: 2 }),
+  plan('蜂群', '活太大，拆得开', [LEAD], [act(1, 'lead', ['writer'])]),
+  plan('探路', '项目太大，怕改漏', [LEAD], [act(1, 'scout', ['writer'])]),
+  plan('赛马', '说不准哪条路对', [seat('writer', '甲', 'write', WRITER), seat('writer2', '乙', 'write', OTHER, { differs: 'writer' }), seat('reviewer', '裁判', 'review', REVIEWER)], [act(1, 'race', ['writer', 'writer2']), act(2, 'pick', ['reviewer'])]),
+  plan('图纸', '自己也没想清楚', [seat('reader', '画图的', 'read', REVIEWER), seat('writer', '甲', 'write', WRITER)], [act(1, 'plan', ['reader']), act(2, 'ok'), act(3, 'write', ['writer'])]),
+  plan('逐件', '一长串事，怕做歪', [seat('reader', '工头', 'read', OTHER), seat('writer', '甲', 'write', WRITER), seat('reviewer', '乙', 'review', REVIEWER)],
+    [act(1, 'split', ['reader']), act(2, 'write', ['writer']), act(3, 'review', ['reviewer']), act(4, 'fix', ['writer']), act(5, 'each', [], { from: 2, to: 4 })], { items: 5 }),
+];
+const planOf = (name) => FORMATIONS.find((f) => f.name === name).steps;
+const DATA = { enabled: true, formations: FORMATIONS, broken: [], seats: { writer: WRITER, reviewer: REVIEWER }, runs: [], totals: {} };
 const RUN = {
   id: 'run-1222-160000-ab12', project: '甲', taskId: 't2', taskTitle: '正在写的', formation: '循环', status: 'running', reason: null,
   started: '2026-12-22T08:00:00.000Z', ended: null, maxTokens: 3000000, checks: ['全套测试'],
@@ -363,8 +374,8 @@ const tested = (passed, total, more = {}) => ({ ...DID, state: 'done', checks: {
 // 数不出测试的一轮：一共 total 条验收命令，过了 passed 条
 const judged = (passed, total, more = {}) => ({ ...DID, state: 'done', checks: { passed, total }, tests: null, ...more });
 const SKIP = { state: 'skipped', note: '第 3 轮就过了' };
-const loop = (rounds, more = {}) => ({ ...RUN, steps: [0, 1, 2, 3].map((i) => step(i + 1, rounds[i])), ...more });
-const swarm = (lead, more = {}) => ({ ...RUN, formation: '蜂群', steps: [step(1, { ...DID, ...lead })], ...more });
+const loop = (rounds, more = {}) => ({ ...RUN, plan: planOf('循环'), steps: [0, 1, 2, 3].map((i) => step(i + 1, { do: i ? 'again' : 'write', ...rounds[i] })), ...more });
+const swarm = (lead, more = {}) => ({ ...RUN, formation: '蜂群', plan: planOf('蜂群'), steps: [step(1, { do: 'lead', ...DID, ...lead })], ...more });
 const clone = (name, state, doing) => ({ name, state, fresh: 1200, ...(doing ? { doing } : {}) });
 
 const settle = async () => {
@@ -618,18 +629,127 @@ const looks = (h) => h.all('.fs-clone').map((li) => li.className.replace('fs-clo
 
 test('蜂群，没有局：主将站着，下面三张虚线小卡，一句说清怎么打', async () => {
   const h = await look('蜂群');
-  assert.match(h.textOf(h.card('蜂群')), /^蜂群 拆开一起做。 适合：能拆成几块、互不相干的大活。$/);
-  assert.deepEqual(h.texts('.fm-who'), ['主将 后端大师 Claude Code'], '职位平时用的是 Codex，蜂群一定由 Claude Code 带分身');
+  assert.equal(h.textOf(h.card('蜂群')), '蜂群 活太大，拆得开 蜂群怎么打。');
+  assert.deepEqual(h.texts('.fm-who'), ['主将 后端大师 Claude Code'], '职位平时用的是 Codex，带分身的由 Claude Code 上，这是特意的，不写接替');
   assert.ok(h.one('.fs-lead .tag').classList.contains('main'), '用现有的标签样式');
   assert.deepEqual([looks(h), h.one('.fs-clones').getAttribute('aria-hidden')], [['is-ghost', 'is-ghost', 'is-ghost'], 'true']);
   assert.equal(h.all('.fs-wire').length, 3);
   assert.equal(h.text('.fs-hint'), '能拆开的活，拆成几块同时做，做完主将检查');
   assert.equal(h.one('.fs-hub'), null);
 
-  // 这个职位在排队、有人顶班，都和蜂群没关系：开局点名 Claude Code，不换别家、不排队
-  const writer = { ...DATA.seats.writer, engine: 'gemini', queued: true };
-  const busy = await look('蜂群', { data: { ...DATA, seats: { ...DATA.seats, writer } } });
-  assert.deepEqual([busy.where(), busy.texts('.fm-who')], ['现在派活，会是他们上场', ['主将 后端大师 Claude Code']]);
+  // 要先排队的、没按「最好」来的，照后台说的写
+  const note = '它额度快满了，要等一会儿';
+  const busy = await look('蜂群', { data: { ...DATA, formations: FORMATIONS.map((f) => (f.name === '蜂群' ? { ...f, seats: [{ ...LEAD, cast: { ...LEAD.cast, queued: true }, note }] } : f)) } });
+  assert.deepEqual([busy.where(), busy.texts('.fm-who')], ['现在派活要先排队，轮到了由他们上场', [`主将 后端大师 Claude Code ${note}`]]);
+});
+
+test('探路：和蜂群一样带分身，但分身是去看的，字不一样', async () => {
+  const h = await look('探路');
+  assert.deepEqual([h.texts('.fm-who'), h.all('.fs-clone.is-ghost').length, h.text('.fs-hint')], [['主将 后端大师 Claude Code'], 3, '先派分身分头去看，只看不动手。看清了，主将自己来写']);
+
+  const scout = (lead, more) => swarm({ do: 'scout', ...lead }, { formation: '探路', plan: planOf('探路'), ...more });
+  const on = await show(scout({ state: 'running', clones: [clone('入口', 'done'), clone('测试', 'running', 'Reading a.js')] }));
+  assert.deepEqual([on.text('.fs-hub'), says(on)], ['派了 2 个分身去看，看完 1 个', ['入口，看完了', '测试，正在看：在看 a.js']]);
+  assert.equal((await show(scout({ state: 'running' }))).text('.fs-hub'), '还没派分身去看');
+  assert.equal((await show(scout({ state: 'done' }, { ...ENDED, status: 'done' }))).text('.fs-hub'), '一个分身都没派，主将自己看、自己写');
+});
+
+// ---------- 赛马 ----------
+const lanes = (h) => h.all('.fs-lane').map((li) => li.className.replace('fs-lane', '').trim());
+const laneSays = (h) => h.all('.fs-lane').map((li) => h.textOf(li.querySelector('.fs-say')));
+const race = (a, b, judge, more = {}) => ({
+  ...RUN, formation: '赛马', plan: planOf('赛马'), seats: { writer: { role: '后端大师' }, writer2: { role: '前端大师' }, reviewer: { role: '审查官' } },
+  seatNames: { writer: '甲', writer2: '乙', reviewer: '裁判' },
+  steps: [step(1, { do: 'race', ...DID, ...a }), step(2, { do: 'race', seat: 'writer2', jobId: 'cc-2', last: 'cc-2', engine: 'claude', ...b }), step(3, { do: 'pick', seat: 'reviewer', ...judge })], ...more,
+});
+
+test('赛马，没有局：两条并排的道，终点是裁判，一句说清谁赢', async () => {
+  const h = await look('赛马');
+  assert.deepEqual([lanes(h), laneSays(h)], [['', ''], ['甲 后端大师 Codex', '乙 前端大师 Claude Code']]);
+  assert.equal(h.text('.fs-judge'), '裁判 审查官 Claude Code');
+  assert.equal(h.text('.fs-hint'), '各写各的，互相看不见。验收过得多的赢；一样多，由裁判来比');
+  assert.equal(h.all('.fm-line').length, 0);
+});
+
+test('赛马，在跑：每条道写在写还是写完、验收过了几条；还没挑，谁也不压暗', async () => {
+  const h = await show(race({ state: 'done', copy: { passed: 3, total: 3, picked: false } }, { state: 'running', copy: null }, {}));
+  assert.equal(h.where(), '2 份同时在写');
+  assert.deepEqual([lanes(h), laneSays(h)], [['is-done', 'is-running'], ['甲 后端大师 Codex，写完了，验收过了 3 / 3', '乙 前端大师 Claude Code，正在写']]);
+  assert.deepEqual([h.text('.fs-judge'), h.one('.fs-hint'), h.one('.fs-why')], ['裁判 审查官 Claude Code 还没开始', null, null]);
+});
+
+test('赛马，挑完了：挑中的亮起来、写为什么，另一条压暗', async () => {
+  const done = (passed, picked) => ({ state: 'done', copy: { passed, total: 3, picked } });
+  const h = await show(race(done(2, false), done(3, true), { state: 'done', jobId: 'cc-3', last: 'cc-3', engine: 'claude' }, { ...ENDED, status: 'done', picked: { step: 2, why: '多过了一条' } }));
+  assert.equal(h.where(), '2 份里挑了一份');
+  assert.deepEqual(lanes(h), ['is-done is-out', 'is-done is-picked']);
+  assert.deepEqual(laneSays(h), ['甲 后端大师 Codex，写完了，验收过了 2 / 3，没选中', '乙 前端大师 Claude Code，写完了，验收过了 3 / 3，选中了']);
+  assert.deepEqual(h.all('.fs-lane').map((li) => h.textOf(li.querySelector('.fs-why'))), ['', '选它：多过了一条']);
+
+  // 后台只说挑了第几步、没记在那一份上，也认得出
+  const bare = await show(race({ state: 'done' }, { state: 'done' }, { state: 'done' }, { ...ENDED, status: 'done', picked: { step: 1, why: '' } }));
+  assert.deepEqual([lanes(bare), bare.one('.fs-why')], [['is-done is-picked', 'is-done is-out'], null]);
+});
+
+// ---------- 图纸 ----------
+test('图纸：先图纸，中间一道「你」，再是写的人；等点头时图纸全文摊开，点过了写点过头了', async () => {
+  const PAPER = '做成以后：多一个按钮\n\n  不做：换颜色';
+  const draw = (more, write = {}) => ({
+    ...RUN, formation: '图纸', plan: planOf('图纸'), seats: { reader: { role: '审查官' }, writer: { role: '后端大师' } }, seatNames: { reader: '画图的', writer: '甲' },
+    steps: [step(1, { do: 'plan', seat: 'reader', jobId: 'cc-1', last: 'cc-1', engine: 'claude', state: 'done' }), step(2, { do: 'ok', seat: null, state: write.state ? 'done' : 'planned' }), step(3, { do: 'write', ...write })], ...more,
+  });
+  const h = await look('图纸');
+  assert.deepEqual(h.texts('.fm-who'), ['图纸 审查官 Claude Code', '你 你点头', '写 后端大师 Codex']);
+  assert.equal(h.one('.run-ask'), null);
+
+  const ask = await show(draw({ waiting: { step: 2, text: PAPER } }));
+  assert.equal(ask.where(), '第 2 步，共 3 步');
+  assert.deepEqual(ask.texts('.fm-who'), ['图纸 审查官 Claude Code 做完了', '你 你点头 等你点头', '写 后端大师 Codex 还没开始']);
+  assert.equal(ask.all('.fm-step')[1].className, 'fm-step fm-you is-running');
+  assert.equal(ask.one('.run-ask-text').textContent, PAPER, '换行和缩进都在');
+  assert.ok(ask.stage().children.indexOf(ask.one('.run-ask')) < ask.stage().children.indexOf(ask.one('.fm-line')), '摆在几个人上面，先看到它');
+
+  const on = await show(draw({}, { ...WRITING }));
+  assert.deepEqual([on.texts('.fm-who').slice(1), on.one('.run-ask')], [['你 你点头 点过头了', '写 后端大师 Codex 正在做'], null]);
+
+  // 后台没把「你点头」单列成一步的，也画得出这一道
+  const run = draw({ waiting: { step: 1, text: PAPER } });
+  const bare = await show({ ...run, steps: [run.steps[0], { ...run.steps[2], step: 2 }] });
+  assert.deepEqual(bare.texts('.fm-who'), ask.texts('.fm-who'));
+});
+
+// ---------- 逐件 ----------
+const items = (h) => h.all('.fs-item').map((li) => li.className.replace('fs-item', '').trim());
+const itemSays = (h) => h.all('.fs-item').map((li) => h.textOf(li.querySelector('.fs-say')));
+const long = (steps, more = {}) => ({
+  ...RUN, formation: '逐件', plan: planOf('逐件'), seats: { reader: { role: '前端大师' }, writer: { role: '后端大师' }, reviewer: { role: '审查官' } }, seatNames: { reader: '工头', writer: '甲', reviewer: '乙' },
+  steps: [['split', 'reader', null, 'done'], ...steps].map(([what, who, item, state], i) => step(i + 1, { do: what, seat: who, state, ...(item ? { item } : {}), ...(state === 'planned' || state === 'skipped' ? {} : { jobId: `j-${i}`, last: `j-${i}`, engine: who === 'writer' ? 'codex' : 'claude' }) })),
+  ...more,
+});
+
+test('逐件，还没拆：画出「拆成几件，一件一件来」的样子，第一件里站着写、审、改的人', async () => {
+  const h = await look('逐件');
+  assert.equal(h.text('.fs-boss'), '拆单 前端大师 Claude Code');
+  assert.deepEqual(items(h), ['is-open is-ghost', 'is-ghost', 'is-ghost']);
+  assert.deepEqual(h.texts('.fs-part'), ['写 后端大师 Codex', '审 审查官 Claude Code', '改 后端大师 Codex']);
+  assert.equal(h.text('.fs-hint'), '拆成几件，一件一件来，最多 5 件。审过了再做下一件');
+});
+
+test('逐件，在跑：做完的打勾收起，现在这件展开写到哪一步，没轮到的写着要走哪几步', async () => {
+  const titles = ['改首页', '改文案', '改按钮'];
+  const h = await show(long([['write', 'writer', 1, 'done'], ['review', 'reviewer', 1, 'done'], ['fix', 'writer', 1, 'skipped'], ['write', 'writer', 2, 'done'], ['review', 'reviewer', 2, 'running']], { items: titles }));
+  assert.equal(h.where(), '第 2 件，共 3 件');
+  assert.deepEqual(items(h), ['is-done', 'is-open is-live', '']);
+  assert.deepEqual(itemSays(h), ['第 1 件：改首页，做完了', '第 2 件：改文案，正在做，写 后端大师 Codex 做完了、审 审查官 Claude Code 正在做、改 后端大师 Codex 还没开始', '第 3 件：改按钮，还没轮到']);
+  assert.deepEqual([h.all('.fs-parts').length, h.all('.fs-item')[0].querySelectorAll('.is-ok').length, h.texts('.fs-item-todo')], [1, 1, ['写 审 改']]);
+  assert.equal(h.one('.fs-hint'), null);
+
+  const each = (n) => [['write', 'writer', n, 'done'], ['review', 'reviewer', n, 'done'], ['fix', 'writer', n, 'skipped']];
+  const done = await show(long([...each(1), ...each(2), ...each(3)], { ...ENDED, status: 'done', items: titles }));
+  assert.deepEqual([done.where(), items(done), done.all('.fs-parts').length], ['共 3 件', ['is-done', 'is-done', 'is-done'], 0]);
+
+  const stuck = await show(long([...each(1), ['write', 'writer', 2, 'failed']], { ...ENDED, status: 'blocked', reason: '没返回结果', items: titles }));
+  assert.deepEqual([stuck.where(), items(stuck)], ['停在第 2 件，共 3 件', ['is-done', 'is-failed is-open', '']]);
 });
 
 test('蜂群，一个分身都没有：在做的写还没带，走完的写主将自己做完了；中途换过人、断过的另说', async () => {
@@ -738,7 +858,7 @@ test('蜂群，连线跟着小卡的实际位置走：第一行直接弯过去�
   assert.deepEqual([next.el, h.observers.at(-1) === next, h.all('.fm-line').length], [null, true, 1]);
 });
 
-// ---------- 两种都要 ----------
+// ---------- 都要守的 ----------
 test('名字、正在做什么、原因里有尖括号：原样当文字放；太长的鼠标放上去看全', async () => {
   const bad = '<img src=x onerror=alert(1)><script>alert(2)</script>';
   const strange = (h) => h.page.all().filter((el) => el.tagName === 'SCRIPT' || (el.tagName === 'IMG' && !el.src.startsWith('/avatars/')));
@@ -786,8 +906,21 @@ test('单挑、写审改没有专门的画法：画出来的和没有这个文�
   };
   for (const one of cases) assert.deepEqual(await stage(one, FILES), await stage(one, FILES.filter((f) => f !== 'formation-stage.js')));
 
+  // 看的是每一步在做什么，不看阵型叫什么：认不出的动作也退回排成一行
   const h = pageHarness();
-  for (const name of ['单挑', '写审改', '', 'constructor']) assert.equal(h.run(`window.formationStage.draw(${JSON.stringify(name)}, null, [{}])`), null, name);
+  for (const steps of [['write'], ['write', 'review', 'fix'], ['plan', 'ok', 'write'], ['write', 'review', 'check'], ['跳舞'], []]) {
+    assert.equal(h.run(`window.formationStage.draw(${JSON.stringify({ steps: steps.map((d) => ({ do: d })), stops: {} })}, null, [{}])`), null, steps.join());
+  }
+});
+
+test('别人写的阵型，名字没见过：照样按每一步在做什么来画', async () => {
+  const mine = [['新跑法', '赛马', '.fs-lane'], ['新拆法', '逐件', '.fs-item'], ['新绕法', '循环', '.fs-round']];
+  const h = pageHarness({ data: { ...DATA, formations: mine.map(([name, like]) => ({ ...FORMATIONS.find((f) => f.name === like), name, mine: true })) } });
+  await h.open();
+  for (const [name, , sel] of mine) {
+    h.card(name).fire('click');
+    assert.ok(h.all(sel).length > 1, name);
+  }
 });
 
 test('刷新：没变不重画；变了的那根柱子从旧的高度长到新的，别的不动；人像还是原来那张，不会闪', async () => {

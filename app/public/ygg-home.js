@@ -78,14 +78,18 @@
   async function loadRuns() { // 走完了等你收的。没打开「自己走完」的不问
     if (!S.formations?.length) { runs = []; return; }
     ranAt = Date.now();
-    try { runs = ((await api('/api/formations')).runs || []).filter((r) => r?.id); } catch { /* 下次再读 */ }
+    try { const d = await api('/api/formations'); runs = (d.runs || []).filter((r) => r?.id); keepHard(d.formations); } catch { /* 下次再读 */ }
   }
-  const lastJob = (run) => (run.steps || []).filter((s) => s?.seat === 'writer' && s.last).map((s) => s.last).at(-1) || null;
+  const { isWaiting, askState, keptJob: lastJob, dropText, keepHard } = window.runsView;
+  const nods = () => runs.filter((r) => isWaiting(r) && !askState(r).told); // 图纸画好了，停着等你点头的
   const ripe = () => runs.filter((r) => r.status === 'done' && !r.outcome && lastJob(r) && Date.now() - Date.parse(r.ended || r.started) < 14 * 864e5);
   // 等用户的事，每件落在树上一个地方：走完的落在那根枝，点名某家工具的落在那条根，别的都落在主干
   function waits() {
-    const out = ripe().map((r) => ({ key: `run:${r.id}`, run: r, job: lastJob(r), title: `${firstLine(r.taskTitle || titleOf(jobById(lastJob(r)) || {}), 40)}`, kind: 'ripe' }));
-    for (const it of openInbox()) { const e = ENGS.findIndex((k) => String(it.key || '').startsWith(`suspended:${k}`)); out.push({ key: `in:${it.id}`, it, job: it.jobId || null, eng: e, title: it.title || '待处理事项', kind: 'ask' }); }
+    const drawn = (r) => (r.steps || []).filter((s) => s?.last).at(-1)?.last || null, nod = nods(); // 等点头的，落在画图纸的那根枝
+    const out = nod.map((r) => ({ key: `ask:${r.id}`, nod: r, job: drawn(r), title: firstLine(r.taskTitle || titleOf(jobById(drawn(r)) || {}), 40) }));
+    out.push(...ripe().map((r) => ({ key: `run:${r.id}`, run: r, job: lastJob(r), title: `${firstLine(r.taskTitle || titleOf(jobById(lastJob(r)) || {}), 40)}`, kind: 'ripe' })));
+    for (const it of openInbox()) { if (nod.some((r) => String(it.key || '').includes(r.id))) continue; // 同一局等点头，不数两遍
+      const e = ENGS.findIndex((k) => String(it.key || '').startsWith(`suspended:${k}`)); out.push({ key: `in:${it.id}`, it, job: it.jobId || null, eng: e, title: it.title || '待处理事项', kind: 'ask' }); }
     for (const w of out) { const L = w.job && limbs.findIndex((q) => q.id === (byId.get(w.job)?.role || roleForJob(jobById(w.job) || {})?.id)); w.limb = w.job ? L : -1; w.place = w.limb >= 0 ? `limb:${w.limb}` : w.eng >= 0 ? `root:${w.eng}` : 'trunk:0'; }
     return out;
   }
@@ -120,7 +124,7 @@
       for (const j of go) if (j.raw.status === 'running') lit.set(j.id, 2);
       if (bad && !w.length) lit.set(bad.id, 4);
       for (const q of w) if (q.job) lit.set(q.job, 3);
-      if (w.length) say(L.tag, 'wait', w[0].kind === 'ripe' ? '做完了，等你收' : '等你');
+      if (w.length) say(L.tag, 'wait', w[0].nod ? '等你点头' : w[0].kind === 'ripe' ? '做完了，等你收' : '等你');
       else if (go.length) say(L.tag, 'run', go.length > 1 ? `在做 ${go.length} 件` : `${titleOf(go[0].raw, 14)} · ${dur(go[0].raw.started)}`);
       else if (bad) say(L.tag, 'bad', '有一件没做成'); else say(L.tag, '', '');
     });
@@ -154,11 +158,12 @@
       const acts = [...inboxChoiceButtons(w.it), inboxLinkButton(w.it), inboxResolveButton(w.it)].filter(Boolean);
       return el('article', 'yg-wait', el('b', '', w.title), inboxDetail(w.it, 'yg-detail'), w.it.canReply ? inboxReplyBox(w.it, 'yg') : null, acts.length ? el('div', 'yg-acts', ...acts) : null);
     }
-    const { run } = w, d = did[run.id] || {}, look = d.look || run.receipt?.look || ['验收单没算出来'], job = jobById(w.job) || { id: w.job, kind: 'claude', role: {} }, must = look.length > 0 && !d.seen;
+    if (w.nod) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', '图纸画好了。你点了头，才接着往下做。'), el('div', 'yg-acts', button('btn small primary', '去看图纸', () => views.formations.show(w.nod))));
+    const { run } = w, left = dropText(run), d = did[run.id] || {}, look = d.look || run.receipt?.look || ['验收单没算出来'], job = jobById(w.job) || { id: w.job, kind: 'claude', role: {} }, must = look.length > 0 && !d.seen;
     const see = button(`btn small ${must ? 'primary' : ''}`, '看改动', async () => { const t = await showDiff(job); if (t) { did[run.id] = { ...did[run.id], seen: t, err: '' }; paint(); window.yggProject?.sync(true); } });
     const take = button(`btn small ${must ? '' : 'primary'}`, d.busy === 'adopt' ? '正在收…' : '收下', () => reap(run, 'adopt')); take.disabled = must || !!d.busy; if (must) take.title = '先看一眼改动';
     const drop = button('btn small', d.busy === 'discard' ? '正在清…' : '不要', async () => { if (await confirmDlg('不要这一局的改动？', `${w.title}\n改动会丢掉，找不回来，任务还在。`, '不要了', true)) reap(run, 'discard'); }); drop.disabled = !!d.busy;
-    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。'), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop));
+    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop));
   }
   async function reap(run, kind) {
     if (did[run.id]?.busy) return; const seen = did[run.id]?.seen; did[run.id] = { seen, busy: kind }; paint(); window.yggProject?.sync(true);
@@ -307,5 +312,5 @@
   const again = refresh; refresh = async function () { const r = await again(); sync(); return r; };
   try { root.dataset.side = localStorage.getItem('zk.ygg.side') || ''; } catch { root.dataset.side = ''; }
   syncSwap(); aim(); sync(); setInterval(() => { if (document.hidden) return; paint(); if (Date.now() - ranAt > 1500 && runs.some((r) => r.status === 'running')) loadRuns().then(paint); }, 1000); // 有局在走就勤着问，一做完灯马上亮
-  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
+  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, nods, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
 })();
