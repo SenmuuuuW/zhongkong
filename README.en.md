@@ -6,9 +6,9 @@
 
 # Yggdrasil
 
-**Say one sentence. Watch three AIs get to work on one tree.**
+**One AI, or a whole formation? Settle it on your own work.**
 
-It runs on your own computer (Mac, with Windows in beta). You talk to one project manager in the Claude desktop app.<br>It splits up the work, hands it to Claude Code, Codex and Antigravity, and checks the results for you.
+It runs on your own computer (Mac, with Windows in beta). Nine formations put Claude Code, Codex and Antigravity to work in different ways.<br>Two formations do the same job, you get one scorecard, and you keep the winner.
 
 <sub>Formerly ZhongKong (中控), renamed in version 67.</sub>
 
@@ -28,9 +28,19 @@ It runs on your own computer (Mac, with Windows in beta). You talk to one projec
 
 ## What it is
 
-Use several AIs at once and you end up as their messenger: copy here, paste there, remember who got how far and whose quota is nearly gone.
+Are several AIs better than one? Sometimes. Sometimes you just pay a few times more. Leaderboards can’t tell you which, because someone else’s average isn’t the answer for your project.
 
-**Yggdrasil takes that job off you.** You talk to the project manager. The back-end engineer, the reviewer, the copywriter and the rest do their parts, and the project manager checks what comes back. It works for software, research and writing.
+**Yggdrasil lets you find out on your own work.**
+
+- **Pick a formation.** Start with what makes the job hard, then choose how to tackle it: one writes and another reviews, two AIs race, or one draws a plan and waits for your nod. There are nine. Click once and it runs to the end.
+- **Compare two.** Two formations start from the same point and do the same job. The same AI writes the code on both sides; only the formation differs. The judge doesn’t know which is which. The scorecard shows who got it right, who missed something and what each one cost. Keep the winner, and the job is done too.
+- **Bring in outside ones.** Paste the GitHub address of a full harness and it competes as a formation. A formation someone else wrote is a single file you drop in.
+
+Compare a few and each project builds its own record: which jobs one AI can handle, and which are worth a formation.
+
+## Day to day
+
+You talk to the project manager, who splits up the work, assigns it and checks what comes back. The back-end engineer, the reviewer, the copywriter and the rest do their parts. It works for software, research and writing.
 
 Open the overview and you’ll see a moving tree. That’s your control panel. It stays dark until someone starts working, then a light travels from the root to the tip of their branch.
 
@@ -45,12 +55,12 @@ Open the overview and you’ll see a moving tree. That’s your control panel. I
 
 <sub>To start work straight from the tree, first turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). It’s off by default. Coding roles start right away. Jobs for other roles go onto the task map first; tell the project manager and it sends them out.</sub>
 
-We don’t try to control every AI. We let each one do what it’s good at. Compared with juggling windows yourself:
+Compared with juggling windows yourself:
 
 | | A few AI windows | With Yggdrasil |
 | --- | --- | --- |
-| **Handing out work** | Copy, paste, repeat | Say it once; the project manager splits and assigns it |
 | **How many AIs to use** | Go by feel, open a few more | See what makes the job hard, pick a formation, get a one-page receipt at the end |
+| **Handing out work** | Copy, paste, repeat | Say it once; the project manager splits and assigns it |
 | **Checking progress** | Ask in every window | One page shows who is on what, and how far along |
 | **Quota runs out** | Wait, or start over with another AI | If another AI is free, a stand-in continues in the same copy of the code |
 | **Changing code** | AIs overwrite each other’s edits | Each works in its own copy, merged only once it passes |
