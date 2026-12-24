@@ -111,6 +111,19 @@ export async function setup(t, { codex = WRITE, claude = '', look = '', mustFix 
     } };
 }
 
+// ---------- 比一比 ----------
+// 裁判照要的格式说的话：两份各有几处会出错的地方，结论是哪一份
+export const judgeText = (one, two, end = '差不多') => [
+  `## 第 1 份\n会出错的地方：${one} 处`, ...Array(one).fill('- b.txt：是空的时候，会直接退出'), '一句话：功能做到了',
+  `\n## 第 2 份\n会出错的地方：${two} 处`, ...Array(two).fill('- b.txt：是空的时候，会直接退出'), '一句话：和第 1 份做到的一样',
+  `\n结论：${end}\n为什么：说不出谁更好`,
+].join('\n');
+// 给 setup 的 look：假 Claude 当裁判时照念 judge.txt，把拿到的话存进 judge-prompt.txt；做别的时交 other，不写就是审查意见
+export const JUDGE = (other = "''") => `const at = (name) => require('node:path').join(__dirname, name);
+if (!prompt.includes('哪一份更好')) return ${other};
+fs.writeFileSync(at('judge-prompt.txt'), prompt);
+return fs.readFileSync(at('judge.txt'), 'utf8');`;
+
 // ---------- 循环 ----------
 // 假命令每次被叫到，做 plan.json 里的下一件事
 const PLAN = [

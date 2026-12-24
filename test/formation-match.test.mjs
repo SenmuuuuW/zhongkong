@@ -434,7 +434,7 @@ test('挂一套外面的：装上写清带了什么、没带什么，接着就�
   const from = 'https://github.com/obra/superpowers';
   assert.deepEqual(h.posts(), [['/api/packs', { from }], ['/api/packs', { from }], ['/api/packs', { from, replace: true }]]);
   assert.deepEqual(h.texts('.fa-facts dd', h.add), ['14个', '没有', '钩子、脚本', 'MIT']);
-  assert.ok(h.text('.dlg-body', h.add)?.includes('留着没动') ?? h.tight(h.add).includes('留着没动'));
+  assert.equal(h.texts('.dlg-text', h.add).at(-1), '你改过的「superpowers」阵型留着没动。');
   await h.press('拿它和单挑比一场', h.add);
   assert.deepEqual([h.add.open, h.dlg.open, h.texts('.vs-card b', h.dlg)], [false, true, ['单挑', 'superpowers']]);
   await h.press('取消', h.dlg);
