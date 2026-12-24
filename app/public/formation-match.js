@@ -238,6 +238,8 @@ window.formationMatch = (host) => {
       row('验收过了', (s) => num(s.checks?.total), ({ checks: k }) => (num(k?.total)
         ? { text: `${num(k.passed)} / ${k.total}`, tone: num(k.passed) === k.total ? 'ok' : 'bad' }
         : { text: '没跑到', small: true })),
+      // 只是个事实，不标颜色、不画条。空的是这一场没有「跑测试」的按钮
+      row('自己跑了几次测试', (s) => count(s.tries), ({ tries: n }) => ({ text: !count(n) ? '没有记录' : n ? `${n} 次` : '没跑', small: true })),
       row('会出错的地方', (s) => count(s.mustFix), ({ mustFix: n }, { mustFix: o }) => (count(n)
         ? { text: `${n} 处`, tone: n ? 'bad' : o ? 'ok' : '' }
         : { text: '裁判没看', small: true })),
@@ -421,7 +423,7 @@ window.formationMatch = (host) => {
   let job = null;
   let top = null;
   let foot = null;
-  let now = {}; // 挑任务那一块现在怎样：draft 照这两个阵型算的草稿（还没读到是 null）、busy 正在开、max 每一边最多花多少
+  let now = {}; // 挑任务那一块现在怎样：draft 照这两个阵型算的草稿（还没读到是 null）、busy 正在开、max 每一边最多花多少、self 能不能自己跑测试
   host.wire(dlg, () => back(from));
 
   function open(name = '', opener = '#fmMatchBtn') {
@@ -508,10 +510,10 @@ window.formationMatch = (host) => {
         host.attach ? h('button', { class: 'vs-chip is-add', type: 'button', 'data-fold': 'vs:attach', disabled: busy, text: '＋ 挂一套外面的 harness', onclick: () => host.attach() }) : null),
     ]);
 
-    const { draft, max } = now;
+    const { draft, max, self } = now;
     const { role, engine } = draft?.same || {};
     const who = words(role) && ENGINE_NAME[engine] ? `${words(role)}（${ENGINE_NAME[engine]}）` : words(role) || ENGINE_NAME[engine];
-    const same = ['起点', '派活单', who, draft?.checks?.auto && draft.checks.names?.length ? '验收命令' : ''].filter(Boolean).join('、');
+    const same = ['起点', '派活单', who, draft?.checks?.auto && draft.checks.names?.length ? '验收命令' : ''].filter(Boolean).join('、') + (self ? '，都能自己跑测试' : '');
     const guess = num(draft?.estimate);
     foot.hidden = !draft;
     host.put(foot, [!!draft, same, guess, max], () => (draft ? [
