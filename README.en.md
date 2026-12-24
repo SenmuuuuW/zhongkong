@@ -57,7 +57,9 @@ We don’t try to control every AI. We let each one do what it’s good at. Comp
 | **Your decisions** | Buried in chat | On one page; when there are options, one click answers |
 | **Looking back** | Scroll through chats | One log shows who did what, another shows decisions and why |
 
-<img src="docs/project.webp" alt="Project page: what the project manager is doing, how far each job has got, and what is waiting on you" width="100%">
+Open a project and you get its own tree. Finished work is on the left, one leaf per job. What’s in progress is in the middle, and what comes next is on the right.
+
+<img src="docs/project.webp" alt="The project page is the project’s own tree: finished work on the left, one leaf per job; work in progress in the middle, with light running to the tip; what comes next on the right" width="100%">
 
 ## A day with it
 
