@@ -15,3 +15,8 @@ test('assignText 带模型/强度写法', () => {
 test('assignText 空分工返回空串', () => {
   assert.equal(assignText(null), '');
 });
+
+test('assignText 缺少引擎的空分工返回空串，不显示 undefined', () => {
+  assert.equal(assignText({}), '');
+  assert.equal(assignText({ model: 'gpt-5' }), '');
+});
