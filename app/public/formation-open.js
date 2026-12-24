@@ -495,7 +495,7 @@ window.formationOpen = (host) => {
         else b.removeAttribute('aria-disabled');
       }
       brief.readOnly = sending();
-      tip.textContent = busy && !sending() ? `刚才那件还在${busy === 'open' ? '开' : '记'}，等它好了再点。` : it.tip(task);
+      tip.textContent = busy && !sending() ? `刚才那件还在${busy === 'open' ? '开' : '记'}，等它好了再点。` : it.tip(task, stale ? null : draft);
       drawn();
     }
     function drawn() {

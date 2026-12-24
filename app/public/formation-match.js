@@ -7,7 +7,7 @@
 // 4. 「最近几局」里同一场的两局合成一行，阵型卡片底下那句战绩。
 // 谁赢了、那两句话怎么说，都是后台算好的（/api/matches 的 verdict），这里不自己判。任务名、裁判的话、原因都是别处写来的字，一律当纯文字放。
 
-// host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，data 阵型页手上的数据，show 把单独一局放上台；
+// host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，data 阵型页手上的数据，find 在这一页的几块里找一个（有树时它们在右边的面板里），show 把单独一局放上台；
 // wire、openJob、jobOf 是「开打」弹窗那一套；attach 打开「挂一套外面的」，没有就不放那一片
 window.formationMatch = (host) => {
   const { num, words, markEl } = window.runsView;
@@ -100,7 +100,7 @@ window.formationMatch = (host) => {
     }
     host.render();
     // 点的那一行在下面，台上换了要看得到
-    $('fmBody').querySelector('.vs')?.scrollIntoView?.({ block: 'nearest' });
+    host.find('.vs-say')?.closest('.vs')?.scrollIntoView?.({ block: 'nearest' });
   }
   function leave() {
     away = true;
@@ -118,7 +118,7 @@ window.formationMatch = (host) => {
   function back(sel) {
     const on = document.activeElement;
     if (on && on !== document.body && on.isConnected) return;
-    const el = $('fmBody').querySelector(sel);
+    const el = host.find(sel);
     (el && !el.disabled && !el.closest('[hidden]') ? el : $('fmMatchBtn')).focus({ preventScroll: true });
   }
   const fold = (key) => `[data-fold="${key}"]`;
@@ -272,7 +272,7 @@ window.formationMatch = (host) => {
       last, a,
       bits: [
         ...(project ? [['在 '], [project, true], [' 里，']] : []), [`${tail(a)}和${gap(b)}比过 `], [String(r.played), true], [' 场'],
-        ...counts.flatMap(([n, say], i) => [[`${i ? '，' : '：'}${say} `], [String(n), true], [' 场']]), ['。'], ...cost,
+        ...(r.played === 1 ? counts.map(([, say]) => [`：${say}`]) : counts.flatMap(([n, say], i) => [[`${i ? '，' : '：'}${say} `], [String(n), true], [' 场']])), ['。'], ...cost,
       ],
     };
   }
@@ -508,7 +508,14 @@ window.formationMatch = (host) => {
     const plan = planNamed(SOLO);
     job = host.openJob(dlg, {
       ...more, ...host.jobOf(SOLO, plan), title: '先单挑一份', name: '', go: ['先单挑', '正在开…'], told: '开打了。做完在这里收，不放心再补一份来比。',
-      tip: (task) => (task ? '' : '挑一件正好要做的活。'),
+      tip(task, draft) {
+        if (!task) return '挑一件正好要做的活。';
+        // 两份要同一家写才比得公平：想比的只有 Claude Code 写得了，这次单挑又是别家写，做完就没法拿它来比
+        const f = planNamed(name);
+        const by = draft?.seats?.[0]?.cast?.engine;
+        if (!by || by === 'claude' || !(f?.external || f?.seats.some((x) => x.clones))) return '';
+        return `「${name}」只有 Claude Code 写得了，这次单挑会是 ${ENGINE_NAME[by] || '别家'} 写，做完没法拿它来比。想比它，点上面的「两种一起开」，两份都由 Claude Code 写。`;
+      },
       show(id) {
         if (name) wish.set(id, name);
         host.show(id, SOLO);
@@ -641,7 +648,7 @@ window.formationMatch = (host) => {
     foot.hidden = !draft && !past;
     host.put(foot, [pair, guess, parts, max, !!draft, past], () => [
       !draft ? null : guess
-        ? h('p', {}, '做好的那份不用重做。再花大约 ', h('b', { text: costText(guess) }), parts.length > 1 ? `：${parts.map(([who, n]) => `${tail(who)}${who === '裁判' ? ' ' : ''}${costText(n)}`).join('，')}。` : '。')
+        ? h('p', {}, '做好的那份不用重做。再花大约 ', h('b', { text: costText(guess) }), parts.length > 1 ? `：${parts.map(([who, n]) => `${who} ${costText(n)}`).join('，')}。` : '。')
         : h('p', {}, `做好的那份不用重做。${tail(b)}还没跑过，估不出来`, num(max) ? ['，最多花 ', h('b', { text: tokenText(max) }), ' 就停'] : null, '。'),
       past ? h('p', {}, '以前', past.bits.map(([text, strong]) => (strong ? h('b', { text }) : text))) : null,
     ]);

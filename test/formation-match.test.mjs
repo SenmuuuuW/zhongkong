@@ -450,6 +450,22 @@ test('手上没有做好的单挑：「比一比」「拿它比一比」都先�
   assert.deepEqual([h.text('h3', h.dlg), h.texts('.vs-card b', h.dlg)], ['再来一份比比', ['单挑', '循环']]);
 });
 
+test('先单挑：想比的只有 Claude Code 写得了、单挑会是别家写的，先说清做完没法拿它来比', async () => {
+  const h = pageHarness();
+  h.state.data = { ...DATA, formations: [...DATA.formations, PACK] };
+  await h.open();
+  h.all('.fm-card').at(-1).fire('click');
+  const tip = () => h.texts('.fm-dlg-foot .fm-note', h.dlg)[0];
+  for (const [engine, want] of [['claude', ''], ['codex', '「superpowers」只有ClaudeCode写得了，这次单挑会是Codex写，做完没法拿它来比。想比它，点上面的「两种一起开」，两份都由ClaudeCode写。']]) {
+    h.reply(`/api/runs/draft?project=${PROJECT}&task=t5&formation=单挑`, okJson({ ok: true, why: '', brief: 'x', maxTokens: 3000000, checks: {}, seats: [{ ...seat('writer', '', 'write', { ...BACK, engine }) }] }));
+    await h.press('拿它比一比');
+    h.all('.fm-tasks button', h.dlg)[0].fire('click');
+    await settle();
+    assert.equal(tip(), want);
+    await h.press('取消', h.dlg);
+  }
+});
+
 test('再来一份比比：任务、派活单都不用再填，写清还要再花多少、以前比过的结果；点一下只补另一份', async () => {
   const h = pageHarness({ runs: [SOLO_RUN], record: [RECORD] });
   h.state.draft = FROM;
