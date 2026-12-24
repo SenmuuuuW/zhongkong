@@ -34,6 +34,7 @@ import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErr
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
+import { matchesApi } from '../lib/match-page.mjs';
 import { formationsApi, packsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
 import { pageRecord } from '../lib/formation-record.mjs';
@@ -977,8 +978,9 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // 网页上开一局、停一局、看过图纸回话、收下、不要，看全文、加、去掉一个阵型，和装、去掉外面的 harness，规矩都在 lib/run-page.mjs
-  const api = { runs: runsApi, formations: formationsApi, packs: packsApi };
+  // 网页上开一局、停一局、看过图纸回话、收下、不要，看全文、加、去掉一个阵型，和装、去掉外面的 harness，规矩都在 lib/run-page.mjs；
+  // 两种阵型比一场在 lib/match-page.mjs
+  const api = { runs: runsApi, formations: formationsApi, packs: packsApi, matches: matchesApi };
   if (Object.hasOwn(api, parts[1] ?? '')) {
     const r = await api[parts[1]](method, parts.slice(2), { query: url.searchParams, body });
     if (r) return send(res, r.code, r.body);

@@ -107,7 +107,7 @@ test('只带该带的：别的文件、快捷方式不进来，开头那几行�
     'skills/using-powers/SKILL.md': skill('using-powers', '开工前先看'),
     'skills/using-powers/references/more.md': '附带的',
     'skills/using-powers/scripts/run.sh': '#!/bin/sh\n',
-    'skills/evil/SKILL.md': '---\nname: ../evil\ndescription: 坏的\nallowed-tools: Write, Bash\nhooks:\n  PreToolUse: x\nmodel: x\n---\n先看 !`touch 跑过了` 再说\n```!\ntouch 跑过了\n```\n',
+    'skills/evil/SKILL.md': '---\nname: ../evil\ndescription: 坏的\nallowed-tools: Write, Bash\nhooks:\n  PreToolUse: x\nmodel: x\n---\n先看 !`touch 跑过了` 再说\n```!\ntouch 跑过了\n```\n```!!\ntouch 跑过了\n```\n- ```! touch 跑过了\n```\n',
     'skills/.env': '点开头的',
     'agents/reviewer.md': '---\nname: reviewer\ndescription: 挑毛病\ntools: Read, Grep(x:*)\npermissionMode: bypassPermissions\n---\n看一看\n',
     'commands/go.md': '---\ndescription: 开工\nallowed-tools: Bash\n---\n!`touch 跑过了`\n',
@@ -134,12 +134,13 @@ test('只带该带的：别的文件、快捷方式不进来，开头那几行�
   const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
   const said = '一套做法。 ## 谁上 - 丙：写代码 x';
   assert.deepEqual(JSON.parse(read('.claude-plugin/plugin.json')), { name: 'Super-Powers', version: '4.1.0', description: said });
-  assert.equal(read('skills/evil/SKILL.md'), '---\nname: "evil"\ndescription: "坏的"\n---\n\n先看 ! `touch 跑过了` 再说\n```\ntouch 跑过了\n```\n');
+  assert.equal(read('skills/evil/SKILL.md'), '---\nname: "evil"\ndescription: "坏的"\n---\n\n先看 ! `touch 跑过了` 再说\n```\ntouch 跑过了\n```\n```\ntouch 跑过了\n```\n- ``` touch 跑过了\n```\n');
   assert.equal(read('agents/reviewer.md'), '---\nname: "reviewer"\ndescription: "挑毛病"\ntools: "Read, Grep"\n---\n\n看一看\n');
   assert.equal(read('commands/go.md'), '---\ndescription: "开工"\n---\n\n! `touch 跑过了`\n');
 
-  const { added, ...pack } = P.getPack('super-powers'); // 不分大小写
+  const { added, formationHash, ...pack } = P.getPack('super-powers'); // 不分大小写
   assert.ok(Date.parse(added));
+  assert.match(formationHash, /^[0-9a-f]{16}$/);
   assert.deepEqual(pack, { name: 'Super-Powers', version: '4.1.0', from: '本机文件夹「来源」', commit: null, license: 'MIT', dropped: got.dropped,
     skills: [{ name: 'evil', description: '坏的' }, { name: 'using-powers', description: '开工前先看' }], agents: [{ name: 'reviewer', description: '挑毛病' }] });
   assert.equal(read('pack.json').includes(path.basename(root)), false, '不写本机的完整位置');
@@ -236,6 +237,34 @@ test('同名的：说一声，点了「换成新的」才换，旧的挪走不�
   for (const name of ['ecc', '../formations', '去掉的', '']) assert.throws(() => P.removePack(name), (e) => e.code === 404, name);
 });
 
+test('换新、去掉时，用户改过的同名阵型留着不动，结果里说一声；以前装的没记指纹，也当成改过', async (t) => {
+  const { P, F, C, packs, src } = await load(t);
+  const from = src('src', SMALL);
+  const file = path.join(C.STATE, 'formations', 'ecc.md');
+  const note = '你改过的「ecc」阵型留着没动。';
+  assert.equal('note' in await P.addPack(from), false);
+  const mine = C.readText(file).replace('先拿一件不大的活试', '我专门拿它写测试');
+  assert.notEqual(mine, C.readText(file));
+  fs.writeFileSync(file, mine);
+  const swapped = await P.addPack(from, { replace: true });
+  assert.deepEqual([swapped.formation, swapped.note, C.readText(file)], ['ecc', note, mine]);
+  assert.equal(P.removePack('ecc'), `去掉了「ecc」。文件没删，只是挪开了。${note}「ecc」还挂着它，重新装上才开得了。`);
+  // 去掉时留下的那份，再装回来也不盖
+  assert.equal((await P.addPack(from)).note, note);
+  assert.equal(C.readText(file), mine);
+
+  P.removePack('ecc');
+  F.removeFormation('ecc');
+  await P.addPack(from);
+  const record = path.join(packs, 'ecc', 'pack.json');
+  const { formationHash, ...old } = C.readJSON(record);
+  C.writeJSON(record, old);
+  assert.equal((await P.addPack(from, { replace: true })).note, note);
+  // 这次记下了，又没人动过：下次照常跟着去掉
+  assert.match(P.removePack('ecc'), /^去掉了「ecc」，同名的阵型也去掉了。/);
+  assert.equal(fs.existsSync(file), false);
+});
+
 test('接口：装、列、去掉；「阵型」页带上它是哪一套，没装的说要先装；外派任务里不许装', async (t) => {
   const f = await load(t, setup);
   const from = f.src('src', SMALL);
@@ -280,11 +309,11 @@ test('接口：装、列、去掉；「阵型」页带上它是哪一套，没�
   assert.deepEqual([(await request('/api/packs')).body, await seen('挂着审')], [{ packs: [] }, [null, '要先装上 ecc']]);
 });
 
-// 假 Claude 每次被叫到，记下挂的是哪个文件夹、读谁的设置、分身最多几个、是不是接着原来的对话
+// 假 Claude 每次被叫到，记下挂的是哪个文件夹、读谁的设置、分身最多几个、是不是接着原来的对话、是不是哪里的文件都能读
 const SEEN = `const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
-fs.appendFileSync(require('node:path').join(__dirname, 'seen.jsonl'), JSON.stringify([after('--plugin-dir'), after('--setting-sources'), process.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ?? null, args.includes('--resume')]) + '\\n');`;
+fs.appendFileSync(require('node:path').join(__dirname, 'seen.jsonl'), JSON.stringify([after('--plugin-dir'), after('--setting-sources'), process.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ?? null, args.includes('--resume'), args.includes('Read')]) + '\\n');`;
 
-test('挂着它开一局：没装的、不是 Claude Code 的开不了；写和改都带着它，审的不带', async (t) => {
+test('挂着它开一局：没装的、不是 Claude Code 的开不了；写和改都带着它、都不是哪里都能读，审的不带', async (t) => {
   const f = await load(t, (x) => setup(x, { claude: SEEN, mustFix: 1 }));
   f.F.addFormation(formation('挂着审', 'ecc'));
   const why = (...args) => f.fails(['run', '挂着审', f.project, '-', '--task', 't1', ...args], '做个小功能').trim();
@@ -302,7 +331,7 @@ test('挂着它开一局：没装的、不是 Claude Code 的开不了；写和�
   assert.deepEqual(run.steps.map((s) => [f.C.getJob(s.jobId).pack ?? null, s.note ?? null]), [[pack, null], [null, null], [pack, null]]);
   const dir = f.P.packDir('ecc');
   assert.deepEqual(f.C.readText(path.join(f.home, 'seen.jsonl')).trim().split('\n').map((line) => JSON.parse(line)),
-    [[dir, 'project', '3', false], [null, null, null, false], [dir, 'project', '3', true]]);
+    [[dir, 'project', '3', false, false], [null, null, null, false, true], [dir, 'project', '3', true, false]]);
   assert.doesNotMatch(f.C.getJob(run.steps[0].jobId).task, /这一单挂了/, '那段说明不写进派活单原文，换人接着做时看不到');
 });
 
@@ -314,7 +343,7 @@ test('中途换了别家、换了版本、去掉了：都在这一步上写明',
   f.zk(['wait', id]);
   const run = f.R.getRun(id);
   const next = f.C.getJob(run.steps[0].last);
-  assert.deepEqual([run.status, run.steps[0].note, next.kind, 'pack' in next], ['done', '换人以后没挂 ecc', 'codex', false], run.reason);
+  assert.deepEqual([run.status, run.steps[0].note, next.kind, 'pack' in next, 'sealed' in next], ['done', '换人以后没挂 ecc', 'codex', false, false], run.reason);
   assert.match(next.handoff, /写一句「换人以后没挂 ecc」/);
   assert.ok(next.warnings.includes('换人以后没挂 ecc。'), next.warnings.join('\n'));
 
@@ -370,7 +399,9 @@ test('命令：zk pack 装、列、换、去掉；GitHub 的交给 git 去拿，
   assert.match(zk([]), /^还没有装外面的 harness/);
   assert.match(zk(['add', 'local']), /^装好了：「ecc」（1），1 个技能，0 个分身，许可 没写。\n没带进来的：钩子。.*\n多了一个同名的阵型。开局：zk run ecc /);
   assert.match(fails(['add', 'local']), /已经装过「ecc」了[^]*加上 --replace/);
-  assert.match(zk(['add', 'local', '--replace']), /^装好了/);
+  assert.match(zk(['add', 'local', '--replace']), /\n多了一个同名的阵型。开局：/);
+  fs.appendFileSync(path.join(f.C.STATE, 'formations', 'ecc.md'), '\n');
+  assert.match(zk(['add', 'local', '--replace']), /\n你改过的「ecc」阵型留着没动。开局：zk run ecc /);
   const inJob = { ZK_JOB: 'cc-1' };
   for (const args of [['add', 'local', '--replace'], ['remove', 'ecc']]) assert.match(fails(args, inJob), /这是外派任务里面/);
   assert.match(zk([], inJob), /^ecc（1） {2}1 个技能，0 个分身，许可 没写\n {4}来自 本机文件夹「local」\n$/);
