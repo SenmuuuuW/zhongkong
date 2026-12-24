@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decide, inOrder, matchRecord, readJudge } from '../lib/match.mjs';
+import { gitBashPath, insidePath } from '../lib/platform.mjs';
 import { until } from './fixture.mjs';
 import { HOLD, JUDGE, WRITE, judgeText, setup } from './formation-fixture.mjs';
 
@@ -112,8 +113,14 @@ test('两边写代码的是同一家：阵型里的「最好是哪家」对写�
   assert.deepEqual(line(['单挑', '赛马']), ['codex', '', ['codex', 'codex', 'codex'], ['', '']]);
   assert.deepEqual(line(['单挑', '写审改'], 'claude'), ['claude', '', ['claude', 'claude'], ['', '']]);
   assert.deepEqual(line(['单挑', '蜂群']), ['claude', '蜂群', ['claude', 'claude'], ['', '']]);
-  const pack = { ...getFormation('自查'), name: 'superpowers', external: { name: 'superpowers', version: '1' } };
-  assert.deepEqual(line(['单挑', pack]), ['claude', 'superpowers', ['claude', 'claude'], ['', '']]);
+  // 挂着外面 harness 的也一样；没装上的不能开
+  const src = path.join(f.root, 'mini');
+  fs.mkdirSync(path.join(src, 'skills', '先写测试'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'skills', '先写测试', 'SKILL.md'), '---\nname: 先写测试\ndescription: 动手之前先写测试\n---\n先写测试。\n');
+  await (await f.mod('packs')).addPack(src);
+  assert.deepEqual(line(['单挑', 'mini']), ['claude', 'mini', ['claude', 'claude'], ['', '']]);
+  const missing = { ...getFormation('mini'), name: '没装的', seats: getFormation('mini').seats.map((s) => ({ ...s, pack: '没装的' })) };
+  assert.match(line(['单挑', missing])[3][1], /要先装上/);
   assert.match(f.fails(['match', '单挑', '单挑', f.project, '-'], '做'), /不能和自己比/);
   assert.match(f.fails(['match', '单挑', '写审改', f.project, '-', '--check', '没有的'], '做'), /没登记：没有的/);
   assert.deepEqual([f.R.readMatches(), f.R.readRuns()], [[], []], '没开成的什么都不留');
@@ -123,7 +130,7 @@ test('走完一场：起点、写的人两边一样；裁判不知道哪份是�
   const f = await setup(t, { look: JUDGE("'## 做成以后\\n点一下就能用'") });
   const { model } = f.C.loadConfig().claude;
   f.C.saveRoles(f.C.loadRoles().map((r) => (r.id === 'ideas' ? { ...r, engine: 'claude', model } : r)));
-  judge(f, judgeText(1, 0));
+  judge(f, judgeText(1, 0).replace('功能做到了', '`b.txt` 写好了'));
   const base = f.git(f.project, 'rev-parse', 'HEAD');
   const id = open(f, '图纸', '单挑');
   assert.match(f.zk(['wait', id]), /点一下就能用/, '有一边等着用户点头，先把图纸打印出来');
@@ -141,7 +148,7 @@ test('走完一场：起点、写的人两边一样；裁判不知道哪份是�
   assert.deepEqual(writers.map((j) => [j.kind, j.model, j.role.id]), Array(2).fill([m.same.engine, m.same.model, 'backend']));
   // 第 2 份没有会出错的地方：它是哪一边，看这一场随机定的先后
   assert.deepEqual([m.verdict.winner, m.verdict.kind, m.sides.find((s) => s.key === m.order[0]).mustFix], [m.order[1], 'mustFix', 1]);
-  assert.deepEqual([m.sides.find((s) => s.key === m.order[1]).said, m.judge.state, m.judge.fresh], ['和另一份做到的一样', 'done', 10]);
+  assert.deepEqual([...m.order.map((key) => m.sides.find((s) => s.key === key).said), m.judge.state, m.judge.fresh], ['b.txt 写好了', '和另一份做到的一样', 'done', 10]);
   assert.match(text, new RegExp(`结论：${m.verdict.title}[^]*zk adopt ${m.sides.find((s) => s.key === m.verdict.winner).end.jobId} `));
   assert.deepEqual([f.task().status, f.inbox()], ['review', []]);
 
@@ -152,15 +159,26 @@ test('走完一场：起点、写的人两边一样；裁判不知道哪份是�
   const prompt = f.C.readText(path.join(f.home, 'judge-prompt.txt'));
   for (const secret of [...writers.map((j) => j.id), ...m.sides.map((s) => s.runId)]) assert.equal(prompt.includes(secret), false, '裁判看到了是哪一边做的');
 
+  // 两边和裁判都封住。工作目录是项目目录的（裁判、画图纸的），中控的 state、两边的副本另外拦住；写的人在自己的副本里，不用。
+  // 裁判要看的两份不能也在拦住的地方
+  assert.deepEqual([...jobs.sides.flat(), one].map((j) => j.sealed), Array(4).fill(true));
+  const { buildCommand } = await f.mod('zk');
+  const hidden = [f.C.STATE, path.join(f.project, '.zk-worktrees')];
+  const stopped = (job) => hidden.map((dir) => buildCommand(job, f.C.loadConfig(), 'darwin').args.includes(`Read(/${gitBashPath(dir)}/**)`));
+  const drawer = jobs.sides.flat().find((j) => j.mode === 'plan');
+  assert.deepEqual([one, drawer, { ...writers[0], kind: 'claude' }].map(stopped), [[true, true], [true, true], [false, false]]);
+  assert.deepEqual(hidden.map((dir) => insidePath(one.diffFile, dir)), [false, false]);
+
   // 单号记下了、还没派就断了
   const next = f.C.newId('cc');
   f.C.writeJSON(f.R.matchFile(id), { ...m, status: 'judging', settled: undefined, verdict: null, judge: { state: 'running', note: '', role: 'reviewer', jobId: next } });
-  judge(f, judgeText(0, 0));
+  judge(f, judgeText(0, 0, '选第 2 份').replace('说不出谁更好', '连 `--force` 也处理了'));
   f.tick();
   f.tick();
   f.zk(['wait', id]);
   const again = f.R.getMatch(id);
-  assert.deepEqual([again.verdict.kind, again.settled, jobsOf(f, id).judge.map((j) => j.id).sort()], ['even', true, [one.id, next].sort()]);
+  assert.deepEqual([again.verdict.kind, again.settled, jobsOf(f, id).judge.map((j) => j.id).sort()], ['judge', true, [one.id, next].sort()]);
+  assert.match(again.verdict.detail, /它做得更好：连 --force 也处理了。/);
 });
 
 // ---------- 停、没开成 ----------

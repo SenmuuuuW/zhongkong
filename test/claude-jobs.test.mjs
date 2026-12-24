@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { gitBashPath } from '../lib/platform.mjs';
 import { api, fixture, lines, until, writeCommand } from './fixture.mjs';
 
 const sage = { id: 'sage', name: '大贤者', engine: 'claude', mode: 'consult', model: 'claude-fable-5-2', desc: '负责架构方向' };
@@ -220,11 +221,13 @@ test('Claude Code 外派任务开会暂停、散会原会话恢复，进度监�
   assert.ok(out.includes(retry.id) && out.includes('----- 回复 -----\n最终建议\n\n接下来：') && out.endsWith('出自大贤者、哪些你核实过。\n'));
 });
 
-// 重放派的单带着 sealed：只打得开工作目录和要审的改动
+// 重放和比试派的单带着 sealed：只打得开工作目录和要审的改动
 const SEAL = '\n\n只看你的工作目录和上面交给你的文件，别的文件夹不要翻，翻了这次就作废。';
+// 平时的派活单里列着的背景资料，封住的读不到，不列
+const backgroundOf = (C) => `# 需要更多背景时可以读（只读，不要改）\n- 团队的总规则：${path.join(C.ROOT, 'CLAUDE.md')}\n\n`;
 
-test('封住的单：读文件的工具不放行，审查的只开放着那份改动的文件夹，三家的派活单都多一句、少一段读不到的背景；没封住的参数和以前一字不差', async (t) => {
-  const { C, home, project } = await fixture(t);
+test('封住的单：读文件的工具不放行，审查的只开放着那份改动的文件夹，三家的派活单都多一句、少一段读不到的背景和技能；没封住的参数和以前一字不差', async (t) => {
+  const { C, home, root, project } = await fixture(t);
   const { buildCommand } = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')));
   const cfg = C.loadConfig();
   const id = 'cc-1223-100000-abcd';
@@ -262,7 +265,7 @@ test('封住的单：读文件的工具不放行，审查的只开放着那份�
     assert.equal(plain.includes(C.ROOT), kind === 'gemini' && mode === 'review', `${kind} ${mode}`);
   }
   // 派活单不列读不到的背景资料，最后多那一句；续接的本来就没有背景，只多那一句
-  const background = `# 需要更多背景时可以读（只读，不要改）\n- 团队的总规则：${path.join(C.ROOT, 'CLAUDE.md')}\n\n`;
+  const background = backgroundOf(C);
   for (const kind of ['claude', 'codex', 'gemini']) {
     for (const mode of ['review', 'write']) {
       for (const more of [{}, { resumeSession: '对话-1' }]) {
@@ -273,6 +276,63 @@ test('封住的单：读文件的工具不放行，审查的只开放着那份�
       }
     }
   }
+
+  // 比试的裁判，工作目录是项目目录：中控的 state、两边的副本另外拦住，别的参数和平时封住的一样
+  const judge = { sealed: true, diffFile: path.join(root, '比的', '第1份.diff') };
+  const [calm, judging] = [built('claude', 'read', judge).rest, built('claude', 'read', { ...judge, match: 'match-1223-100000-abcd' }).rest];
+  const end = calm.indexOf('--setting-sources');
+  assert.deepEqual(calm.slice(end - readOnly.length, end), readOnly);
+  assert.deepEqual(judging, [...calm.slice(0, end), ...[C.STATE, path.join(project, '.zk-worktrees')].map((dir) => `Read(/${gitBashPath(dir)}/**)`), ...calm.slice(end)]);
+  assert.equal(judging[judging.indexOf('--add-dir') + 1], path.join(root, '比的'));
+
+  // 分给这个职位的技能在副本外面，也读不到：有没有技能，封住的派活单都一样，续接的也是
+  const briefs = () => ['claude', 'codex', 'gemini'].flatMap((kind) => [{}, { resumeSession: '对话-1' }]
+    .map((more) => built(kind, 'write', { ...more, sealed: true, assignedSkills: ['own'] }).prompt));
+  const without = briefs();
+  const skill = path.join(C.SKILLS, 'own', 'SKILL.md');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, '---\nname: own\n---\n');
+  assert.ok(built('claude', 'write', { assignedSkills: ['own'] }).prompt.includes(skill), '没封住的照旧列着');
+  assert.deepEqual(briefs(), without);
+});
+
+// 平时写代码的参数在上一条里整份对过，这里只看挂了以后变成什么样
+test('挂着外面 harness 的单：只这一次带上它，能用技能和分身，不读用户自己的设置；只读得到自己的副本和它的文件夹，命令、改别处照旧不许', async (t) => {
+  const { C, home, project } = await fixture(t);
+  const lib = (name) => import(pathToFileURL(path.join(home, 'lib', `${name}.mjs`)));
+  const { buildCommand } = await lib('zk');
+  const { getPack, packNote } = await lib('packs');
+  const dir = path.join(C.STATE, 'packs', 'superpowers');
+  fs.mkdirSync(dir, { recursive: true });
+  C.writeJSON(path.join(dir, 'pack.json'), { name: 'superpowers', version: '4.1.0', skills: [{ name: 'using-superpowers', description: '先看' }], agents: [] });
+  const cfg = C.loadConfig();
+  const pack = { name: 'superpowers', version: '4.1.0' };
+  const built = (more, kind = 'claude') => {
+    const { args } = buildCommand({ id: 'cc-1223-100000-abcd', kind, mode: 'write', repo: project, cwd: project, model: '型号', effort: 'high', task: '看看', warnings: [], ...more }, cfg, 'darwin');
+    return { rest: args.slice(2), prompt: args[1], args };
+  };
+  // 读文件的工具不整个放行，只放行读它自己的文件夹：附带的文件要读得到
+  const hung = built({ pack });
+  assert.deepEqual(hung.rest, ['--output-format', 'stream-json', '--verbose', '--model', '型号', '--strict-mcp-config',
+    '--settings', '{"disableAllHooks":true,"disableSkillShellExecution":true}', '--plugin-dir', dir,
+    '--permission-mode', 'acceptEdits', '--tools', 'Read,Glob,Grep,Edit,Write,MultiEdit,Skill,Agent', '--allowedTools', `Read(/${gitBashPath(dir)}/**)`, 'Skill', 'Agent',
+    '--disallowedTools', 'Bash', 'PowerShell', 'NotebookEdit', 'Edit(~/.claude/projects/**)', 'Edit(**/.claude/**)', 'Agent(isolation:worktree)', 'Agent(isolation:remote)',
+    '--setting-sources', 'project', '--effort', 'high']);
+  const seal = SEAL.replace('上面交给你的文件', '$&，还有 superpowers 自己的文件夹');
+  assert.equal(hung.prompt, built().prompt.replace(backgroundOf(C), '') + seal + packNote(getPack('superpowers'), 3));
+  assert.deepEqual(built({ pack, sealed: true }), hung, '比试里的单上另记着 sealed，也是一样');
+
+  // 接着原来的对话改：照样带着、照样封着，那段说明前面说过了
+  const fix = built({ pack, resumeSession: '对话-1' });
+  assert.deepEqual(fix.rest, [...hung.rest, '--resume', '对话-1']);
+  assert.match(fix.prompt, /挂着的 superpowers 还在，照样用。/);
+  assert.ok(fix.prompt.endsWith(seal), fix.prompt);
+  assert.doesNotMatch(fix.prompt, /# 这一单挂了/);
+
+  // 别家挂不了，也不用封；文件夹没了就不跑，不能当成没挂照跑
+  for (const kind of ['codex', 'gemini']) assert.deepEqual(built({ pack }, kind).args, built({}, kind).args, kind);
+  fs.rmSync(dir, { recursive: true });
+  assert.throws(() => built({ pack }), /superpowers 已经去掉了/);
 });
 
 test('封住的审查单没派出去：单独放改动的文件夹跟着删干净；平时的审查单照旧', async (t) => {
