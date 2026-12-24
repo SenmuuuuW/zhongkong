@@ -18,6 +18,9 @@
   const swapBtns = [['now', '今天'], ['team', '成员']].map(([k, t]) => { const b = button('', t, () => side(root.dataset.side === k ? '' : k)); b.dataset.k = k; swap.append(b); return b; });
   // 其他页：额度和成员那一栏平时收着，要看时点右上角
   const rail = button('yg-rail', '成员', () => { const on = !root.hasAttribute('data-rail'); root.toggleAttribute('data-rail', on); rail.setAttribute('aria-pressed', on); try { localStorage.setItem('zk.ygg.rail', on ? '1' : ''); } catch { /* 存不了就算了 */ } }); rail.title = '看三家的额度、每个人在做什么';
+  // 顶上的提示条（没登录、快没额度）出来时，浮在上面的字往下让这么多
+  const bars = [...document.querySelectorAll('.ob-global-banner')], barH = () => bars.reduce((h, b) => h + (b.offsetHeight ? b.offsetHeight + (parseFloat(getComputedStyle(b).marginBottom) || 0) : 0), 0);
+  const eye = new ResizeObserver(() => root.style.setProperty('--bar', `${barH()}px`)); bars.forEach((b) => eye.observe(b));
   try { root.toggleAttribute('data-rail', localStorage.getItem('zk.ygg.rail') === '1'); } catch { /* 读不到就当收着 */ } rail.setAttribute('aria-pressed', root.hasAttribute('data-rail'));
   // 外派记录那张单子开着时，Esc 先关它
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('jobDetail').hidden && !document.querySelector('dialog[open]') && !e.isComposing) { e.stopImmediatePropagation(); closeJob(); } }, true);
@@ -304,5 +307,5 @@
   const again = refresh; refresh = async function () { const r = await again(); sync(); return r; };
   try { root.dataset.side = localStorage.getItem('zk.ygg.side') || ''; } catch { root.dataset.side = ''; }
   syncSwap(); aim(); sync(); setInterval(() => { if (document.hidden) return; paint(); if (Date.now() - ranAt > 1500 && runs.some((r) => r.status === 'running')) loadRuns().then(paint); }, 1000); // 有局在走就勤着问，一做完灯马上亮
-  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, stopBtn, quotaBars, rootState, titleOf, ripe, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
+  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
 })();

@@ -244,7 +244,8 @@
   const pick0 = selectProject; selectProject = function (name) { if (name !== current) { shape = ''; shown = ''; picked = null; panel.hidden = true; root.removeAttribute('data-picked'); } return pick0(name); };
   addEventListener('resize', () => requestAnimationFrame(aim));
   const eyes = new MutationObserver(aim); eyes.observe(root, { attributes: true, attributeFilter: ['data-rail'] }); eyes.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
-  scene.onFrame = () => { if (here() && tree && scene.tree === tree) lay({ layer, head, limbs, tree, roots, trunk, ask, right: picked || !sheet.hidden || root.hasAttribute('data-rail') ? 356 : 0, roof: 84 }); };
+  let bar = 0; new ResizeObserver(() => { bar = home.parts.barH(); }).observe(document.querySelector('.main'));
+  scene.onFrame = () => { if (here() && tree && scene.tree === tree) lay({ layer, head, limbs, tree, roots, trunk, ask, right: picked || !sheet.hidden || root.hasAttribute('data-rail') ? 356 : 0, roof: 84 + bar }); };
   setInterval(() => { if (!document.hidden) sync(); }, 1000);
 
   window.yggProject = { here, sync, choose, limbs: () => limbs };
