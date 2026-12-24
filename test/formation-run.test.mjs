@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { until } from './fixture.mjs';
+import { NO_SHIELD, until } from './fixture.mjs';
 import { HOLD, WRITE, release, setup } from './formation-fixture.mjs';
 
 test('单挑：写完自动跑验收，验收单说可以直接采纳，采纳照常能用', async (t) => {
@@ -36,6 +36,24 @@ test('单挑：写完自动跑验收，验收单说可以直接采纳，采纳�
 
   f.zk(['adopt', job.id, '加上 b.txt']);
   assert.equal(fs.readFileSync(path.join(f.project, 'b.txt'), 'utf8'), '写好了');
+});
+
+test('自动验收关在保护里跑：写到副本外面的不算过，说清可能是被拦的、怎么办；登记成不加保护的、项目经理自己敲的不拦', { skip: NO_SHIELD }, async (t) => {
+  const f = await setup(t);
+  const [code, there] = [(name) => `require('fs').writeFileSync('../../${name}', '')`, (name) => fs.existsSync(path.join(f.project, name))];
+  f.allow('测试', code('外面.txt'));
+  f.allow('不加保护的', code('也在外面.txt'), '--unprotected');
+  f.auto();
+  const text = f.zk(['wait', f.open('单挑', ['--check', '测试,不加保护的'])]);
+  const [job] = f.C.readJobs();
+  assert.deepEqual(job.checks.map((c) => [c.code, c.blocked]), [[1, true], [0, undefined]], text);
+  assert.deepEqual([there('外面.txt'), there('也在外面.txt')], [false, true]);
+  assert.match(text, /\n {2}没过 {2}测试（没过，可能是被保护拦的：跑测试时不能上网、不能连本机原来就开着的服务、不能改副本外面的东西）\n/);
+  assert.match(text, /\n {2}过 {2}不加保护的（[^]*\n {2}测试确实要上网、要用副本外面的东西（比如本机的数据库），就让项目经理把这条登记成不加保护的\n/);
+  assert.doesNotMatch(text, /可以直接采纳/);
+
+  assert.equal(f.zkCheck([job.id, '--', process.execPath, '-e', code('外面.txt')]).status, 0);
+  assert.deepEqual([there('外面.txt'), f.C.getJob(job.id).checks.at(-1).blocked], [true, undefined]);
 });
 
 test('写审改：有必须修就让原来的人改一次，改记成第 3 步，不复审；没有必须修时跳过第 3 步', async (t) => {
@@ -138,6 +156,25 @@ test('一局里任务状态只在最后变一次；没走完时采纳、放弃�
   assert.deepEqual(changes.sort(), ['doing', 'review']);
   f.zk(['discard', first]);
   assert.equal(f.C.getJob(first).outcome, 'discarded');
+});
+
+test('写的人在副本里留下一个 Git 仓库：这一步算没做成，单子和验收单上说清是哪一个，不说没有改动；照样能不要', async (t) => {
+  const f = await setup(t, { codex: `require('node:child_process').execFileSync('git', ['init', '-q', '小仓库']); ${WRITE}` });
+  const id = f.open('写审改');
+  const text = f.zk(['wait', id]);
+  const run = f.R.getRun(id);
+  const [step] = run.steps;
+  const raw = '副本里多了一个 Git 仓库：小仓库。删掉它里面的 .git 再来';
+  assert.deepEqual([run.status, run.reason, run.steps.length, step.state, step.note, f.calls()], ['blocked', raw, 1, 'failed', raw, ['write']]);
+  assert.ok(f.C.getJob(step.jobId).warnings.includes(raw + '。'));
+  assert.ok(text.includes(raw), text);
+  assert.doesNotMatch(text, /没有改出任何东西|改了 0 个文件/);
+  // 页面上不说 Git
+  const { pageRuns } = await f.mod('formation-run');
+  const [seen] = pageRuns('甲', 't1').runs;
+  assert.deepEqual([seen.reason, seen.steps[0].note], Array(2).fill('副本里的「小仓库」文件夹带着它自己的版本记录，改动读不了'));
+  f.zk(['discard', step.jobId]);
+  assert.equal(fs.existsSync(run.worktree), false);
 });
 
 test('整局只发一条通知，失败时只留一条待处理', {

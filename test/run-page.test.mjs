@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, pathKey, realPath, writeChildStdin } from '../lib/platform.mjs';
+import { shieldKind } from '../lib/shield.mjs';
 import { api, until } from './fixture.mjs';
 import { HOLD, WRITE, release, setup } from './formation-fixture.mjs';
 
@@ -93,7 +94,7 @@ test('草稿：做法、派活单、谁来写、验收命令都配好，不露�
   assert.deepEqual(first, {
     ok: true, why: '没写清要做成什么，写两句再开更稳。', formation: '单挑', brief: '做个小功能',
     writer: { id: 'backend', name: '后端大师', engine: 'codex' }, reviewer: { id: 'reviewer', name: '审查官', engine: 'claude' },
-    checks: { auto: false, names: [] }, maxTokens: 3000000, running: null,
+    checks: { auto: false, names: [], self: false, shield: shieldKind(), open: [] }, maxTokens: 3000000, running: null,
   });
 
   f.allow('测试', '0');
@@ -102,7 +103,7 @@ test('草稿：做法、派活单、谁来写、验收命令都配好，不露�
     desc: `改 ${at('甲', 'src', 'a.txt')}，\n在 ${at('甲')} 里跑，参考 ${at('甲乙', 'x.txt')} 和 ${at('_zk', 'lib')}` });
   const full = await draft();
   assert.deepEqual([full.ok, full.why, full.formation, full.writer, full.checks],
-    [true, '', '写审改', { id: 'partner', name: '后端搭档', engine: 'gemini' }, { auto: true, names: ['测试'] }]);
+    [true, '', '写审改', { id: 'partner', name: '后端搭档', engine: 'gemini' }, { auto: true, names: ['测试'], self: false, shield: shieldKind(), open: [] }]);
   assert.equal(full.brief,
     `做个小功能\n\n改 ${path.join('src', 'a.txt')}，\n在 项目目录 里跑，参考 ~/${path.join('甲乙', 'x.txt')} 和 ~/${path.join('_zk', 'lib')}\n\n备注：先别动首页`);
 

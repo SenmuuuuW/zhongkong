@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { api, fakeGit, fixture } from './fixture.mjs';
 import { setup } from './formation-fixture.mjs';
 import { cloneArgs, gitEnv, packName, packNote, parseSource } from '../lib/packs.mjs';
+import { shieldKind } from '../lib/shield.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试
 process.env.CODEX_HOME = path.join(os.tmpdir(), `zk-test-no-codex-${process.pid}`);
@@ -287,9 +288,17 @@ test('接口：装、列、去掉；「阵型」页带上它是哪一套，没�
   const external = { name: 'ecc', version: '1', skills: 1, agents: 0, from: '本机文件夹「src」' };
   assert.deepEqual([await seen('ecc'), await seen('挂着审'), (await seen('单挑'))[0]], [[external, ''], [external, ''], null]);
   // 职位用的是 Codex，页面上开局也由 Claude Code 来写
-  const { body: draft } = await request(`/api/runs/draft?project=${encodeURIComponent('甲')}&task=t1&formation=ecc`);
+  const drafted = async () => (await request(`/api/runs/draft?project=${encodeURIComponent('甲')}&task=t1&formation=ecc`)).body;
+  const draft = await drafted();
   assert.deepEqual([draft.ok, draft.writer.engine], [true, 'claude'], draft.why);
-  assert.match(draft.why, /由 Claude Code 挂着 ecc 来写/);
+  assert.match(draft.why, /由 Claude Code 挂着 ecc 来写，它那些要跑命令、要联网的步骤会跳过/);
+  // 打开了「写代码的自己跑测试」，就不能再说跑测试的也会跳过
+  f.allow('测试', '0');
+  f.allow('要上网', '0', '--unprotected');
+  assert.equal(f.zkCheck(['--self', 'on', '--unprotected']).status, 0);
+  const own = await drafted();
+  assert.match(own.why, /它能自己跑登记过的验收命令，要跑别的命令、要联网的步骤会跳过/);
+  assert.deepEqual(own.checks, { auto: true, names: ['测试', '要上网'], self: true, shield: shieldKind(), open: ['要上网'] });
 
   const [code, body] = await post('', { from });
   assert.deepEqual([code, body.canReplace, body.name, body.version], [409, true, 'ecc', '1']);
@@ -376,6 +385,12 @@ test('派活单后面那一段：先看 using- 开头的，说明太长的截短
   assert.match(guide('using-git-worktrees', 'using-other'), /\n1\. 动手之前/);
   for (const words of [/跑命令、开新副本、提交、推送、联网、问用户的，这里都做不到：跳过/, /冲突的，照派活单和规矩/, /同时最多 3 个/, /\n\n它的分身：\n- ecc:reviewer：挑毛病$/]) assert.match(note, words);
   assert.doesNotMatch(note, /by-hand/);
+  // 有「跑测试」按钮的只改两处：跑测试的不叫它跳过，分身守的规矩跟着换
+  const ecc = { name: 'ecc', agents: [], skills: [] };
+  const [plain, own] = [packNote(ecc, 3), packNote(ecc, 3, { say: '能跑这几条：测试。', clone: '只能跑测试' })];
+  assert.match(own, /\n1\. 它叫你先写测试、跑测试的，照着做。这里能跑这几条：测试。\n2\. 它叫你跑别的命令、开新副本/);
+  assert.match(own, /要守的规矩（只能跑测试；不联网、不改这个工作树以外的文件）/);
+  assert.match(plain, /\n1\. 它叫你跑命令、开新副本[^]*要守的规矩（不跑命令、不联网、不改这个工作树以外的文件）/);
   const size = (s) => [...s].length;
   const list = (text) => text.split('它的技能：\n')[1].split('\n\n')[0];
   const rows = list(note).split('\n');

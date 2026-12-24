@@ -70,7 +70,7 @@ test('验收单里写清是哪几条测试没过，最多写三条；认不出�
 
 test('验收命令没过、超时、改了文件都算没过，不重试，验收单附最后几行', async (t) => {
   const f = await setup(t);
-  f.allow('会挂', "require('fs').appendFileSync('../../挂.log', 'x'); for (let i = 1; i <= 9; i++) console.log('第 ' + i + ' 行'); process.exitCode = 3");
+  f.allow('会挂', "require('fs').appendFileSync('../../挂.log', 'x'); for (let i = 1; i <= 9; i++) console.log('第 ' + i + ' 行'); process.exitCode = 3", '--unprotected'); // 记次数的文件在副本外面
   f.allow('太慢', 'setTimeout(() => {}, 30000)', '--timeout', '0.01');
   f.allow('改文件', "require('fs').writeFileSync('产物.txt', 'x')");
   f.auto();

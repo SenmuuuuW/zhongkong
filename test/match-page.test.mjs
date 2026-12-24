@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { shieldKind } from '../lib/shield.mjs';
 import { api, until } from './fixture.mjs';
 import { JUDGE, judgeText, setup } from './formation-fixture.mjs';
 
@@ -60,7 +61,7 @@ test('比一场：开打前说清楚，走完有成绩单；没收成两边都�
 
   const first = await f.draft('写审改', '单挑');
   assert.deepEqual([first.ok, first.brief, first.checks, first.same.role, first.same.engine, first.estimate],
-    [true, '做个小功能', { auto: true, names: ['测试'] }, '后端大师', 'codex', null], first.why);
+    [true, '做个小功能', { auto: true, names: ['测试'], self: false, shield: shieldKind(), open: [] }, '后端大师', 'codex', null], first.why);
   assert.deepEqual(first.sides.map((s) => [s.key, s.formation, s.seats.map((x) => x.cast.engine), s.runs, s.avgFresh, s.blocked]),
     [['a', '单挑', ['codex'], 0, null, ''], ['b', '写审改', ['codex', 'claude'], 0, null, '']]);
   const same = await f.draft('单挑', '单挑');
@@ -80,8 +81,8 @@ test('比一场：开打前说清楚，走完有成绩单；没收成两边都�
   const m = await f.finished(id);
   assert.deepEqual([m.status, m.taskId, m.taskTitle, m.same.checks, m.verdict.kind, m.verdict.title, m.judge.state, m.outcome],
     ['done', 't1', '做个小功能', ['测试'], 'even', '这件活，两种都行', 'done', null], m.reason);
-  assert.deepEqual(m.sides.map((s) => [s.key, s.formation, s.state, s.checks, s.mustFix, s.fresh, s.files, s.external]),
-    [['a', '单挑', 'done', { passed: 1, total: 1 }, 0, 70, { count: 1, add: 1, del: 0 }, null], ['b', '写审改', 'done', { passed: 1, total: 1 }, 0, 80, { count: 1, add: 1, del: 0 }, null]]);
+  assert.deepEqual(m.sides.map((s) => [s.key, s.formation, s.state, s.checks, s.mustFix, s.fresh, s.files, s.external, s.tries]),
+    [['a', '单挑', 'done', { passed: 1, total: 1 }, 0, 70, { count: 1, add: 1, del: 0 }, null, null], ['b', '写审改', 'done', { passed: 1, total: 1 }, 0, 80, { count: 1, add: 1, del: 0 }, null, null]]);
 
   // 收：不能绕过成绩单；没看过的先看；项目里有没提交的同一个文件时合不进去，两边都不动
   const { runId } = m.sides[1];

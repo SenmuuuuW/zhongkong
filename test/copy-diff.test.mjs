@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { platformName } from '../lib/platform.mjs';
-import { api, fakeGit, until } from './fixture.mjs';
+import { api, fakeGit, trapRepo, until } from './fixture.mjs';
 import { setup } from './formation-fixture.mjs';
 
 const ID = 'cx-1222-000000-0001';
@@ -254,7 +254,10 @@ test('git 一直不返回：到时候停掉、报错，临时文件清干净；�
 test('用户自己的 git 怎么设，看到的都是平常的样子：带颜色、换别的工具来比、不认改名、不写 a/ b/、不看子模块、先转成别的文字再比', async (t) => {
   const f = await copy(t, { '.gitattributes': '*.dat diff=zk\n', 'b.dat': '原来\n', '旧名字.txt': rows(10) });
   f.put({ 'a.txt': '改了\n', 'b.dat': '改了\n', '旧名字.txt': null, '新名字.txt': rows(10) });
-  f.initRepo(path.join(f.worktree, '子模块'));
+  // 登记成子模块、文件夹空着的，和项目本来就有子模块时一样。里面真有仓库的在下面另测
+  f.git(f.worktree, 'update-index', '--add', '--cacheinfo', `160000,${f.git(f.worktree, 'rev-parse', 'HEAD')},子模块`);
+  f.git(f.worktree, 'commit', '-qm', '加了子模块');
+  fs.mkdirSync(path.join(f.worktree, '子模块'));
   const before = await f.look();
   assert.deepEqual(before.files.map((x) => [x.path, x.state]),
     [['a.txt', 'changed'], ['b.dat', 'changed'], ['子模块', 'added'], ['新名字.txt', 'renamed']]);
@@ -271,6 +274,51 @@ test('用户自己的 git 怎么设，看到的都是平常的样子：带颜色
     assert.notEqual(f.raw(before.tree), before.diff, `${what}：这份设置没起作用，测不出什么`);
     assert.deepEqual(await f.look(), before, what);
   }
+});
+
+test('副本里嵌着别的 Git 仓库：看改动、验收、收下都不跑 git，说清是哪一个，不当成没有改动，也不会执行它自己设的命令；清掉就好了', async (t) => {
+  const f = await copy(t);
+  const { C, worktree } = f;
+  t.mock.method(console, 'error', () => {});
+  f.put({ 'a.txt': '改了' });
+  const mark = path.join(f.root, '执行了');
+  const sub = path.join(worktree, '里面', '小 仓库');
+  trapRepo(sub, mark);
+  const run = f.planned({ status: 'done', settled: true, steps: [{ step: 1, seat: 'writer', jobId: ID, state: 'done' }], receipt: { look: ['没有自动验收'], text: '' } });
+  const git = (...args) => f.git(worktree, '-c', 'advice.addEmbeddedRepo=false', ...args);
+  if (platformName() !== 'win') { // 陷阱是真的：平常的 git 走一遍就会踩上，不然下面测不出什么
+    git('add', '-A');
+    git('status');
+    assert.equal(fs.existsSync(mark), true);
+    git('reset', '-q');
+    fs.rmSync(mark);
+  }
+
+  const raw = '副本里多了一个 Git 仓库：里面/小 仓库。删掉它里面的 .git 再来';
+  const error = '副本里的「里面/小 仓库」文件夹带着它自己的版本记录，改动读不了，也收不了。跟项目经理说一声，让它清掉再来。';
+  const refused = async (what) => {
+    assert.deepEqual(await f.look(), { code: 500, error }, what);
+    const page = await f.request(`/api/runs/${run.id}/adopt`, 'POST', { seen: '看过的' });
+    assert.deepEqual([page.code, page.body.error], [409, error], what);
+    for (const args of [['--seen', '看过'], ['--', process.execPath, '-e', '0']]) {
+      const r = f.zkCheck([ID, ...args]);
+      assert.deepEqual([r.status, r.stderr.trim()], [1, raw], what);
+    }
+    for (const more of [[], ['--unchecked', '试一下']]) assert.ok(f.fails(['adopt', ID, '改文件', ...more]).includes(raw), what);
+    for (const args of [['status', '--porcelain'], ['add', '-A'], ['diff'], ['commit', '-m', 'x'], ['-c', 'core.quotepath=false', 'diff', 'HEAD']]) {
+      assert.deepEqual(C.git(worktree, args), { ok: false, out: '', err: raw, status: null }, `${what} ${args.join(' ')}`);
+    }
+    assert.equal(C.git(worktree, ['rev-parse', 'HEAD']).ok, true, '不进工作目录的照样能用');
+    assert.deepEqual([fs.existsSync(mark), C.getJob(ID).outcome, C.getJob(ID).checks], [false, undefined, undefined], what);
+  };
+  await refused('没登记过的');
+  git('-c', 'core.fsmonitor=false', 'add', '里面');
+  await refused('登记成子模块的');
+  git('-c', 'core.fsmonitor=false', 'reset', '-q');
+
+  fs.rmSync(path.join(sub, '.git'), { recursive: true, force: true, maxRetries: 5 });
+  const { code, files } = await f.look();
+  assert.deepEqual([code, files.map((x) => x.path), fs.existsSync(mark)], [200, ['a.txt', '里面/小 仓库/x.txt'], false]);
 });
 
 test('treeOf 和 checkTree 算出来的指纹一样：跟踪以后又忽略的、CRLF 换行的、加了可执行权限的、删掉的、没提交的新文件；开着 autocrlf 也一样', async (t) => {

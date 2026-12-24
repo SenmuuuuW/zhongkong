@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { platformName, runnerOptions } from '../lib/platform.mjs';
+import { shieldKind } from '../lib/shield.mjs';
 import path from 'node:path';
 import { once, EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Windows 的 git 默认会把 LF 换成 CRLF。测试里的 git 和中控起的 git 读的主目录不同，固定成同一份设置，免得一边换一边不换
@@ -28,6 +29,11 @@ const repo = fileURLToPath(new URL('..', import.meta.url));
 // 在外派任务里跑测试（比如后端大师在副本里跑全套）时，带进来的 ZK_JOB 会让测试里的派活命令被拦下；
 // 有的测试不传 env、直接继承这个进程的环境，所以在测试进程里就去掉
 delete process.env.ZK_JOB;
+
+// 要真的关进保护里跑的测试（lib/shield.mjs），给 skip 用：跑不了的写着为什么，跑得了是 false。
+// sandbox-exec 套不了第二层：测试本身就在别的沙箱里跑的（Codex、自动验收），也跑不了
+export const NO_SHIELD = shieldKind() !== 'mac' ? '只有 Mac 上有这层保护'
+  : spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status !== 0 && '已经在别的沙箱里，套不了第二层';
 
 // Windows 上任务文字走标准输入，Mac 上在参数里。假命令开头加上这一段，把标准输入里的还原到参数里，后面的断言就不用分平台
 const PROMPT_TO_ARGS = [
@@ -72,6 +78,17 @@ export function fakeGit(bin, before) {
   return env;
 }
 
+// 在 dir 里建一个带陷阱的 Git 仓库：别的 git 进去看一眼，就会执行它自己设的命令，写出 mark 这个文件
+export function trapRepo(dir, mark) {
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir });
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'x.txt'), 'x\n');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  git('config', 'core.fsmonitor', `touch '${mark.replaceAll('\\', '/')}'; true`);
+}
+
 // 旧钩子的 shell 语法仍要测，Windows 使用 Git 自带的 sh。
 export function testShell() {
   if (platformName() !== 'win') return '/bin/sh';
@@ -107,7 +124,7 @@ export async function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), '.history-test-'));
   t.after(() => removeTree(root));
   const home = path.join(root, '_zk');
-  for (const f of ['lib/platform.mjs', 'lib/auto-project.mjs','lib/core.mjs','lib/voices.mjs','lib/history.mjs','lib/zk.mjs','lib/runs.mjs','lib/run-checks.mjs','lib/formation-file.mjs','lib/formation-seats.mjs','lib/packs.mjs','lib/formation-run.mjs','lib/run-page.mjs','lib/match.mjs','lib/match-page.mjs','lib/copy-diff.mjs','lib/replay.mjs','lib/formation-record.mjs','lib/zk-check.mjs','lib/guard.mjs','lib/guard-hook.mjs','bin/zk-check','bin/zk-check.cmd','bin/zk-check.ps1','lib/feed.mjs','lib/project-stage.mjs','lib/avatar-meta.mjs','lib/sidebar.mjs','lib/meeting.mjs','lib/meeting-brief.mjs','lib/peers.mjs','lib/freeze.mjs','lib/task-plan.mjs','lib/finance.mjs','lib/finance-data.mjs','lib/finance-text.mjs','lib/ledger.mjs','lib/task-parts.mjs','lib/native-skills.mjs','lib/net-retry.mjs', 'lib/relay.mjs','lib/models.mjs','lib/model-follow.mjs','lib/usage.mjs','lib/pause.mjs','lib/decisions.mjs','lib/secretary.mjs','lib/global-hook.mjs','lib/global-hooks.mjs','lib/agent-hooks.mjs','lib/team-switch.mjs','lib/main-switch.mjs','lib/health.mjs', 'lib/setup.mjs','lib/setup-install.mjs','rules/MEETING.md','rules/CLAUDE-BG.md','rules/CLAUDE-WRITE.md','rules/CODEX.md','rules/GEMINI.md','rules/review-schema.json','templates/CLAUDE.md']) {
+  for (const f of ['lib/platform.mjs', 'lib/auto-project.mjs','lib/core.mjs','lib/voices.mjs','lib/history.mjs','lib/zk.mjs','lib/runs.mjs','lib/run-checks.mjs','lib/shield.mjs','lib/check-switch.mjs','lib/check-button.mjs','lib/formation-file.mjs','lib/formation-seats.mjs','lib/packs.mjs','lib/formation-run.mjs','lib/run-page.mjs','lib/match.mjs','lib/match-page.mjs','lib/copy-diff.mjs','lib/replay.mjs','lib/formation-record.mjs','lib/zk-check.mjs','lib/guard.mjs','lib/guard-hook.mjs','bin/zk-check','bin/zk-check.cmd','bin/zk-check.ps1','lib/feed.mjs','lib/project-stage.mjs','lib/avatar-meta.mjs','lib/sidebar.mjs','lib/meeting.mjs','lib/meeting-brief.mjs','lib/peers.mjs','lib/freeze.mjs','lib/task-plan.mjs','lib/finance.mjs','lib/finance-data.mjs','lib/finance-text.mjs','lib/ledger.mjs','lib/task-parts.mjs','lib/native-skills.mjs','lib/net-retry.mjs', 'lib/relay.mjs','lib/models.mjs','lib/model-follow.mjs','lib/usage.mjs','lib/pause.mjs','lib/decisions.mjs','lib/secretary.mjs','lib/global-hook.mjs','lib/global-hooks.mjs','lib/agent-hooks.mjs','lib/team-switch.mjs','lib/main-switch.mjs','lib/health.mjs', 'lib/setup.mjs','lib/setup-install.mjs','rules/MEETING.md','rules/CLAUDE-BG.md','rules/CLAUDE-WRITE.md','rules/CODEX.md','rules/GEMINI.md','rules/review-schema.json','templates/CLAUDE.md']) {
     fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true });
     fs.copyFileSync(path.join(repo, f), path.join(home, f));
   }

@@ -258,7 +258,7 @@ test('起点从副本里取：建副本前主目录刚合进别的提交，记�
   assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
   await settled(C.getJob(id).substitutedBy);
 
-  const blind = gitEnv('blind-git', `if (command[0] === 'rev-parse' && command.includes('HEAD') && process.cwd().includes(${JSON.stringify(C.WORKTREE_DIR)})) process.exit(1);`);
+  const blind = gitEnv('blind-git', `if (command.includes('rev-parse') && command.includes('HEAD') && process.cwd().includes(${JSON.stringify(C.WORKTREE_DIR)})) process.exit(1);`);
   const out = zk(['codex', 'write', project, '再写点'], undefined, blind);
   assert.match(out, /注意：没读到隔离副本的起点版本/);
   const next = await settled(out.match(/工单号：(\S+)/)[1]);

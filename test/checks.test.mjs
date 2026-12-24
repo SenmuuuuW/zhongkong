@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { api, fixture, until, writeCommand } from './fixture.mjs';
+import { api, fakeGit, fixture, until, writeCommand } from './fixture.mjs';
 
 async function setup(t) {
   const f = await fixture(t);
@@ -124,6 +124,36 @@ test('没改动直接清理，已提交但尚未合并的改动仍须验收；�
   assert.equal((await request('/api/config', 'POST', { 'adopt.requireCheck': 'false' })).code, 400);
   assert.equal((await request('/api/config', 'POST', { 'adopt.requireCheck': false, guard: { enabled: false } })).code, 200);
   assert.equal(f.adopt().status, 0);
+});
+
+test('验收、收下时对着副本跑的 git，每一条都关掉了钩子和 fsmonitor', async (t) => {
+  const { root, write, run, id } = await setup(t);
+  const [bin, log] = ['fake-bin', 'git.log'].map((name) => path.join(root, name));
+  fs.mkdirSync(bin);
+  const env = fakeGit(bin, `if (process.cwd().includes('.zk-worktrees')) fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');`);
+  write('a.txt', '改了');
+  for (const [entry, args] of [['zk-check', [id, '--', 'node', '-e', '0']], ['zk', ['adopt', id, '改文件']]]) {
+    const r = run(entry, args, env);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
+  for (const what of ['read-tree HEAD', 'add -A', 'status --porcelain', 'commit -m 改文件']) assert.ok(calls.some((c) => c.includes(what)), `没记到 ${what}，这条查得不对`);
+  assert.deepEqual(calls.filter((c) => !c.includes('core.fsmonitor=false') || !c.includes('core.hooksPath=')), []);
+});
+
+test('收下时用户自己装的钩子照跑；钩子文件夹在副本里的，写代码的改得到，不跑', async (t) => {
+  for (const [where, runs] of [['仓库里的', true], ['外面的', true], ['副本里的', false]]) {
+    const { project, worktree, root, git, check, adopt } = await setup(t);
+    const mark = path.join(root, '跑过了');
+    const dir = { 仓库里的: path.join(project, '.git', 'hooks'), 外面的: path.join(root, '钩子'), 副本里的: path.join(worktree, '.husky') }[where];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'pre-commit'), `#!/bin/sh\necho 1 > '${mark.replaceAll('\\', '/')}'\n`, { mode: 0o755 });
+    if (where !== '仓库里的') git(project, 'config', 'core.hooksPath', where === '外面的' ? dir : '.husky');
+    fs.writeFileSync(path.join(worktree, 'a.txt'), '改了');
+    assert.equal(check('--seen', '看过').status, 0);
+    const r = adopt();
+    assert.deepEqual([r.status, fs.existsSync(mark)], [0, runs], where + r.stderr);
+  }
 });
 
 test('zk check 只能提示，外派不能验收；超时、启动失败、最多留 20 条', async (t) => {
