@@ -306,7 +306,11 @@ window.formationMatch = (host) => {
     const said = live(m) ? [] : m.sides.filter((s) => words(s.said));
     return said.length
       ? h('div', { class: 'vs-judge' }, h('h3', {}, '裁判怎么说', h('small', { text: '裁判不知道哪份是谁做的' })),
-        said.map((s) => h('p', {}, h('b', { text: s.formation }), h('span', { text: words(s.said) }))))
+        said.flatMap((s) => [
+          h('p', {}, h('b', { text: s.formation }), h('span', { text: words(s.said) })),
+          // 会出错的是哪几处：收之前看得到，也能照着让人改
+          s.faults?.length ? h('ul', { 'aria-label': `${s.formation}会出错的地方` }, s.faults.map((text) => h('li', { text: words(text) }))) : null,
+        ]))
       : null;
   }
   function recordEl(m) {

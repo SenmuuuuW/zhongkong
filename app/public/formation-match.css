@@ -57,6 +57,8 @@
 .vs-judge h3 { font-size: 13px; font-weight: 600; color: var(--ink2); }
 .vs-judge small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--ink3); }
 .vs-judge p b { margin-right: 14px; font-weight: 650; }
+.vs-judge ul { margin: 0 0 4px; padding-left: 18px; font-size: 12.5px; color: var(--ink2); overflow-wrap: anywhere; }
+.vs-judge li::marker { color: var(--st-blocked); }
 
 .vs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; }
 .vs-gap { flex: 1; }

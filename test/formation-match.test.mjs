@@ -178,14 +178,15 @@ test('每一种结果：大字和那句解释照后台给的写，金色只给�
 });
 
 test('五行对照：横杠按大的那边算满格，漏了的红、没漏的绿；没有的那行整行不显示，裁判没说话就没有那一块', async () => {
-  const h = pageHarness({ matches: [match({ sides: [side('a', '单挑', { mustFix: 2, said: '漏了「圆」。' }), side('b', '写审改', { said: '都认出来了。' })] })] });
+  const h = pageHarness({ matches: [match({ sides: [side('a', '单挑', { mustFix: 2, faults: ['写「圆」会记成 0', '空行会停下'], said: '漏了「圆」。' }), side('b', '写审改', { said: '都认出来了。' })] })] });
   await h.see();
   assert.deepEqual(h.names(), ['验收过了', '会出错的地方', '花了多少', '用了多久', '动了多少']);
   assert.deepEqual([h.cells(0), h.cells(1)], [['3/3', '2处', '7.3万', '1分18秒', '改了2个文件'], ['3/3', '0处', '16.8万', '4分20秒', '改了3个文件']]);
   assert.deepEqual(h.all('.vs-bar').map((el) => el.style['--vs-w']), ['0.435', '1.000', '0.300', '1.000']);
   assert.deepEqual([h.texts('b.is-bad'), h.texts('b.is-ok')], [['2处'], ['3/3', '3/3', '0处']]);
   assert.deepEqual(h.texts('.vs-way'), ['一个人写', '写换个人审改']);
-  assert.equal(h.text('.vs-judge'), '裁判怎么说裁判不知道哪份是谁做的单挑漏了「圆」。写审改都认出来了。');
+  assert.equal(h.text('.vs-judge'), '裁判怎么说裁判不知道哪份是谁做的单挑漏了「圆」。写「圆」会记成0空行会停下写审改都认出来了。');
+  assert.equal(h.all('.vs-judge ul').length, 1, '没有会出错的地方就不列');
   assert.equal(h.text('.vs-top'), `${TASK}${PROJECT}同一个起点、同一份派活单、都是ClaudeCode，只有阵型不同`);
 
   await h.tick([match({ sides: [side('a', '单挑', BARE), side('b', '写审改', { ...BARE, unmetered: 1 })] })]);

@@ -70,15 +70,17 @@ test('判输赢：从上往下看，分出来就停；每一种结果说的话',
 });
 
 test('认裁判的话：照格式写的、加粗的都认；少一份、同一份写了两个数、没写结论的不猜', () => {
-  const full = { mustFix: [2, 0], said: ['功能做到了', '和第 1 份做到的一样'], pick: 2, why: '说不出谁更好' };
+  const fault = 'b.txt：是空的时候，会直接退出';
+  const full = { mustFix: [2, 0], faults: [[fault, fault], []], said: ['功能做到了', '和第 1 份做到的一样'], pick: 2, why: '说不出谁更好' };
   assert.deepEqual(readJudge(judgeText(2, 0, '选第 2 份')), full);
   assert.deepEqual(readJudge(judgeText(2, 0, '选第 2 份').replace(/^(会出错的地方|结论)：(.*)$/gm, '**$1**：**$2**')), full);
   assert.equal(readJudge(judgeText(0, 0)).pick, 0);
+  assert.deepEqual(readJudge(judgeText(1, 0).replace('- b.txt：是空的时候', '* 没有处理空文件')).faults, [['没有处理空文件，会直接退出'], []]);
   assert.deepEqual(readJudge(judgeText(1, 0).replace('会出错的地方：0 处', '没看出问题')).mustFix, [1, null]);
   assert.deepEqual(readJudge(judgeText(1, 0).replace('一句话：功能', '会出错的地方：3 处\n一句话：功能')).mustFix, [null, 0]);
   assert.equal(readJudge(judgeText(0, 0, '都可以')).pick, null);
   assert.equal(readJudge(judgeText(0, 0, '选第 3 份')).pick, null);
-  assert.deepEqual(readJudge('两份都不错，我选第 1 份'), { mustFix: [null, null], said: ['', ''], pick: null, why: '' });
+  assert.deepEqual(readJudge('两份都不错，我选第 1 份'), { mustFix: [null, null], faults: [[], []], said: ['', ''], pick: null, why: '' });
 });
 
 test('战绩：同一对归在一起，单挑总是 a；没做成、没认出来的不算，用量没记全的不算倍数', () => {
@@ -149,6 +151,8 @@ test('走完一场：起点、写的人两边一样；裁判不知道哪份是�
   // 第 2 份没有会出错的地方：它是哪一边，看这一场随机定的先后
   assert.deepEqual([m.verdict.winner, m.verdict.kind, m.sides.find((s) => s.key === m.order[0]).mustFix], [m.order[1], 'mustFix', 1]);
   assert.deepEqual([...m.order.map((key) => m.sides.find((s) => s.key === key).said), m.judge.state, m.judge.fresh], ['b.txt 写好了', '和另一份做到的一样', 'done', 10]);
+  assert.deepEqual(m.order.map((key) => m.sides.find((s) => s.key === key).faults), [['b.txt：是空的时候，会直接退出'], []]);
+  assert.match(text, /裁判说：b\.txt 写好了\n   - b\.txt：是空的时候，会直接退出\n/);
   assert.match(text, new RegExp(`结论：${m.verdict.title}[^]*zk adopt ${m.sides.find((s) => s.key === m.verdict.winner).end.jobId} `));
   assert.deepEqual([f.task().status, f.inbox()], ['review', []]);
 
