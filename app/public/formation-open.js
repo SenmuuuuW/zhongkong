@@ -3,10 +3,12 @@
 // 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了的看改动，收下或者不要；停在半路的看改动、不要；
 //    在跑的、处理完的、没留下改动的能「再开一局」。停在哪一步、为什么由舞台写，图纸等点头的那几个按钮也在舞台上（runs.js 的 askEl），这里只写能做什么。
 // 2. 「开打」弹窗：挑任务、看谁上、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
+//    挑任务、改派活单那一大块（openJob）「比一比」的弹窗也用，见 formation-match.js。
 // 有哪些步、谁上都看后台给的阵型（plan），不认阵型叫什么。后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。
 // 任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
-// host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，pin 把台上定在这一局，show 把某一局放上台
+// host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，pin 把台上定在这一局，show 把某一局放上台；
+// versus 拿这个阵型去比一比，sheetOf 这一局在比试里的话、怎么打开它的成绩单（没装上「比一比」就没有这两个）
 window.formationOpen = (host) => {
   const { RUN_ST, num, words, markEl, stepsOf, seatOf, doOf, askState, wroteSteps, dropText } = window.runsView;
 
@@ -53,10 +55,19 @@ window.formationOpen = (host) => {
       const no = !enabled ? '要先在设置里打开「派一次活，自己走完」，才能开打。' : blocked;
       return {
         name, plan, beside: true, say: no || `挑一件任务，按「${name}」跑，走完你来收。`,
-        btns: [{ key: 'open', text: '开打', cls: 'primary', off: !!no, go: () => openDlg(name, plan) }],
+        btns: [
+          { key: 'open', text: '开打', cls: 'primary', off: !!no, go: () => openDlg(name, plan) },
+          host.versus ? { key: 'versus', text: '拿它比一比', off: !!no, go: () => host.versus(name) } : null,
+        ].filter(Boolean),
       };
     }
     const { id } = run;
+    // 比试里的一局不单独停、单独收：后台也会拦下，叫他去成绩单上收
+    const sheet = host.sheetOf?.(run);
+    if (sheet) {
+      const say = askState(run) ? '图纸在上面，等你一句话。' : '这一局在比试里，停下、收下都在成绩单上。';
+      return { id, beside: true, say, btns: [{ key: 'sheet', text: '看成绩单', go: sheet }] };
+    }
     // 在跑的、处理完的，都能再开一局同样的阵型
     const again = enabled && plan && !blocked ? [{ key: 'open', text: '再开一局', go: () => openDlg(name, plan) }] : [];
     const { busy, stopped, said, look: told, outcome = run.outcome, ...last } = did.get(id) || {};
@@ -231,35 +242,59 @@ window.formationOpen = (host) => {
       words(s.note) ? h('small', { text: words(s.note) }) : null,
     );
   }
-  const dlg = $('formationDlg');
   let now = null; // 开着的是哪一次。关掉再开就不是同一次，晚到的结果不认
-  // 按 Esc 和点「取消」一样，派活单改过要先问。输入法里按的不算
-  dlg.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
-    e.preventDefault();
-    now?.leave();
-  });
-  dlg.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    now?.leave();
-  });
-  dlg.addEventListener('close', () => {
-    if (dlg.open) return; // 关掉马上又开了，这是上一次的
-    now = null;
-    back('open');
-  });
+  // closed 是关掉以后做什么：键盘焦点放回原来的按钮
+  function wire(dlg, closed) {
+    // 按 Esc 和点「取消」一样，派活单改过要先问。输入法里按的不算
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      now?.leave();
+    });
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      now?.leave();
+    });
+    dlg.addEventListener('close', () => {
+      if (dlg.open) return; // 关掉马上又开了，这是上一次的
+      if (now?.dlg === dlg) now = null;
+      closed();
+    });
+  }
+  wire($('formationDlg'), () => back('open'));
 
   function openDlg(name, plan) {
-    const me = (now = { leave });
+    openJob($('formationDlg'), {
+      id: 'fmDlg', title: `按「${name}」开打`, none: '还没有项目。先建一个，加上要做的任务，再回来开打。',
+      name, go: ['开打', '正在开…'], quit: '先不开了？', told: '开打了。',
+      url: (project, task) => `/api/runs/draft?project=${enc(project)}&task=${enc(task.id)}&formation=${enc(name)}`,
+      path: '/api/runs', more: () => ({ formation: name }),
+      loops: () => (plan.steps.some((s) => s.do === 'check') ? name : ''),
+      tip: (task) => (['doing', 'review'].includes(task?.status) ? '这件已经开工了。只记着的话，这次不变，下次再派才照着走。'
+        : task?.status === 'blocked' && task.jobs?.length ? `这件之前做到一半停了。只记着的话，要跟${pmName()}说一声，让它重新开。`
+          : `「开打」马上开始。「只记着」现在不花额度，以后派这件活就按「${name}」来。`),
+      show: (id) => host.show(id, name),
+    });
+  }
+
+  // 挑项目、挑任务、改派活单、「更多」，再发出去。it 是「开打」和「比一比」各自不一样的：
+  // id 标题和原因的编号，title 标题，none 还没有项目时说什么，name 「只记着」记哪个阵型（没有就不放这个按钮），go 按钮平时和正在发时的字，
+  // quit 改过又要关时问什么，told 开好了说什么，url 草稿的地址（阵型还没挑齐时是空的，先说 hold 那句），path、more 发到哪、另外带什么，
+  // loops 靠验收命令判对错的是哪个阵型，each 「最多花多少」前面加的字，tip 按钮上面那句提示，show 开好的放上台，
+  // top、foot 各放一块自己的，drawn 有变化时跟着画。
+  // 回一个 again：换了阵型，再问一次草稿
+  function openJob(dlg, it) {
+    const me = (now = { dlg, leave });
     const none = !S.projects.length;
-    const loop = plan.steps.some((s) => s.do === 'check');
     let project = currentProject()?.name || '';
     let tasks = null; // null 是还没读到
     let failed = '';
     let task = null;
     let draft = null; // null 是还没读到
+    let stale = false; // 阵型换过，手上的草稿还是照原来那两个算的
     let filled = ''; // 填好的派活单，和框里的不一样就是改过
     let boxes = []; // 验收命令：[名字, 勾选框]
+    let drew = ''; // 「更多」里画的是哪一份：没变就不重画，改过的勾和数字还在
     let btns = [];
     let turn = 0; // 换了项目或任务就加一，晚到的结果认得出
     let busy = ''; // 正在开是 open，正在记是 save
@@ -280,7 +315,7 @@ window.formationOpen = (host) => {
     const wait = h('div', { class: 'field' });
     const brief = h('textarea', { rows: '8' });
     const who = h('div', { class: 'field' });
-    const most = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal' });
+    const most = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', oninput: () => drawn() });
     const extra = h('div', { class: 'fs-body' });
     const more = h(
       'details',
@@ -290,11 +325,11 @@ window.formationOpen = (host) => {
       extra,
     );
     const work = h('div', {}, who, h('label', { class: 'field' }, h('span', { text: '派活单（写清要做什么，可以改）' }), brief), more);
-    const why = h('div', { class: 'warn', id: 'fmDlgWhy' });
+    const why = h('div', { class: 'warn', id: `${it.id}Why` });
     const tip = h('p', { class: 'fm-note' });
     const said = h('p', { role: 'alert' });
     const keep = h('button', { class: 'btn', type: 'button', onclick: save });
-    const go = h('button', { class: 'btn primary', type: 'button', 'aria-describedby': 'fmDlgWhy', onclick: start });
+    const go = h('button', { class: 'btn primary', type: 'button', 'aria-describedby': `${it.id}Why`, onclick: start });
 
     function tell(text, bad = true) {
       said.className = bad ? 'form-error' : 'fm-note';
@@ -319,7 +354,7 @@ window.formationOpen = (host) => {
         b.classList.toggle('on', tasks[i] === task);
         b.setAttribute('aria-pressed', String(tasks[i] === task));
       });
-      for (const [b, kind, text, doing, ok] of [[go, 'open', '开打', '正在开…', !!draft?.ok], [keep, 'save', '只记着，先不开', '正在记…', !!task]]) {
+      for (const [b, kind, text, doing, ok] of [[go, 'open', ...it.go, !!draft?.ok && !stale], [keep, 'save', '只记着，先不开', '正在记…', !!task]]) {
         const on = busy === kind && sending();
         b.textContent = on ? doing : text;
         b.disabled = busy ? !on : !ok;
@@ -328,10 +363,12 @@ window.formationOpen = (host) => {
         else b.removeAttribute('aria-disabled');
       }
       brief.readOnly = sending();
-      tip.textContent = busy && !sending() ? `刚才那件还在${busy === 'open' ? '开' : '记'}，等它好了再点。`
-        : ['doing', 'review'].includes(task?.status) ? '这件已经开工了。只记着的话，这次不变，下次再派才照着走。'
-          : task?.status === 'blocked' && task.jobs?.length ? `这件之前做到一半停了。只记着的话，要跟${pmName()}说一声，让它重新开。`
-            : `「开打」马上开始。「只记着」现在不花额度，以后派这件活就按「${name}」来。`;
+      tip.textContent = busy && !sending() ? `刚才那件还在${busy === 'open' ? '开' : '记'}，等它好了再点。` : it.tip(task);
+      drawn();
+    }
+    function drawn() {
+      const max = cap();
+      it.drawn?.({ draft: stale ? null : draft, busy: !!busy, max: max > 0 ? max : draft?.maxTokens });
     }
     function drawTasks() {
       btns = (tasks || []).map((t) => h(
@@ -351,12 +388,14 @@ window.formationOpen = (host) => {
     // 派活单、谁上、「更多」。bad 是没读到的原因
     function drawDraft(bad = '') {
       const { checks, maxTokens } = draft || {};
-      wait.hidden = !task || !!draft;
+      wait.hidden = !task || (!!draft && !bad);
       work.hidden = !draft;
-      why.textContent = words(draft?.why);
+      why.textContent = stale ? '' : words(draft?.why);
       why.hidden = !why.textContent;
-      fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(readDraft)) : empty('正在准备派活单…'));
-      if (draft) {
+      fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(again)) : empty(it.url(project, task) ? '正在准备派活单…' : it.hold));
+      const form = JSON.stringify([draft?.seats, checks, maxTokens]);
+      if (draft && form !== drew) {
+        drew = form;
         const seats = (Array.isArray(draft.seats) ? draft.seats : []).filter(Boolean);
         who.hidden = !seats.length;
         fill(who, h('span', { text: '谁上' }), h('ul', { class: 'fm-seats', 'aria-label': '谁上' }, seats.map(seatEl)));
@@ -378,7 +417,7 @@ window.formationOpen = (host) => {
               : null,
             h('p', { class: 'fm-note', text: !names.length ? '这个项目还没登记验收命令，走完要你自己看。' : auto ? '' : '这个项目没打开自动验收，走完不会自己跑，要你自己看。' }),
           ),
-          h('label', { class: 'field' }, h('span', { text: '最多花多少（单位是万），到了就停' }), most),
+          h('label', { class: 'field' }, h('span', { text: `${it.each || ''}最多花多少（单位是万），到了就停` }), most),
         );
       }
       sync();
@@ -387,7 +426,7 @@ window.formationOpen = (host) => {
     async function read() {
       const mine = ++turn;
       tasks = task = draft = null;
-      failed = '';
+      drew = failed = '';
       tell('');
       drawTasks();
       drawDraft();
@@ -402,23 +441,38 @@ window.formationOpen = (host) => {
       }
       drawTasks();
     }
-    async function readDraft() {
+    // held：只换了阵型，任务没换。手上这份先留着，改过的字不冲掉
+    async function readDraft(held = false) {
       const mine = ++turn;
-      draft = null;
+      if (!held) {
+        draft = null;
+        drew = '';
+      }
+      stale = true;
       tell('');
       drawDraft();
+      const url = it.url(project, task);
+      if (!url) return;
       try {
-        const d = await api(`/api/runs/draft?project=${enc(project)}&task=${enc(task.id)}&formation=${enc(name)}`);
+        const d = await api(url);
         if (!still(mine)) return;
+        const typed = held && edited() ? brief.value : null;
         draft = d;
+        stale = false;
         brief.value = d.brief ?? '';
         filled = brief.value; // 输入框会把换行统一成一种，要和它比，不然没动过也算改过
+        if (typed !== null) brief.value = typed;
       } catch (e) {
         if (still(mine)) drawDraft(e.message);
         return;
       }
       drawDraft();
-      work.scrollIntoView?.({ block: 'nearest' }); // 窗口矮的时候它在列表下面，看不见
+      if (!held) work.scrollIntoView?.({ block: 'nearest' }); // 窗口矮的时候它在列表下面，看不见
+    }
+    function again() {
+      if (now !== me) return;
+      if (task) readDraft(!!draft);
+      else sync();
     }
 
     // 派活单改过，换掉、关掉之前先问一句
@@ -441,7 +495,7 @@ window.formationOpen = (host) => {
       read();
     }
     async function leave() {
-      if (edited() && !(await lose('先不开了？', '丢掉，关掉'))) return;
+      if (edited() && !(await lose(it.quit, '丢掉，关掉'))) return;
       if (now === me) shut();
     }
 
@@ -458,9 +512,9 @@ window.formationOpen = (host) => {
       tell('');
       sync();
       try {
-        await api(`/api/projects/${enc(project)}/tasks/${enc(id)}`, { method: 'POST', body: { formation: name } });
+        await api(`/api/projects/${enc(project)}/tasks/${enc(id)}`, { method: 'POST', body: { formation: it.name } });
         if (still(mine)) shut();
-        report(`「${title}」定好了：${name}`, false);
+        report(`「${title}」定好了：${it.name}`, false);
         refresh();
       } catch (e) {
         explain(e, mine, `「${title}」没记上`);
@@ -478,14 +532,14 @@ window.formationOpen = (host) => {
     // 别的对话正在做这件：先问，答应了带 take 再发一次
     async function send(body, mine) {
       try {
-        return await api('/api/runs', { method: 'POST', body });
+        return await api(it.path, { method: 'POST', body });
       } catch (e) {
         if (!e.data?.canTake || !still(mine) || !(await confirmDlg('接手来开？', e.message, '接手来开'))) throw e;
-        return api('/api/runs', { method: 'POST', body: { ...body, take: true } });
+        return api(it.path, { method: 'POST', body: { ...body, take: true } });
       }
     }
     async function start() {
-      if (busy || !draft?.ok) return;
+      if (busy || stale || !draft?.ok) return;
       const max = cap();
       if (max !== null && !(max > 0)) {
         more.open = true;
@@ -494,15 +548,16 @@ window.formationOpen = (host) => {
       }
       // 循环靠验收命令判对错，一条都不留就没法走；别的阵型可以不自动验
       const picked = boxes.filter(([, el]) => el.checked).map(([n]) => n);
-      if (loop && boxes.length && !picked.length) {
+      const loops = it.loops();
+      if (loops && boxes.length && !picked.length) {
         more.open = true;
         boxes[0][1].focus();
-        return tell(`「${name}」靠验收命令判对错，至少留一条。`);
+        return tell(`「${loops}」靠验收命令判对错，至少留一条。`);
       }
       const mine = turn;
       const title = firstLine(task.title, 24);
       const body = {
-        project, task: task.id, formation: name, brief: brief.value,
+        project, task: task.id, ...it.more(), brief: brief.value,
         ...(max ? { maxTokens: max } : {}),
         ...(boxes.length ? { checks: picked } : {}),
       };
@@ -514,15 +569,15 @@ window.formationOpen = (host) => {
         const { id, notes = [] } = await send(body, mine);
         if (still(mine)) {
           shut();
-          host.show(id, name);
+          it.show(id);
         } else host.reload();
-        report([`「${title}」开打了。`, ...notes].join(''), false, notes.length ? 8000 : 0);
+        report([`「${title}」${it.told}`, ...notes].join(''), false, notes.length ? 8000 : 0);
         refresh();
       } catch (e) {
         const { running } = e.data || {};
         if (running && still(mine)) {
           shut();
-          host.show(running, name);
+          it.show(running);
           report(e.message, false, 6000);
         } else explain(e, mine, `「${title}」没开成`);
       }
@@ -533,18 +588,18 @@ window.formationOpen = (host) => {
     fill(dlg, h(
       'div',
       { class: 'dlg' },
-      h('h3', { id: 'fmDlgTitle', text: `按「${name}」开打` }),
+      h('h3', { id: `${it.id}Title`, text: it.title }),
       h(
         'div',
         { class: 'fm-dlg-body' },
         none
-          ? h('p', { class: 'dlg-text', text: '还没有项目。先建一个，加上要做的任务，再回来开打。' })
-          : [h('label', { class: 'field' }, h('span', { text: '哪个项目' }), select), list, wait, work],
+          ? h('p', { class: 'dlg-text', text: it.none })
+          : [it.top, h('label', { class: 'field' }, h('span', { text: '哪个项目' }), select), list, wait, work],
       ),
       h(
         'div',
         { class: 'fm-dlg-foot' },
-        none ? null : [why, tip, said],
+        none ? null : [it.foot, why, tip, said],
         h(
           'div',
           { class: 'dlg-actions' },
@@ -557,16 +612,19 @@ window.formationOpen = (host) => {
                 openNewProject();
               },
             })
-            : [keep, go],
+            : [it.name ? keep : null, go],
         ),
       ),
     ));
     dlg.showModal();
     if (!none) read();
+    return { again };
   }
 
   return {
     draw,
+    wire,
+    openJob,
     reset() {
       at = '';
     },
