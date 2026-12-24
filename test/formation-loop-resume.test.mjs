@@ -36,7 +36,7 @@ async function dieAt(f, when, mess = '') {
     const run = f.R.getRun(id);
     return run && !f.C.isAlive(run.pid);
   };
-  assert.ok(await until(gone), '推进器没停下');
+  assert.ok(await until(gone, 60000), '推进器没停下'); // 有的要先走完三轮才到那一处，慢的 Windows 上 15 秒不够
   assert.equal(f.R.getRun(id).status, 'running', '没走到那一处，整局就走完了');
   f.R.updateRun(id, { launchedAt: 0 }); // 刚拉起过的要隔一秒才再拉，测试不等
   return id;
