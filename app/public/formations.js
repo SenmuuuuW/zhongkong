@@ -4,12 +4,13 @@
 // 开打、停下、看改动、收下、不要，还有「开打」弹窗都在 formation-open.js（acts），这里只告诉它台上是哪一局；
 // 「加一个阵型」和看原文的弹窗在 formation-add.js；赛马、逐件、循环、带分身的画法在 formation-stage.js。
 // 「比一比」在 formation-match.js（match）：台上放的是一场时，舞台和下面那一条让位给它的成绩单。
+// 画得出树、窗口够宽时，这些块由 ygg-form.js 摆到树的周围：阵型长在树上，谁上场标在丝旁边，舞台里只留文字（grown）。
 // 有哪些阵型、怎么说、谁上场，全看后台的 /api/formations，这里一个名字都不写死：别人写的加进来，一样能选、能画。
 // 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。阵型里的话、任务名、项目名、原因都是别处写来的字，一律当纯文字放。
 
 (() => {
   const {
-    RUN_ST, runSt, stepSt, stepState, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    RUN_ST, STEP_ST, runSt, stepSt, stepState, stepEl, clonesOf, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
     DO, doOf, planOf, isWaiting, askState, askEl, isPicked, unitOf, roundText, keepHard,
   } = window.runsView;
 
@@ -208,7 +209,7 @@
       noted.add(s.seat);
       return {
         ...base, nick: words(run?.seatNames?.[s.seat]) || words(seat?.name), name: who.name, note, picked: !!run && isPicked(run, s),
-        engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run ? '' : prettyModel(now?.model),
+        eng: by.engine || '', engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run ? '' : prettyModel(now?.model),
         cover: by.cover ? `${tempName()}接替` : '',
         url: r.avatarUrl, crop: r.crop?.card, color: r.color,
         waits, st: run && waits ? { text: queueText(job), mark: 'queued' } : base.st,
@@ -243,6 +244,12 @@
     Object.assign(box, { cards, list, scoreList: score });
   }
 
+  const grown = () => !!window.yggForm?.on; // 阵型正长在树上：人和先后都在那边，舞台里不再排一遍
+  // 小图只给眼睛看，画不出来就不画
+  function glyphEl(f) {
+    try { return window.yggShape?.glyph(f) || null; } catch { return null; }
+  }
+
   // 和上次画的一样就不动；要重画时，键盘焦点留在原来的按钮上
   function put(el, view, draw) {
     const sig = JSON.stringify(view);
@@ -259,7 +266,7 @@
     for (const k of ['pick', 'info', 'stage', 'acts', 'recent', 'score']) box[k].hidden = !d;
     box.tip.hidden = !d || d.enabled;
     const sheet = match?.draw(box.match);
-    if (!d) return;
+    if (!d) return window.yggForm?.update({ box });
     const { name, run, wait, plan } = onStage();
     drawCards(sheet ? '' : name);
     // 自己走上台的局不带说明，点过阵型卡的才带：图纸在等你点头时，别让说明把它挤下去
@@ -273,6 +280,7 @@
     }
     drawList(sheet ? null : run);
     drawScore();
+    window.yggForm?.update({ box, name, plan, run, sheet, cast: sheet ? [] : castOf(plan, run), done: num(d.totals[name]?.done), formations: d.formations, totals: d.totals, versus: match?.tally?.(name) || null });
   }
 
   // 还没读到、没读到
@@ -291,7 +299,7 @@
     const cards = formations.map((f) => {
       const live = runs.filter((r) => r.status === 'running' && r.formation === f.name);
       return {
-        name: f.name, kind: words(f.kind), hard: words(f.hard),
+        name: f.name, kind: words(f.kind), hard: words(f.hard), plan: { steps: f.steps, stops: f.stops },
         line: words(f.line) || f.steps.map((s) => DO[s.do]).filter(Boolean).join('、'),
         mine: !!f.mine, blocked: words(f.blocked), versus: match?.against(f.name) || '', live: live.length ? runSt(live.find(isWaiting) || live[0]) : null,
       };
@@ -302,6 +310,7 @@
         class: 'fm-card' + (f.name === name ? ' on' : '') + (f.blocked ? ' is-blocked' : ''), type: 'button', 'aria-pressed': String(f.name === name),
         'data-fold': `pick:${f.name}`, onclick: () => chooseFormation(f.name),
       },
+      glyphEl(f.plan),
       h('span', { class: 'fm-card-h' },
         h('b', { text: f.name }),
         f.mine ? h('span', { class: 'tag', text: '自己加的' }) : null,
@@ -386,16 +395,35 @@
     // 有局的照开打时那份走，没留下的照现在的阵型
     const walk = { steps: run && planOf(run).length ? planOf(run) : plan?.steps || (run ? cast.map((p) => ({ n: p.n, do: p.do, seats: [p.seat] })) : []), stops: plan?.stops || {} };
     // 赛马、逐件、循环、带分身的有自己的画法（formation-stage.js），别的一步一个人排成一行
-    const scene = () => window.formationStage?.draw(walk, run, cast, lineEl) || lineEl(cast);
+    const tree = grown();
+    const scene = () => (tree ? run && walkEl(run) : window.formationStage?.draw(walk, run, cast, lineEl) || lineEl(cast));
     const ask = run ? askState(run) : null;
     const idle = !run && !plan ? (c.reading ? '读取中…' : '这个阵型找不到了，选一个别的。') : '';
-    put(box.stage, [name, run, cast, known, walk, ask, idle, words(plan?.blocked)], () => (run
+    const ready = !run && !idle ? readyEl(cast, plan) : null;
+    box.stage.hidden = tree && !run && !idle && !ready.dataset.stuck; // 人都齐了，树上已经写着谁上场
+    put(box.stage, [name, run, cast, known, walk, ask, idle, words(plan?.blocked), tree], () => (run
       ? [
         headEl(run), whereEl(run, cast, known), whyEl(run),
         askEl(run, { root: box.stage, redraw: render, reload, title: run.taskTitle }),
         scene(), ...noteEls(run),
       ]
-      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), idle ? h('div', { class: 'fm-where' }, idle) : readyEl(cast, plan), scene()]));
+      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), idle ? h('div', { class: 'fm-where' }, idle) : ready, scene()]));
+  }
+  // 阵型长在树上时，舞台里一步一行，和任务面板同一份（runs.js）：树上看走到哪，这里看过了几条、花了多少，点一行看那张单。
+  // 逐件的，每件前面写它是哪一件；带分身的，下面列每个分身在看什么、写什么
+  function walkEl(run) {
+    const titles = Array.isArray(run.items) ? run.items : [];
+    let item = 0;
+    return h('ol', { class: 'run-steps yf-steps', 'aria-label': '每一步走得怎么样' }, stepsOf(run).flatMap((s, i) => {
+      const fresh = num(s.item) && num(s.item) !== item;
+      item = num(s.item) || item;
+      const clones = clonesOf(s);
+      return [
+        fresh ? h('li', { class: 'yf-item', text: `第 ${item} 件${words(titles[item - 1]) ? `：${words(titles[item - 1])}` : ''}` }) : null,
+        stepEl(run, s, i, 'stage'),
+        clones.length ? h('li', {}, h('ul', { class: 'yf-clones', 'aria-label': '分身' }, clones.map((k) => h('li', { title: words(k.doing) || null }, STEP_ST[k.state] ? markEl(STEP_ST[k.state].mark) : null, h('span', { text: words(k.name) || '分身' }))))) : null,
+      ];
+    }).filter(Boolean));
   }
   function stepText(run, cast) {
     if (cast.length < 2 || !RUN_ST[run.status]) return ''; // 只有一步的不用数第几步
@@ -449,7 +477,7 @@
         : cast.some((p) => p.waits) ? '现在派活要先排队，轮到了由他们上场' : '现在派活，会是他们上场';
     return h(
       'div',
-      { class: 'fm-where' },
+      { class: 'fm-where', 'data-stuck': gone || words(plan?.blocked) ? '1' : null },
       h('b', { text }),
       gone ? h('button', { class: 'link', type: 'button', 'data-fold': 'stage:team', text: '去团队页补上', onclick: () => showPage('roles') }) : null,
     );
@@ -520,14 +548,15 @@
   function drawScore() {
     const { formations, totals } = c.data;
     const doneOf = (f) => num(totals[f.name]?.done);
+    const most = Math.max(1, ...formations.map((f) => (doneOf(f) ? num(totals[f.name]?.avgFresh) : 0))); // 平均一局花得最多的那种，条子画满
     const rows = formations.filter(doneOf).map((f) => {
       const avg = num(totals[f.name]?.avgFresh);
-      return [f.name, avg ? `走完 ${doneOf(f)} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${doneOf(f)} 局，用量记录不全，算不出平均`];
+      return [f.name, avg ? `走完 ${doneOf(f)} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${doneOf(f)} 局，用量记录不全，算不出平均`, avg ? Math.max(4, Math.round((avg / most) * 100)) : 0];
     });
     const rest = formations.filter((f) => !doneOf(f)).map((f) => f.name);
     if (rest.length) rows.push([rest.join('、'), '还没走完过']);
     const usual = () => [
-      h('ul', { class: 'fm-score' }, rows.map(([name, text]) => h('li', {}, h('b', { text: name }), h('span', { text })))),
+      h('ul', { class: 'fm-score' }, rows.map(([name, text, part]) => h('li', part ? { style: { '--v': `${part}%` } } : {}, h('b', { text: name }), h('span', { text }), part ? h('i', { class: 'fm-bar', 'aria-hidden': 'true' }) : null))),
       h('p', { class: 'fm-note' }, h('b', { text: '还没攒够，现在看不出哪种更好' }), h('span', { text: '只数走完的局；平均只算用量记录齐全的。' })),
     ];
     const record = window.formationRecord;

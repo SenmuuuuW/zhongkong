@@ -756,23 +756,29 @@ window.formationMatch = (host) => {
     r.started ? h('span', { class: 'fm-row-when', 'data-ago': r.started, text: ago(r.started) }) : null,
   );
   // 所有项目加起来，和单挑比得怎么样。几倍是各项目的平均，按场数摊
-  function against(name) {
+  function tally(name) {
     const list = c.record.filter((r) => r.a === SOLO && r.b === name && num(r.played));
     const sum = (of, from = list) => from.reduce((n, r) => n + of(r), 0);
     const played = sum((r) => r.played);
-    if (!played) return '';
+    if (!played) return null;
     const better = sum((r) => num(r.bBetter));
     const paid = list.filter((r) => num(r.costTimes));
     const times = paid.length ? sum((r) => r.costTimes * r.played, paid) / sum((r) => r.played, paid) : 0;
+    return { played, better, times: once(times) };
+  }
+  function against(name) {
+    const t = tally(name);
+    if (!t) return '';
+    const { played, better, times } = t;
     return [
       `和单挑比过 ${played} 场`, better ? `${better} 场更好` : '还没有更好的',
-      !times ? '' : alike(times) ? '花的钱差不多' : `平均花 ${once(times)} 倍的钱`,
+      !times ? '' : alike(times) ? '花的钱差不多' : `平均花 ${times} 倍的钱`,
     ].filter(Boolean).join('，');
   }
 
   $('fmMatchBtn').addEventListener('click', () => open());
   return {
-    load, enter, leave, draw, mix, rowOf, rowEl, against, open,
+    load, enter, leave, draw, mix, rowOf, rowEl, against, tally, open,
     sheetOf(run) {
       const m = ofRun(run);
       return m && (() => choose(m.id));
