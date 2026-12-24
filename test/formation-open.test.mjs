@@ -26,23 +26,42 @@ const TASKS = {
   ],
   丁: [{ id: 't1', title: '早做完的', status: 'done', who: 'backend' }],
 };
+// 一个位置：谁站着、哪一家
+const seat = (key, name, does, who, more = {}) => ({ key, name, does, clones: false, prefer: null, differs: null, cast: who, note: '', ...more });
+const FRONT = { role: 'frontend', name: '前端大师', engine: 'claude', model: 'claude-opus-5-6', queued: false };
+const BACK = { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra', queued: false };
+const REVIEW = { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6', queued: false };
 const DRAFT = {
   ok: true, why: '', formation: '单挑', brief: '加个按钮\n\n放在右上角', running: null, maxTokens: 3000000,
   writer: { id: 'frontend', name: '前端大师', engine: 'claude' }, reviewer: { id: 'reviewer', name: '审查官', engine: 'claude' },
+  seats: [seat('writer', '甲', 'write', FRONT), seat('reviewer', '乙', 'review', REVIEW)],
   checks: { auto: true, names: ['全套测试', '打包看看'] },
 };
 const draftAt = (project, task, formation = '单挑') => `/api/runs/draft?project=${project}&task=${task}&formation=${formation}`;
 
+// 阵型照接口给的样子：act 是一步
+const act = (n, what, seats = [], more = {}) => ({ n, do: what, seats, say: '', ...more });
+const plan = (name, seats, steps, stops = {}) => ({
+  v: 1, name, hard: '难处', line: '怎么打。', use: '用在这种活', avoid: '别用在那种活', gain: '好在这里', proof: { text: '没比过', url: null }, kind: '及格线', from: { text: '自己写的', url: null },
+  seats, steps, stops: { rounds: null, stale: null, items: null, budget: null, lines: [], ...stops }, mine: false, blocked: '',
+});
+const [WRITER, REVIEWER] = [seat('writer', '甲', 'write', BACK), seat('reviewer', '乙', 'review', REVIEW)];
 const DATA = {
   enabled: true,
-  formations: [{ name: '单挑', steps: ['write'] }, { name: '写审改', steps: ['write', 'review', 'fix'] }, { name: '循环', steps: ['write', 'again', 'again', 'again'] }],
-  seats: {
-    writer: { role: 'backend', name: '后端大师', engine: 'codex', model: 'gpt-6.3-astra' },
-    reviewer: { role: 'reviewer', name: '审查官', engine: 'claude', model: 'claude-opus-5-6' },
-  },
+  formations: [
+    plan('单挑', [WRITER], [act(1, 'write', ['writer'])]),
+    plan('写审改', [WRITER, REVIEWER], [act(1, 'write', ['writer']), act(2, 'review', ['reviewer']), act(3, 'fix', ['writer'])]),
+    plan('循环', [WRITER], [act(1, 'write', ['writer']), act(2, 'check', [], { to: 1 })], { rounds: 4, stale: 2 }),
+    plan('赛马', [WRITER, seat('writer2', '乙', 'write', FRONT, { differs: 'writer' }), seat('reviewer', '裁判', 'review', REVIEW)], [act(1, 'race', ['writer', 'writer2']), act(2, 'pick', ['reviewer'])]),
+  ],
+  broken: [],
+  seats: { writer: BACK, reviewer: REVIEW },
   totals: {},
 };
-const step = (n, seat, last, state) => ({ step: n, seat, jobId: last, last, state, note: null, engine: !last ? null : seat === 'writer' ? 'codex' : 'claude', cover: false });
+const DOES = { reviewer: 'review', reader: 'plan' };
+const step = (n, who, last, state) => ({
+  step: n, do: DOES[who] || (n > 1 ? 'fix' : 'write'), seat: who, jobId: last, last, state, note: null, engine: !last ? null : who === 'writer' ? 'codex' : 'claude', cover: false,
+});
 const LIVE = {
   id: 'run-1222-160000-ab12', project: '甲', taskId: 't5', taskTitle: '加个按钮', formation: '写审改', status: 'running', reason: null, outcome: null,
   started: '2026-12-22T08:00:00.000Z', ended: null, maxTokens: 3000000, checks: ['全套测试'],
@@ -60,6 +79,13 @@ const CLEAN = { ...DONE, id: 'run-1222-150000-cd34', receipt: { look: [] } };
 const STUCK = {
   ...LIVE, id: 'run-1222-120000-ef56', status: 'blocked', reason: '审查两次都没返回结果', ended: '2026-12-22T08:12:00.000Z',
   steps: [LIVE.steps[0], step(2, 'reviewer', 'cc-2', 'failed'), LIVE.steps[2]],
+};
+// 赛马：甲写在 cx-1，乙写在 cx-3，挑中的是甲那份
+const racer = (n, who, last, copy) => ({ ...step(n, who, last, 'done'), do: 'race', ...(copy ? { copy } : {}) });
+const RACED = {
+  ...CLEAN, id: 'run-1222-110000-ab78', formation: '赛马', picked: { step: 1, why: '过得多' },
+  seats: { writer: { role: '后端大师' }, writer2: { role: '前端大师' }, reviewer: { role: '审查官' } },
+  steps: [racer(1, 'writer', 'cx-1', { passed: 2, total: 2, picked: true }), racer(2, 'writer2', 'cx-3', { passed: 1, total: 2, picked: false }), { ...step(3, 'reviewer', 'cc-2', 'done'), do: 'pick' }],
 };
 const JOBS = ['cx-1', 'cx-3'].map((id) => ({ id, kind: 'codex', mode: 'write', status: 'done', pid: 11, changes: ['a.js'], role: { id: 'backend', name: '后端大师' } }));
 const at = (run, act) => `/api/runs/${run.id}/${act}`;
@@ -212,7 +238,7 @@ test('开打：挑任务、改派活单、点一下就开；连点只发一次�
 
   await h.task('加个按钮');
   assert.deepEqual(h.gets('/api/runs'), [draftAt('甲', 't5', '写审改')]);
-  assert.deepEqual([h.picked(), h.brief().value, h.text('.fm-note', h.dlg)], ['加个按钮', DRAFT.brief, '前端大师来写，审查官来审。']);
+  assert.deepEqual([h.picked(), h.brief().value, h.texts('.fm-seats li', h.dlg)], ['加个按钮', DRAFT.brief, ['甲 写代码 前端大师 Claude Code', '乙 审查 审查官 Claude Code']], '谁上、哪一家，一人一行');
   assert.deepEqual([go.disabled, keep.disabled, h.why()], [false, false, '']);
 
   h.brief().value = '加个按钮，放左上角';
@@ -271,15 +297,48 @@ test('不能开的：「开打」点不了，写清为什么；要说一声的�
   // 有没有审查的职位、登记过验收命令没有，后台按选的阵型说
   const NO_REVIEWER = '职位表里没有审查的职位，去「团队」页加一个再来。';
   const NO_CHECKS = '「循环」每一轮写完都要自动跑验收命令，这个项目还没弄好。';
-  h.reply(draftAt('甲', 't5', '写审改'), okJson({ ...DRAFT, ok: false, why: NO_REVIEWER, reviewer: null }));
-  h.reply(draftAt('甲', 't5', '循环'), okJson({ ...DRAFT, ok: false, why: NO_CHECKS, checks: { auto: false, names: [] } }));
-  h.reply(draftAt('甲', 't5', '单挑'), okJson(DRAFT));
-  for (const [name, why, who] of [['写审改', NO_REVIEWER, '前端大师来写。'], ['循环', NO_CHECKS, '前端大师来写，没有人审。'], ['单挑', '', '前端大师来写，没有人审。']]) {
+  const [one, two] = DRAFT.seats;
+  h.reply(draftAt('甲', 't5', '写审改'), okJson({ ...DRAFT, ok: false, why: NO_REVIEWER, reviewer: null, seats: [one, { ...two, cast: null }] }));
+  h.reply(draftAt('甲', 't5', '循环'), okJson({ ...DRAFT, ok: false, why: NO_CHECKS, seats: [one], checks: { auto: false, names: [] } }));
+  h.reply(draftAt('甲', 't5', '单挑'), okJson({ ...DRAFT, seats: [one] }));
+  const ALONE = ['写代码 前端大师 Claude Code'];
+  for (const [name, why, who] of [['写审改', NO_REVIEWER, ['甲 写代码 前端大师 Claude Code', '乙 审查 没有人能上']], ['循环', NO_CHECKS, ALONE], ['单挑', '', ALONE]]) {
     h.foot()[0].fire('click');
     await h.openDlg(name);
     await h.task('加个按钮');
-    assert.deepEqual([h.why(), h.foot().map((b) => b.disabled), h.text('.fm-note', h.dlg)], [why, [false, false, !!why], who], name);
+    assert.deepEqual([h.why(), h.foot().map((b) => b.disabled), h.texts('.fm-seats li', h.dlg)], [why, [false, false, !!why], who], name);
   }
+});
+
+test('谁上：带分身的、要先排队的、没按「最好」来的，都写在那个人那一行；后台还没给名单的不留空框', async () => {
+  const h = pageHarness();
+  await h.open();
+  await h.openDlg('单挑');
+  const note = '想用 Codex，它额度快满了，先换 Claude Code 上';
+  h.state.draft = { ...DRAFT, seats: [seat('writer', '主将', 'write', { ...FRONT, queued: true }, { clones: true, note })] };
+  await h.task('加个按钮');
+  assert.deepEqual(h.texts('.fm-seats li', h.dlg), [`写代码，带分身 前端大师 Claude Code 要先排队 ${note}`]);
+  const { seats, ...old } = DRAFT;
+  h.state.draft = old;
+  await h.task('正在写的');
+  assert.equal(h.dlg.querySelector('.fm-seats').parentNode.hidden, true);
+});
+
+test('这个阵型现在开不了：「开打」点不了，旁边写后台说的原因；台上有它的局时也不给「再开一局」', async () => {
+  const blocked = '这一步要带分身，只有 Claude Code 会，它现在停用着';
+  const h = pageHarness();
+  h.state.data = { ...h.state.data, formations: DATA.formations.map((f) => (f.name === '写审改' ? { ...f, blocked } : f)) };
+  await h.open();
+  assert.deepEqual(h.acts(), ['开打'], '别的阵型照开');
+  h.card('写审改').fire('click');
+  assert.deepEqual([h.bar(), h.acts()], [`开打 ${blocked}`, ['开打（点不了）']]);
+  h.act('开打').fire('click');
+  assert.equal(h.dlg.open, false);
+
+  h.runs(LIVE);
+  h.touch();
+  await h.tick();
+  assert.deepEqual([h.text('.fm-where'), h.acts()], ['第 2 步，共 3 步 项目：甲 任务： 加个按钮', ['停下']]);
 });
 
 test('别的对话正在做这件：先问要不要接手，答应了才带上 take 再发；不接手就写原因，还能再点', async () => {
@@ -675,6 +734,44 @@ test('先告诉用户自动验收过没过：点名的都过了才说过了；�
   assert.equal(h.text('.fm-acts-say'), PLAIN, '过的是变之前的那份');
 });
 
+test('各写一份的：看的、收的是挑中的那份，先说一声没选中的会一起清掉；还没挑就停了的，给看有改动的那份', async () => {
+  const h = pageHarness({ runs: [RACED] });
+  await h.see(0);
+  assert.equal(h.bar(), '验收都过了，可以直接收下 看改动 收下 不要 收下以后，没选中的那份会一起清掉。');
+  h.act('看改动').fire('click');
+  await settle();
+  assert.deepEqual(h.gets('/api/jobs'), ['/api/jobs/cx-1/diff']);
+
+  const cut = { ...RACED, status: 'stopped', reason: '你停掉了这一局', picked: null, steps: [racer(1, 'writer', 'cx-1'), racer(2, 'writer2', 'cx-3'), { ...step(3, 'reviewer', null, 'planned'), do: 'pick' }] };
+  const none = JOBS.map((j) => ({ ...j, changes: [] }));
+  const left = pageHarness({ runs: [cut], jobs: [JOBS[0], none[1]] });
+  await left.see(0);
+  assert.deepEqual(left.acts(), ['看改动', '不要'], '最后那份是空的，前面那份还有');
+  left.act('看改动').fire('click');
+  await settle();
+  assert.deepEqual(left.gets('/api/jobs'), ['/api/jobs/cx-1/diff']);
+  const empty = pageHarness({ runs: [cut], jobs: none });
+  await empty.see(0);
+  assert.deepEqual(empty.acts(), ['再开一局']);
+});
+
+test('图纸在等你点头：这一条不放按钮，要点的都在图纸下面；别的窗口先点过了，说一声', async () => {
+  const run = {
+    ...LIVE, id: 'run-1222-100000-cd90', formation: '图纸', seats: { reader: { role: '审查官' }, writer: { role: '后端大师' } },
+    plan: [act(1, 'plan', ['reader']), act(2, 'ok'), act(3, 'write', ['writer'])],
+    steps: [step(1, 'reader', 'cc-2', 'done'), { step: 2, do: 'ok', state: 'planned' }, { ...step(3, 'writer', null, 'planned'), do: 'write' }], waiting: { step: 2, text: '多一个按钮' },
+  };
+  const h = pageHarness({ runs: [run] });
+  await h.open();
+  assert.deepEqual([h.bar(), h.acts(), h.texts('.run-ask button')], ['图纸在上面，等你一句话。', [], ['照这个做', '补一句再做', '不做了']]);
+  const GONE = '这一局已经不在等你了。';
+  h.reply(at(run, 'answer'), badJson(409, GONE));
+  h.button('照这个做').fire('click');
+  h.button('照这个做')?.fire('click');
+  await settle();
+  assert.deepEqual([h.posts(), h.toasts(), h.text('.run-ask .form-error')], [[[at(run, 'answer'), { go: true, note: '' }]], [GONE], GONE], '连点只发一次');
+});
+
 test('没读到改动、没等读完就关了、没有改动可看的，都不算看过', async () => {
   const h = pageHarness({ runs: [DONE] });
   await h.see(0);
@@ -949,7 +1046,7 @@ test('只用键盘：弹窗开着时下面重画过，关掉以后焦点回到�
   await h.open();
   await h.openDlg('单挑');
   const open = h.act('开打');
-  h.state.data = { ...h.state.data, formations: [{ name: '单挑', steps: ['write', 'fix'] }, DATA.formations[1]] };
+  h.state.data = { ...h.state.data, formations: [{ ...DATA.formations[0], line: '换了个说法。' }, DATA.formations[1]] };
   h.touch();
   await h.tick();
   assert.notStrictEqual(h.act('开打'), open);
@@ -974,14 +1071,14 @@ test('任务名、原因、派活单、后台的话里有尖括号：原样当�
   h.reply('/api/projects/甲/tasks', okJson({ tasks: [{ id: 't5', title: bad, status: 'todo', who: 'backend' }] }));
   h.reply('/api/runs', badJson(409, bad));
   h.reply(at(DONE, 'discard'), badJson(409, bad));
-  h.state.draft = { ...DRAFT, why: bad, brief: bad, writer: { ...DRAFT.writer, name: bad }, checks: { auto: true, names: [bad] } };
+  h.state.draft = { ...DRAFT, why: bad, brief: bad, seats: [seat('writer', bad, 'write', { ...FRONT, name: bad }, { note: bad }), DRAFT.seats[1]], checks: { auto: true, names: [bad] } };
   await h.open();
   await h.openDlg('写审改');
   await h.task(bad);
   h.foot()[2].fire('click');
   await settle();
   assert.equal(h.brief().value, bad);
-  for (const sel of ['.fm-tasks button', '.fm-note', '.deps label', '.warn', '[role="alert"]']) assert.ok(h.text(sel, h.dlg).includes(bad), sel);
+  for (const sel of ['.fm-tasks button', '.fm-seats b', '.fm-seats small', '.deps label', '.warn', '[role="alert"]']) assert.ok(h.text(sel, h.dlg).includes(bad), sel);
   h.foot()[0].fire('click');
 
   h.all('.fm-row')[0].fire('click');
@@ -999,8 +1096,8 @@ test('页面上不出现英文状态名、局号、命令和本机路径', async
   await h.open();
   await h.openDlg('写审改');
   await h.task('加个按钮');
-  assert.doesNotMatch(h.textOf(h.dlg), /[a-z]/i);
-  for (const run of [LIVE, DONE, CLEAN, STUCK, { ...STUCK, status: 'stopped' }, { ...DONE, outcome: 'adopted' }, { ...DONE, outcome: 'discarded' }]) {
+  assert.doesNotMatch(h.textOf(h.dlg).replaceAll('Claude Code', ''), /[a-z]/i);
+  for (const run of [LIVE, DONE, CLEAN, STUCK, { ...STUCK, status: 'stopped' }, { ...DONE, outcome: 'adopted' }, { ...DONE, outcome: 'discarded' }, RACED]) {
     const x = pageHarness({ runs: [run] });
     await x.see(0);
     assert.ok(x.bar());

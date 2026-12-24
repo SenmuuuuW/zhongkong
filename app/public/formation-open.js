@@ -1,13 +1,14 @@
 'use strict';
 // 「阵型」页上动手的两块，formations.js 里只留调用：
 // 1. 舞台下面那一条：台上没有局时「开打」；在跑的能停；走完了的看改动，收下或者不要；停在半路的看改动、不要；
-//    在跑的、处理完的、没留下改动的能「再开一局」。停在哪一步、为什么由舞台写，这里只写能做什么。
-// 2. 「开打」弹窗：挑任务、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
-// 后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。任务名、派活单、原因都是别处写来的字，一律当纯文字放。
+//    在跑的、处理完的、没留下改动的能「再开一局」。停在哪一步、为什么由舞台写，图纸等点头的那几个按钮也在舞台上（runs.js 的 askEl），这里只写能做什么。
+// 2. 「开打」弹窗：挑任务、看谁上、改派活单，开一局；或者只把怎么做记在任务上（和任务面板的「怎么做」是同一个字段、同一个接口）。
+// 有哪些步、谁上都看后台给的阵型（plan），不认阵型叫什么。后台在 lib/run-page.mjs，它的 message 和报错都是说给用户看的话，原样显示。
+// 任务名、派活单、原因都是别处写来的字，一律当纯文字放。
 
 // host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，pin 把台上定在这一局，show 把某一局放上台
 window.formationOpen = (host) => {
-  const { RUN_ST, words, markEl, stepsOf, seatOf } = window.runsView;
+  const { RUN_ST, num, words, markEl, stepsOf, seatOf, doOf, askState, wroteSteps, dropText } = window.runsView;
 
   // ---------- 舞台下面那一条 ----------
   // 动过手的局各记一份，先信它：正在读的那份可能是动手之前的。
@@ -25,8 +26,8 @@ window.formationOpen = (host) => {
     did.set(id, { ...did.get(id), ...more });
     host.render();
   }
-  // 写的人的几张单，最后那张在最后；last 是空的就是没派出去过。页面手上没有的（太早的），照这一局里写的拼一份
-  const wrote = (run) => stepsOf(run).filter((s) => s.seat === 'writer' && s.last).map((s) => {
+  // 写的人的几张单，最后那张在最后；挑过的只剩挑中的那份。页面手上没有的（太早的），照这一局里写的拼一份
+  const wrote = (run) => wroteSteps(run).map((s) => {
     const who = seatOf(run, s.seat);
     return jobById(s.last) || { id: s.last, kind: s.engine, mode: 'write', role: { id: who.r?.id || who.name, name: who.name } };
   });
@@ -34,29 +35,39 @@ window.formationOpen = (host) => {
   // 循环停下来时副本里换回了最好的那一轮，最后写的那张单说没改动也不算数
   function leftNothing(run, jobs) {
     if (stepsOf(run).some((s) => s.best)) return false;
+    const never = (j) => j.status === 'stopped' && !j.pid;
+    // 各写一份还没挑的、一件一件做的，每一张单都得是空的才算
+    if (wroteSteps(run).filter((s) => doOf(s) === 'race' || num(s.item)).length > 1) {
+      return jobs.every((j) => (Array.isArray(j.changes) ? !j.changes.length : never(j)));
+    }
     const told = jobs.filter((j) => Array.isArray(j.changes)).at(-1);
-    return told ? !told.changes.length : jobs.every((j) => j.status === 'stopped' && !j.pid);
+    return told ? !told.changes.length : jobs.every(never);
   }
 
   // 这一条写什么、有哪几个按钮。变没变、怎么画都只看它。beside：话写在按钮旁边；别的先写话，按钮另起一行
-  function viewOf({ run, name, wait, enabled, parts }) {
+  function viewOf({ run, name, wait, enabled, plan }) {
     if (wait) return { beside: true, say: '正在把这一局放上来…', btns: [] };
+    const blocked = words(plan?.blocked);
     if (!run) {
-      const no = !enabled ? '要先在设置里打开「派一次活，自己走完」，才能开打。' : !parts ? `「${name}」还没开放，不能开打。` : '';
+      if (!plan) return { say: '', btns: [] }; // 名单里没有它了，舞台上已经说了
+      const no = !enabled ? '要先在设置里打开「派一次活，自己走完」，才能开打。' : blocked;
       return {
-        name, parts, beside: true, say: no || `挑一件任务，按「${name}」跑，走完你来收。`,
-        btns: [{ key: 'open', text: '开打', cls: 'primary', off: !!no, go: () => openDlg(name, parts) }],
+        name, plan, beside: true, say: no || `挑一件任务，按「${name}」跑，走完你来收。`,
+        btns: [{ key: 'open', text: '开打', cls: 'primary', off: !!no, go: () => openDlg(name, plan) }],
       };
     }
     const { id } = run;
     // 在跑的、处理完的，都能再开一局同样的阵型
-    const again = enabled && parts ? [{ key: 'open', text: '再开一局', go: () => openDlg(name, parts) }] : [];
+    const again = enabled && plan && !blocked ? [{ key: 'open', text: '再开一局', go: () => openDlg(name, plan) }] : [];
     const { busy, stopped, said, look: told, outcome = run.outcome, ...last } = did.get(id) || {};
     const error = last.during === run.status ? last.error : '';
     if (outcome) {
       return { id, mark: outcome === 'adopted' ? 'ok' : '', say: said || FINAL[outcome] || '这一局处理过了。', btns: again };
     }
     if (run.status === 'running') {
+      // 图纸在等你点头：做、补、不做都在舞台上，这里不再放「停下」
+      const ask = askState(run);
+      if (ask && !ask.told && !busy && !stopped) return { id, beside: true, error, say: '图纸在上面，等你一句话。', btns: [] };
       // 要停的局，没停稳之前后台就写好了原因（你停的、花到上限的）：别的窗口点的、刷新以后也认得出
       const going = !!(busy || stopped || words(run.reason));
       return {
@@ -70,7 +81,9 @@ window.formationOpen = (host) => {
     if (!RUN_ST[run.status]) return { id, say: '', btns: [] };
 
     const jobs = wrote(run);
-    const job = jobs.at(-1);
+    // 各写一份、还没挑就停了的：给他看有改动的那份，别打开一份空的
+    const split = wroteSteps(run).some((s) => doOf(s) === 'race');
+    const job = (split && jobs.filter((j) => j.changes?.length).at(-1)) || jobs.at(-1);
     const lookBtn = { key: 'look', text: '看改动', off: !!busy || !job, go: () => look(run, job) };
     const dropBtn = {
       key: 'discard', text: busy === 'discard' ? '正在清…' : '不要', cls: 'danger',
@@ -82,8 +95,9 @@ window.formationOpen = (host) => {
       // 点名的验收命令都过了，先告诉用户。后台说后来又变过的不算：过的是变之前的那份
       const { passed, total } = run.receipt?.checks || {};
       const ask = !told && total > 0 && passed === total ? '自动验收过了。收之前，这几处还要你看一眼：' : '收之前，这几处要你看一眼：';
+      const drop = dropText(run);
       return {
-        id, job: job?.id, error, list, mark: must ? 'warn' : 'ok',
+        id, job: job?.id, error, list, mark: must ? 'warn' : 'ok', more: drop && `收下以后，${drop}。`,
         say: !list.length ? '验收都过了，可以直接收下' : must ? ask : '改动看过了，这几处没问题就收下：',
         btns: [
           { ...lookBtn, cls: must ? 'primary' : '' },
@@ -202,6 +216,21 @@ window.formationOpen = (host) => {
   // ---------- 「开打」弹窗 ----------
   // 能挑的是能选「怎么做」的任务（canPickHow，和任务面板同一个规则），还没开工的排前面
   const ORDER = ['todo', 'blocked', 'doing', 'review'];
+  const DOES = { write: '写代码', review: '审查', read: '只看' };
+  // 谁上、哪一家，一人一行；没按「最好」来的，底下说一句
+  function seatEl(s, i, all) {
+    const { name, engine, model, queued } = s.cast || {};
+    return h(
+      'li',
+      {},
+      all.length > 1 && words(s.name) ? h('b', { text: words(s.name) }) : null,
+      DOES[s.does] ? h('span', { text: `${DOES[s.does]}${s.clones ? '，带分身' : ''}` }) : null,
+      h('b', { text: words(name) || '没有人能上' }),
+      ENGINE_NAME[engine] ? h('span', { class: 'fm-engine', title: prettyModel(model) || null, style: { '--eng': ENGINE_COLOR[engine] }, text: ENGINE_NAME[engine] }) : null,
+      queued ? h('span', { text: '要先排队' }) : null,
+      words(s.note) ? h('small', { text: words(s.note) }) : null,
+    );
+  }
   const dlg = $('formationDlg');
   let now = null; // 开着的是哪一次。关掉再开就不是同一次，晚到的结果不认
   // 按 Esc 和点「取消」一样，派活单改过要先问。输入法里按的不算
@@ -220,11 +249,10 @@ window.formationOpen = (host) => {
     back('open');
   });
 
-  function openDlg(name, parts) {
+  function openDlg(name, plan) {
     const me = (now = { leave });
     const none = !S.projects.length;
-    const review = parts.includes('review');
-    const loop = parts.includes('again');
+    const loop = plan.steps.some((s) => s.do === 'check');
     let project = currentProject()?.name || '';
     let tasks = null; // null 是还没读到
     let failed = '';
@@ -251,7 +279,7 @@ window.formationOpen = (host) => {
     const list = h('div', { class: 'field' });
     const wait = h('div', { class: 'field' });
     const brief = h('textarea', { rows: '8' });
-    const who = h('p', { class: 'fm-note' });
+    const who = h('div', { class: 'field' });
     const most = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal' });
     const extra = h('div', { class: 'fs-body' });
     const more = h(
@@ -261,7 +289,7 @@ window.formationOpen = (host) => {
       h('summary', { class: 'fold-h' }, h('span', { text: '更多：验收命令、最多花多少' }), icon('chev', 'i fold-chev')),
       extra,
     );
-    const work = h('div', {}, h('label', { class: 'field' }, h('span', { text: '派活单（写清要做什么，可以改）' }), brief), who, more);
+    const work = h('div', {}, who, h('label', { class: 'field' }, h('span', { text: '派活单（写清要做什么，可以改）' }), brief), more);
     const why = h('div', { class: 'warn', id: 'fmDlgWhy' });
     const tip = h('p', { class: 'fm-note' });
     const said = h('p', { role: 'alert' });
@@ -320,17 +348,18 @@ window.formationOpen = (host) => {
       fill(list, h('span', { text: '哪件任务' }), body);
       sync();
     }
-    // 派活单、谁写谁审、「更多」。bad 是没读到的原因
+    // 派活单、谁上、「更多」。bad 是没读到的原因
     function drawDraft(bad = '') {
-      const { writer, reviewer, checks, maxTokens } = draft || {};
+      const { checks, maxTokens } = draft || {};
       wait.hidden = !task || !!draft;
       work.hidden = !draft;
       why.textContent = words(draft?.why);
       why.hidden = !why.textContent;
       fill(wait, wait.hidden ? null : bad ? empty(`没读到派活单：${bad} `, retry(readDraft)) : empty('正在准备派活单…'));
       if (draft) {
-        const seats = [writer && `${writer.name}来写`, review ? reviewer && `${reviewer.name}来审` : '没有人审'];
-        who.textContent = writer ? `${seats.filter(Boolean).join('，')}。` : '';
+        const seats = (Array.isArray(draft.seats) ? draft.seats : []).filter(Boolean);
+        who.hidden = !seats.length;
+        fill(who, h('span', { text: '谁上' }), h('ul', { class: 'fm-seats', 'aria-label': '谁上' }, seats.map(seatEl)));
         const { auto, names = [] } = checks || {};
         boxes = names.map((n) => {
           const el = h('input', { type: 'checkbox', disabled: !auto });

@@ -1,6 +1,7 @@
 'use strict';
-// 看一局怎么跑：一件任务是用阵型跑的（单挑、写审改、循环、蜂群），点开任务就在面板最上面看到走到第几步、哪个职位在做、花了多少，
-// 走完了看验收单。这里只看；开打、停下、收下、不要在「阵型」页，点最下面的「去阵型页看」过去。
+// 看一局怎么跑：一件任务是用阵型跑的，点开任务就在面板最上面看到走到第几步、哪个职位在做、花了多少，走完了看验收单。
+// 开打、停下、收下、不要在「阵型」页，点最下面的「去阵型页看」过去；只有「图纸画好了，等你点头」在这里也能回话（askEl，两边用同一份）。
+// 一步在做什么只认后台给的 do（write、review、race……），不认阵型叫什么：别人写的阵型也一样画。
 // 数据来自后台的 /api/runs；没有这个接口、这件任务没有局时，这一块藏着、不占地方。
 // 和「分工」同一套做法（monitor.js 的 partsBox）：自己读、自己刷新，只重画自己这一块，面板别处正在改的字不动；
 // 展开着的全文和键盘焦点由 keepFold 放回去。flow.js 用 window.runsView 的 box（放进面板）和 refresh（页面每次刷新时调）。
@@ -25,10 +26,32 @@
     failed: { text: '没做成', mark: 'bad' },
     stopped: { text: '停下了', mark: 'skip' },
   };
-  // 整局被停掉（你停的、到了花费上限）时，后台把正在做的那一步、那几个分身也记成 failed：那是停下了，不是没做成
-  const stepState = (run, s) => (run?.status === 'stopped' && s.state === 'failed' ? 'stopped' : s.state);
+  // 「你点头」这一步不是在做，是在等
+  const OK_ST = {
+    planned: { text: '还没到你', mark: 'queued' },
+    running: { text: '等你点头', mark: 'warn' },
+    done: { text: '点过头了', mark: 'ok' },
+    skipped: STEP_ST.skipped,
+    failed: { text: '没往下走', mark: 'skip' },
+    stopped: { text: '没往下走', mark: 'skip' },
+  };
   const num = (n) => (Number(n) > 0 ? Number(n) : 0);
   const words = (s) => String(s ?? '').trim();
+
+  // 一步在做什么 → 一个短词。没写 do 的（很老的局）按谁在做来认
+  const DO = {
+    write: '写', race: '写', lead: '主将', scout: '主将', review: '审', fix: '改', again: '再改',
+    plan: '图纸', ok: '你点头', split: '拆单', pick: '挑', check: '验收',
+  };
+  const doOf = (s) => words(s?.do) || (s?.seat === 'reviewer' ? 'review' : 'write');
+  // 开打时那份阵型的步骤；老的局没有
+  const planOf = (run) => (Array.isArray(run?.plan) ? run.plan : []).filter(Boolean);
+
+  // 图纸画好了，停下来等用户点头。状态还是 running，页面上要说清是在等他
+  const isWaiting = (run) => run?.status === 'running' && !!run.waiting;
+  // 整局被停掉（你停的、到了花费上限）时，后台把正在做的那一步、那几个分身也记成 failed：那是停下了，不是没做成
+  const stepState = (run, s) => (run?.status === 'stopped' && s.state === 'failed' ? 'stopped' : s.do === 'ok' && isWaiting(run) ? 'running' : s.state);
+  const stepSt = (run, s) => (doOf(s) === 'ok' ? OK_ST : STEP_ST)[stepState(run, s)] || null;
 
   // ---------- 读数据 ----------
   // 每件任务的局：键 → { at, key, runs, failed, reading }。跟着页面现有的刷新走，不另起定时器：
@@ -72,6 +95,125 @@
     return c;
   }
 
+  // ---------- 每种阵型难在哪 ----------
+  // 状态接口里只有名字，难处从 /api/formations 拿。读一次存着用，名单变了、有没见过的才再读；读不到就只显示名字
+  const hards = new Map();
+  let hardRead = null; // { key, done }
+  const hardOf = (name) => hards.get(name) || '';
+  function keepHard(list) {
+    for (const f of Array.isArray(list) ? list : []) if (f?.name) hards.set(f.name, words(f.hard));
+  }
+  // 手上不全就去读，读完叫 then 把字补上
+  function needHard(then) {
+    const names = S.formations || [];
+    if (names.every((n) => hards.has(n))) return;
+    const key = names.join('\n');
+    if (hardRead?.key !== key) hardRead = { key, done: api('/api/formations').then((d) => keepHard(d?.formations), () => {}) };
+    hardRead.done.then(then);
+  }
+
+  // ---------- 等你点头 ----------
+  // 每一局记一份，任务面板和「阵型」页共用：open 补一句的框开着没有，note 写了什么，busy 正在发哪个，error 没发成的原因，
+  // told 后台回的话（at 是什么时候回的），top 图纸滚到哪了。写到一半页面重画，字还在
+  const asks = new Map();
+  const askKey = (run) => `${run.id}:${run.waiting?.step ?? ''}`;
+  // 回过话以后，读回来的可能还是之前那份：这么久以内不再问一遍，过了还在等就让他重新点
+  const TOLD_MS = 15000;
+  function askState(run) {
+    if (!isWaiting(run)) return null;
+    const { open = false, busy = '', error = '', told = '', at = 0 } = asks.get(askKey(run)) || {};
+    return { open, busy, error, told: Date.now() - at < TOLD_MS ? told : '' };
+  }
+  // 这一局现在怎么样：等点头的不写「正在跑」
+  function runSt(run) {
+    const ask = askState(run);
+    return ask && !ask.told ? { text: '等你点头', st: 'review' } : RUN_ST[run.status] || null;
+  }
+
+  // 图纸全文摊开，下面三个动作。host 是放它的那一块：root 是哪个元素，redraw 重画，reload 马上重读，title 是哪件任务
+  function askEl(run, host) {
+    const st = askState(run);
+    if (!st) return null;
+    const key = askKey(run);
+    const fold = `ask:${run.id}`;
+    const keep = (more) => asks.set(key, { ...asks.get(key), ...more });
+    const spot = (name) => host.root.querySelector(`[data-fold="${fold}:${name}"]`)?.focus({ preventScroll: true });
+    function set(more, focus) {
+      keep(more);
+      host.redraw();
+      if (focus) spot(focus);
+    }
+    async function send(kind, body) {
+      if (askState(run)?.busy) return; // 连点只发一次
+      set({ busy: kind, error: '' });
+      try {
+        const { message } = await api(`/api/runs/${enc(run.id)}/answer`, { method: 'POST', body });
+        set({ busy: '', open: false, note: '', told: words(message) || (body.go ? '好，接着往下做。' : '好，停在这里。'), at: Date.now() });
+      } catch (e) {
+        set({ busy: '', error: e.message });
+        // 已经不在等了（别的窗口点过）：这一块马上就没了，用提示条说
+        if (e.status === 409) toast(e.message, true, 6000);
+      }
+      host.reload();
+    }
+    function sendNote() {
+      const note = words(asks.get(key)?.note);
+      if (note) send('note', { go: true, note });
+      else set({ error: '先写一句。不用补的话，点「不补了」。' }, 'text');
+    }
+    async function quit() {
+      const what = words(host.title) ? `任务：${firstLine(host.title, 40)}\n` : '';
+      if (await confirmDlg('这一局不做了？', `${what}停在图纸这里，项目不会动。任务还在，随时能再开。`, '不做了', true)) send('no', { go: false });
+    }
+    const btn = (name, text, go, { cls = '', kind = '', doing = '' } = {}) => {
+      const on = !!kind && st.busy === kind;
+      return h('button', {
+        class: `btn ${cls}`.trim(), type: 'button', 'data-fold': `${fold}:${name}`, text: on ? doing : text,
+        disabled: !!st.busy && !on, 'aria-disabled': on ? 'true' : null, // 正在发的不变灰，键盘焦点才留得住
+        onclick: () => !st.busy && go(),
+      });
+    };
+    const quitBtn = btn('no', '不做了', quit, { cls: 'danger', kind: 'no', doing: '正在停…' });
+    const { note = '', top = 0 } = asks.get(key) || {};
+    const paper = h('pre', { class: 'run-ask-text', 'data-fold': `${fold}:paper`, tabindex: '0', 'aria-label': '图纸全文', text: String(run.waiting.text ?? ''), onscroll: () => keep({ top: paper.scrollTop }) });
+    if (top) requestAnimationFrame(() => (paper.scrollTop = top));
+    const line = () => {
+      const el = h('input', {
+        type: 'text', maxlength: '2000', placeholder: '比如：按钮放左上角，别的照图纸', 'aria-label': '补一句', 'data-fold': `${fold}:text`,
+        oninput: () => keep({ note: el.value }),
+        onkeydown: (e) => {
+          if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; // 输入法里按的回车是选字
+          e.preventDefault();
+          sendNote();
+        },
+      });
+      el.value = note;
+      el.readOnly = !!st.busy;
+      return el;
+    };
+    let acts;
+    if (st.told) acts = [h('p', { class: 'run-ask-told', role: 'status' }, markEl(''), h('span', { text: st.told }))];
+    else if (st.open) {
+      acts = [
+        h('div', { class: 'run-ask-acts' }, line(), btn('go', '就这么做', sendNote, { cls: 'primary', kind: 'note', doing: '正在交…' })),
+        h('div', { class: 'run-ask-acts' }, btn('shut', '不补了', () => set({ open: false, error: '' }, 'more')), quitBtn),
+      ];
+    } else {
+      acts = [h('div', { class: 'run-ask-acts' },
+        btn('go', '照这个做', () => send('go', { go: true, note: '' }), { cls: 'primary', kind: 'go', doing: '正在交…' }),
+        btn('more', '补一句再做', () => set({ open: true, error: '' }, 'text')),
+        quitBtn)];
+    }
+    return h(
+      'section',
+      { class: 'run-ask', 'aria-label': '等你点头' },
+      h('b', { text: st.told ? '图纸' : '图纸画好了，等你点头' }),
+      paper,
+      acts,
+      st.error ? h('p', { class: 'form-error', role: 'alert', text: st.error }) : null,
+    );
+  }
+
   // ---------- 画 ----------
   // 开始多久了：在跑的一秒一跳，走完的写用时，停在半路又没记结束时间的写什么时候开始的
   function whenEl(run) {
@@ -90,7 +232,7 @@
     return `用量 ${tokenText(used)}，占上限 ${tokenText(max)}${max >= 10000 ? '' : ' '}的${pct < 1 ? '不到 1' : ` ${Math.round(pct)}`}%`;
   }
   function headEl(run) {
-    const st = RUN_ST[run.status];
+    const st = runSt(run);
     const cost = costText(run);
     const cached = num(run.cost?.cached);
     return h(
@@ -106,11 +248,37 @@
   // 状态旁边都有字，记号只给眼睛看
   const markEl = (mark) => (mark ? h('i', { class: `pl-mk is-${mark}`, 'aria-hidden': 'true' }) : h('span', { class: 'spin', 'aria-hidden': 'true' }));
   const stepNo = (s, i) => s.step ?? i + 1;
-  const stepsOf = (run) => (Array.isArray(run.steps) ? run.steps : []).filter(Boolean);
+  // 「验收回头」「每一件都走」是规矩，不是谁做的一步，不列
+  const stepsOf = (run) => (Array.isArray(run.steps) ? run.steps : []).filter((s) => s && !['check', 'each'].includes(s.do));
+
+  // ---------- 各写一份、逐件 ----------
+  const copyText = (s) => (num(s.copy?.total) ? `验收过了 ${num(s.copy.passed)} / ${num(s.copy.total)}` : '');
+  // 挑中的是不是这一份。后台记在那一步上；没记的，看这一局说挑中的是第几步
+  const isPicked = (run, s) => doOf(s) === 'race' &&
+    (stepsOf(run).some((x) => x.copy?.picked) ? !!s.copy?.picked : !!run.picked && run.picked.step === s.step);
+  // 最后留下的是哪张单写的：看改动看它。挑过的是挑中的那份，没挑过的是最后写的那张
+  function wroteSteps(run) {
+    const all = stepsOf(run).filter((s) => /^writer/.test(s.seat || '') && s.last);
+    const won = all.filter((s) => isPicked(run, s));
+    return won.length ? won : all;
+  }
+  const keptJob = (run) => wroteSteps(run).at(-1)?.last || null;
+  // 收下挑中的那份时说一声
+  function dropText(run) {
+    const n = stepsOf(run).filter((s) => doOf(s) === 'race').length;
+    return run.picked && n > 1 ? `没选中的那${n > 2 ? `${n - 1} ` : ''}份会一起清掉` : '';
+  }
+  // 这一步怎么叫：循环叫第几轮，逐件的说是第几件，各写一份的说是谁那份
+  function stepName(run, s, i) {
+    const nick = words(run.seatNames?.[s.seat]);
+    if (num(s.item)) return `第 ${s.item} 件${DO[doOf(s)] ? `「${DO[doOf(s)]}」` : ''}`;
+    if (doOf(s) === 'race' && nick) return `${nick}那份`;
+    return `第 ${stepNo(s, i)} ${unitOf(run)}`;
+  }
 
   // ---------- 循环的一轮、蜂群的分身 ----------
-  // 循环的一步就是一轮
-  const unitOf = (run) => (words(run.formation) === '循环' ? '轮' : '步');
+  // 验收没过再来一遍的，一步就是一轮
+  const unitOf = (run) => ([...planOf(run), ...stepsOf(run)].some((s) => ['check', 'again'].includes(s.do)) ? '轮' : '步');
   // 走到哪一轮：正在做、正在验收的那一轮；停下了、走完了就是最后走过的那一轮。一轮都还没走就是第 1 轮
   const roundAt = (run) => stepsOf(run).filter((s) => ['running', 'done', 'failed'].includes(s.state)).at(-1) || stepsOf(run)[0] || null;
   // 过了就停，不一定走满，所以没走完时写「最多 4 轮」
@@ -146,12 +314,13 @@
     s.undone ? ['撤掉了', 'todo'] : null,
   ].filter(Boolean).map(([text, st, why]) => h('span', { class: `st-chip st-${st}`, title: why || null, text }));
   const clonesOf = (s) => (Array.isArray(s.clones) ? s.clones : []).filter(Boolean);
-  // 主将带了几个分身。没列全的（clonesMore）不知道一共做完几个，就只写带了几个
+  // 主将带了几个分身。没列全的（clonesMore）不知道一共做完几个，就只写带了几个。探路的分身只看不动手，字不一样
   function clonesText(s) {
     const list = clonesOf(s);
     const more = num(s.clonesMore);
     if (!list.length && !more) return '';
-    return `带了 ${list.length + more} 个分身${more ? '' : `，做完 ${list.filter((c) => c.state === 'done').length} 个`}`;
+    const look = doOf(s) === 'scout';
+    return `${look ? '派了' : '带了'} ${list.length + more} 个分身${look ? '去看' : ''}${more ? '' : `，${look ? '看' : '做'}完 ${list.filter((c) => c.state === 'done').length} 个`}`;
   }
 
   // 副本里留的是哪一轮：就是最好的那一轮。后台没能换回去的（原因一开头写着「先别采纳」）不知道留的是什么，是 null
@@ -164,13 +333,14 @@
     return why ? h('div', { class: 'warn run-why' }, h('b', { text: '原因：' }), why) : null;
   }
   // 格子下面的几行小字：跳过、没做成、不算数的原因（格子窄，写在里面会挤成一条），哪些用量还没算进来。
-  // 和上面写的「原因」一模一样的不再写一遍；循环过了以后，后面几轮为什么不用做看得出来，也不写
+  // 和上面写的「原因」一模一样的不再写一遍；循环过了以后后面几轮、逐件里没有要修的那几步，为什么不用做看得出来，也不写
   function noteEls(run) {
     const going = num(run.cost?.running);
     const bare = num(run.cost?.unmetered);
+    const plain = (s) => s.state === 'skipped' && (unitOf(run) === '轮' || num(s.item) > 0);
     return [
-      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !(s.state === 'skipped' && unitOf(run) === '轮')
-        ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} ${unitOf(run)}${s.state === 'skipped' || s.state === 'failed' ? STEP_ST[stepState(run, s)].text : ''}：${words(s.note)}` })
+      ...stepsOf(run).map((s, i) => (words(s.note) && words(s.note) !== whyText(run) && !plain(s)
+        ? h('div', { class: 'run-note', text: `${stepName(run, s, i)}${s.state === 'skipped' || s.state === 'failed' ? stepSt(run, s).text : ''}：${words(s.note)}` })
         : null)),
       ...stepsOf(run).map((s, i) => (words(s.barred) && !whyText(run).includes(words(s.barred))
         ? h('div', { class: 'run-note', text: `第 ${stepNo(s, i)} 轮不算数：${words(s.barred)}` })
@@ -195,16 +365,17 @@
     const n = stepNo(s, i);
     const unit = unitOf(run);
     const state = stepState(run, s);
-    const st = STEP_ST[state];
-    const who = seatOf(run, s.seat);
-    const score = unit === '轮' ? roundScore(run, s) : null;
-    const marks = unit === '轮' ? roundMarks(s) : [];
+    const st = stepSt(run, s);
+    const who = doOf(s) === 'ok' ? { r: null, name: '你' } : seatOf(run, s.seat);
+    const copy = copyText(s);
+    const score = unit === '轮' ? roundScore(run, s) : copy ? { text: copy } : null;
+    const marks = unit === '轮' ? roundMarks(s) : isPicked(run, s) ? [h('span', { class: 'st-chip st-done', text: '选中了' })] : [];
     const clones = clonesText(s);
     const cost = stepCost(run, n);
     const job = s.last || s.jobId;
-    const attrs = { class: 'run-step' + (st ? ` is-${state}` : ''), 'aria-current': s.state === 'running' ? 'step' : null };
+    const attrs = { class: 'run-step' + (st ? ` is-${state}` : ''), 'aria-current': state === 'running' ? 'step' : null };
     const kids = [
-      h('span', { class: 'run-n' }, who.r ? avatar(who.r) : null, `第 ${n} ${unit}`),
+      h('span', { class: 'run-n' }, who.r ? avatar(who.r) : null, stepName(run, s, i)),
       who.name ? h('b', { class: 'run-who', text: who.name }) : null,
       st ? h('span', { class: 'run-st' }, markEl(st.mark), h('span', { text: st.text })) : null,
       score || marks.length ? h('span', { class: 'run-score' }, score ? h('b', { text: score.text }) : null, marks) : null,
@@ -244,7 +415,7 @@
     return h('div', { class: 'seg tiny run-pick', role: 'group', 'aria-label': '看哪一局' }, runs.map((r, i) =>
       h('button', {
         class: i === at ? 'on' : '', type: 'button', 'aria-pressed': String(i === at), 'data-fold': `${key}:pick:${r.id}`,
-        text: `第 ${runs.length - i} 局`, title: [words(r.formation), RUN_ST[r.status]?.text].filter(Boolean).join(' · ') || null,
+        text: `第 ${runs.length - i} 局`, title: [words(r.formation), runSt(r)?.text].filter(Boolean).join(' · ') || null,
         onclick: () => {
           if (i) picked.set(key, r.id);
           else picked.delete(key);
@@ -273,6 +444,7 @@
       pickEl(box, key, runs, at),
       headEl(run),
       whyEl(run),
+      askEl(run, { root: box, redraw: () => sync(box), reload: () => sync(box, true), title: box.dataset.title }),
       steps.length ? h('ol', { class: 'run-steps', 'aria-label': `每一${unitOf(run)}` }, steps.map((s, i) => stepEl(run, s, i, fold))) : null,
       noteEls(run),
       receiptEl(run, fold),
@@ -294,7 +466,7 @@
     }
     const key = keyOf(project, id);
     const at = Math.max(0, c.runs.findIndex((r) => r.id === picked.get(key)));
-    const sig = JSON.stringify([c.runs, at, S.roles.map((r) => [r.id, r.name, r.faceUrl, r.crop?.face, r.color])]);
+    const sig = JSON.stringify([c.runs, at, c.runs[at] ? askState(c.runs[at]) : null, S.roles.map((r) => [r.id, r.name, r.faceUrl, r.crop?.face, r.color])]);
     if (box.zkSig === sig) return;
     box.zkSig = sig;
     keepFold(box, () => paint(box, key, c.runs, at));
@@ -310,7 +482,8 @@
       if (root.hidden) return;
       for (const box of root.querySelectorAll('[data-runs]')) sync(box, force);
     },
-    RUN_ST, STEP_ST, stepState, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    RUN_ST, STEP_ST, runSt, stepState, stepSt, num, words, headEl, costText, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    DO, doOf, planOf, isWaiting, askState, askEl, copyText, isPicked, wroteSteps, keptJob, dropText, hardOf, keepHard, needHard,
     unitOf, roundAt, roundText, roundPassed, roundScore, roundMarks, keptRound, clonesOf, clonesText,
   };
 })();

@@ -1,25 +1,16 @@
 'use strict';
-// 「阵型」页：先选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、舞台、能动手的那一条、最近几局、战绩
+// 「阵型」页：先看「难在哪」选怎么打，再看每一步是谁站在那儿、打到哪一步。从上到下：选阵型、说明、舞台、能动手的那一条、最近几局、战绩
 // （拿旧活考过的，战绩里先放成绩单，在 formation-record.js）。
-// 开打、停下、看改动、收下、不要，还有「开打」弹窗都在 formation-open.js（acts），这里只告诉它台上是哪一局。
-// 数据来自后台的 /api/formations。哪些阵型能选以它给的名单为准，INFO 只管每一种怎么说：后台加了新的，这里自动变成能选。
-// 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。任务名、项目名、原因都是别处写来的字，一律当纯文字放。
+// 开打、停下、看改动、收下、不要，还有「开打」弹窗都在 formation-open.js（acts），这里只告诉它台上是哪一局；
+// 「加一个阵型」和看原文的弹窗在 formation-add.js；赛马、逐件、循环、带分身的画法在 formation-stage.js。
+// 有哪些阵型、怎么说、谁上场，全看后台的 /api/formations，这里一个名字都不写死：别人写的加进来，一样能选、能画。
+// 一局的状态、记号、花费写法从 runs.js 的 window.runsView 拿，不另写一份。阵型里的话、任务名、项目名、原因都是别处写来的字，一律当纯文字放。
 
 (() => {
-  const { RUN_ST, STEP_ST, stepState, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf } = window.runsView;
-
-  // 名字 → [怎么打, 适合什么活]。没开放的那几种写「还没开放」，不写适合什么活
-  const INFO = {
-    单挑: ['一个 AI 从头做到尾。', '适合：不难的活，先用它。'],
-    写审改: ['一个写，一个审，再改一次。', '适合：错不起的活。'],
-    循环: ['做完就查，不行再改。', '适合：能自动判对错的活。'],
-    蜂群: ['拆开一起做。', '适合：能拆成几块、互不相干的大活。'],
-    赛马: ['几家各做一份，留最好的。'],
-    攻防: ['一个写，一个专门挑错。'],
-    图纸: ['先画清楚，你点头再动手。'],
-  };
-  const PART = { ...PART_SHORT, fix: '改', again: '再改', lead: '主将' };
-  const SEAT = { write: 'writer', review: 'reviewer', fix: 'writer', again: 'writer', lead: 'writer' };
+  const {
+    RUN_ST, runSt, stepSt, stepState, num, words, headEl, markEl, stepNo, stepsOf, whyEl, noteEls, seatOf,
+    DO, doOf, planOf, isWaiting, askState, askEl, isPicked, unitOf, roundText, keepHard,
+  } = window.runsView;
 
   // ---------- 读数据 ----------
   // 节奏和任务面板里看一局一样（runs.js 的 load）：跟着页面的刷新走，不另起定时器。有局在跑时隔 5 秒读一次；
@@ -35,6 +26,19 @@
     Object.entries(S.pauses || {}).map(([e, x]) => [e, x?.window, !!x?.paused]),
     (S.jobs || []).map((j) => [j.id, j.status, j.outcome]),
   ]);
+
+  // 一个阵型补齐成一个样子，后面只认这一种。老后台的步骤只是一串动作（write、again……），也换成一步一条
+  function shapeOf(f) {
+    let steps = (Array.isArray(f.steps) ? f.steps : []).filter(Boolean);
+    let stops = f.stops || {};
+    if (steps.some((s) => typeof s === 'string')) {
+      const again = steps.filter((s) => s === 'again').length;
+      steps = steps.filter((s) => s !== 'again').map((s, i) => ({ n: i + 1, do: s, seats: [s === 'review' ? 'reviewer' : 'writer'] }));
+      if (again) steps.push({ n: steps.length + 1, do: 'check', seats: [], to: 1 });
+      stops = { rounds: again + 1 };
+    }
+    return { ...f, steps, stops, seats: (Array.isArray(f.seats) ? f.seats : []).filter(Boolean) };
+  }
 
   function load(force = false) {
     // 成绩单自己读自己的：没读到不影响上面几块
@@ -53,11 +57,13 @@
       .then((d) => {
         c.data = {
           enabled: d.enabled === true,
-          formations: d.formations.filter((f) => f?.name).map((f) => ({ name: f.name, steps: f.steps || [] })),
+          formations: d.formations.filter((f) => f?.name).map(shapeOf),
+          broken: (Array.isArray(d.broken) ? d.broken : []).filter(Boolean),
           seats: d.seats || {},
           runs: d.runs.filter((r) => r?.id),
           totals: d.totals || {},
         };
+        keepHard(d.formations);
         if (waiting === due) waiting = null; // 开好以后才去读的，有没有它都不用再等
         c.error = '';
         partsFailures.delete(KEY);
@@ -88,7 +94,7 @@
   }
 
   // ---------- 台上放哪一局 ----------
-  // chosen 是点过的阵型，picked 是点过的那一局。进这一页时都是空的：有局在跑就直接看到它，不用点。
+  // chosen 是点过的阵型，picked 是点过的那一局。进这一页时都是空的：有局在等你点头、在跑，就直接看到它，不用点。
   // watched 是刚才台上正在跑的那一局：走完了先留在台上，让人看到结果
   // waiting 是刚开好、还没读回来的那一局的编号；guest 是从任务面板带过来看的那一局，太早的不在最近几局里
   let chosen = null;
@@ -97,18 +103,21 @@
   let waiting = null;
   let guest = null;
 
+  const planNamed = (name) => c.data.formations.find((f) => f.name === name) || null;
   function onStage() {
     const { runs, formations } = c.data;
     const mine = (r) => !chosen || r.formation === chosen;
     const own = runs.find((r) => r.id === picked) || (guest?.id === picked ? guest : null);
     const wait = !own && !!waiting && waiting === picked;
     const run = own || (wait ? null
-      : runs.find((r) => r.status === 'running' && mine(r))
+      : runs.find((r) => isWaiting(r) && mine(r))
+        || runs.find((r) => r.status === 'running' && mine(r))
         || runs.find((r) => r.id === watched && mine(r))
         || null);
     // 刚进这一页、还在重读时，手上的是上次的，不算「刚才正在跑」
     if (run?.status === 'running' && !c.reading) watched = run.id;
-    return { run, wait, name: run ? words(run.formation) : chosen || formations[0]?.name || '' };
+    const name = run ? words(run.formation) : chosen || formations[0]?.name || '';
+    return { run, wait, name, plan: planNamed(name) };
   }
   function chooseFormation(name) {
     chosen = name;
@@ -135,38 +144,70 @@
     box.stage.scrollIntoView?.({ block: 'nearest' });
   }
 
-  // 每一步站着谁。没有局时就是现在派活会上场的人
-  function castOf(name, run) {
-    const { formations, seats } = c.data;
-    const parts = formations.find((f) => f.name === name)?.steps || [];
-    const steps = run ? stepsOf(run) : parts.map((part, i) => ({ step: i + 1, seat: SEAT[part] }));
-    const wrote = steps.find((s) => s.seat === 'writer' && s.engine);
+  // ---------- 每一步站着谁 ----------
+  // 没有局时，照阵型排出要上台的人：各写一份的一人一格，验收没过再来的把后面几轮也排出来
+  const ROUNDS = 4; // 没写最多几轮时的默认
+  function walkOf(plan) {
+    return plan.steps.flatMap((p) => {
+      if (p.do === 'check') {
+        const seat = plan.steps.find((q) => q.n === p.to)?.seats?.[0] || 'writer';
+        return Array.from({ length: Math.max(0, (num(plan.stops.rounds) || ROUNDS) - 1) }, () => ({ do: 'again', seat }));
+      }
+      if (p.do === 'each') return [];
+      if (p.do === 'ok') return [{ do: 'ok' }];
+      return (p.seats || []).map((seat) => ({ do: p.do, seat }));
+    }).map((s, i) => ({ step: i + 1, ...s }));
+  }
+  // 一局走过的步骤。「你点头」不派活，后台没把它单列成一步的，补在图纸后面
+  function walkedOf(run, plan) {
+    const steps = stepsOf(run);
+    const has = (list) => list.some((s) => s.do === 'ok');
+    const at = steps.findIndex((s) => s.do === 'plan');
+    if (at < 0 || has(steps) || !has(planOf(run).length ? planOf(run) : plan?.steps || [])) return steps;
+    const on = steps.slice(at + 1).some((s) => s.state && !['planned', 'skipped'].includes(s.state));
+    const state = run.status === 'done' || on ? 'done' : run.status === 'running' || steps[at].state !== 'done' ? 'planned' : 'stopped';
+    return [...steps.slice(0, at + 1), { do: 'ok', state }, ...steps.slice(at + 1)];
+  }
+
+  // 没有局时就是现在开打会上场的人
+  function castOf(plan, run) {
+    const steps = run ? walkedOf(run, plan) : plan ? walkOf(plan) : [];
+    const noted = new Set(); // 同一个人站好几步的，「没按最好来」只说一次
     return steps.map((s, i) => {
-      const n = stepNo(s, i);
-      const part = parts[n - 1] || (s.seat === 'reviewer' ? 'review' : 'write');
-      const now = seats[s.seat] || null;
+      const act = doOf(s);
+      const base = {
+        n: stepNo(s, i), do: act, part: DO[act] || '', seat: s.seat || '', item: num(s.item), copy: s.copy || null,
+        now: s.state === 'running', state: run && stepSt(run, s) ? stepState(run, s) : '', st: run ? stepSt(run, s) : null,
+      };
+      if (act === 'ok') return { ...base, now: isWaiting(run), name: '你' };
+
+      const seat = plan?.seats.find((x) => x.key === s.seat);
+      const now = (seat ? seat.cast : c.data.seats[s.seat]) || null;
       const who = run ? seatOf(run, s.seat) : { r: now ? roleById(now.role) : null, name: words(now?.name) };
-      // 哪一家：派出去过的是实际在做的那一家。还没派的，改的人就是写的那一位；开局时点了用哪家的照点的；剩下的看现在派活会是哪家
+      // 哪一家：派出去过的是实际在做的那一家。还没派的，跟着这个人前面做过的那一步；开局时点了用哪家的照点的；剩下的看现在派活会是哪家
+      const before = steps.slice(0, i).filter((x) => x.seat === s.seat && x.engine).at(-1);
       const told = run?.seats?.[s.seat]?.engine;
       let by = { engine: who.r?.engine };
-      // 蜂群只有 Claude Code 带得了分身：开局一律点名它，不换别家、不排队，和这个职位平时用哪家没关系
-      const lead = !run && part === 'lead';
-      if (lead) by = { engine: 'claude' };
-      else if (s.engine) by = s;
-      else if (['fix', 'again'].includes(part) && wrote) by = wrote;
+      if (s.engine) by = s;
+      else if (before) by = before;
       else if (told) by = { engine: told };
-      else if (now && (!run || now.role === who.r?.id)) by = { engine: now.engine, cover: !!who.r && who.r.engine !== now.engine };
+      else if (now && (!run || now.role === who.r?.id)) {
+        // 阵型点名要哪一家、要和谁不同家的，换了家是特意的，不算接替
+        const meant = !!(seat?.prefer || seat?.differs || seat?.clones);
+        by = { engine: now.engine, cover: !meant && !!who.r && who.r.engine !== now.engine };
+      }
       const r = roleOnEngine(who.r || { id: '' }, by.engine);
       // 派出去了、还在排队的，不说「正在做」
       const job = run ? jobById(s.last || s.jobId) : null;
-      const waits = run ? s.state === 'running' && job?.status === 'queued' : !lead && !!now?.queued;
-      const st = !run ? null : waits ? { text: queueText(job), mark: 'queued' } : STEP_ST[stepState(run, s)] || null;
+      const waits = run ? s.state === 'running' && job?.status === 'queued' : !!now?.queued;
+      const note = !run && !noted.has(s.seat) ? words(seat?.note) : '';
+      noted.add(s.seat);
       return {
-        n, part: PART[part] || '', name: who.name,
-        engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run || lead ? '' : prettyModel(now?.model),
+        ...base, nick: words(run?.seatNames?.[s.seat]) || words(seat?.name), name: who.name, note, picked: !!run && isPicked(run, s),
+        engine: ENGINE_NAME[by.engine] || '', tone: ENGINE_COLOR[by.engine] || '', model: run ? '' : prettyModel(now?.model),
         cover: by.cover ? `${tempName()}接替` : '',
         url: r.avatarUrl, crop: r.crop?.card, color: r.color,
-        waits, now: s.state === 'running', state: STEP_ST[s.state] ? stepState(run, s) : '', st,
+        waits, st: run && waits ? { text: queueText(job), mark: 'queued' } : base.st,
       };
     });
   }
@@ -176,7 +217,7 @@
   function mount() {
     if (box) return;
     const sec = (name, ...kids) => h('section', { class: 'fm-sec', 'aria-label': name }, h('h2', { text: name }), ...kids);
-    const cards = h('div', { class: 'fm-sec' });
+    const cards = h('div', { class: 'fm-sec fm-kinds' });
     // 列表自己能滚：这一层不重画，滚到哪了才留得住
     const list = h('div', { class: 'fm-list', role: 'group', 'aria-label': '看哪一局' });
     const score = h('div', { class: 'fm-sec' });
@@ -187,6 +228,7 @@
         h('span', { text: '阵型可以先看，打开以后才能开打。' }),
         h('button', { class: 'btn small', type: 'button', text: '去设置打开', onclick: goSettings })),
       pick: sec('选阵型', cards),
+      info: h('section', { class: 'fm-info', 'aria-label': '这个阵型怎么用' }),
       stage: h('section', { class: 'fm-stage', 'aria-label': '舞台' }),
       acts: h('section', { class: 'fm-acts', 'aria-label': '开打和收下' }),
       recent: sec('最近几局', list),
@@ -209,13 +251,15 @@
     mount();
     const d = c.data;
     drawState();
-    for (const k of ['pick', 'stage', 'acts', 'recent', 'score']) box[k].hidden = !d;
+    for (const k of ['pick', 'info', 'stage', 'acts', 'recent', 'score']) box[k].hidden = !d;
     box.tip.hidden = !d || d.enabled;
     if (!d) return;
-    const { name, run, wait } = onStage();
+    const { name, run, wait, plan } = onStage();
     drawCards(name);
-    drawStage(name, run);
-    acts.draw(box.acts, { run, name, wait, enabled: d.enabled, parts: d.formations.find((f) => f.name === name)?.steps || null });
+    // 自己走上台的局不带说明，点过阵型卡的才带：图纸在等你点头时，别让说明把它挤下去
+    drawInfo(!run || (chosen && !picked) ? plan : null);
+    drawStage(name, plan, run);
+    acts.draw(box.acts, { run, name, wait, enabled: d.enabled, plan });
     drawList(run);
     drawScore();
   }
@@ -230,51 +274,136 @@
     ]);
   }
 
+  // 一类一行小标题，下面是这一类的卡。用户是按「难在哪」来挑的，那几个字最大，名字是上面的小标签
   function drawCards(name) {
-    const { formations, runs } = c.data;
-    const open = formations.map((f) => ({
-      name: f.name,
-      text: INFO[f.name] || [f.steps.map((p) => PART[p]).filter(Boolean).join('、')],
-      live: runs.some((r) => r.status === 'running' && r.formation === f.name),
+    const { formations, runs, broken } = c.data;
+    const cards = formations.map((f) => {
+      const live = runs.filter((r) => r.status === 'running' && r.formation === f.name);
+      return {
+        name: f.name, kind: words(f.kind), hard: words(f.hard),
+        line: words(f.line) || f.steps.map((s) => DO[s.do]).filter(Boolean).join('、'),
+        mine: !!f.mine, blocked: words(f.blocked), live: live.length ? runSt(live.find(isWaiting) || live[0]) : null,
+      };
+    });
+    const cardEl = (f) => h(
+      'button',
+      {
+        class: 'fm-card' + (f.name === name ? ' on' : '') + (f.blocked ? ' is-blocked' : ''), type: 'button', 'aria-pressed': String(f.name === name),
+        'data-fold': `pick:${f.name}`, onclick: () => chooseFormation(f.name),
+      },
+      h('span', { class: 'fm-card-h' },
+        h('b', { text: f.name }),
+        f.mine ? h('span', { class: 'tag', text: '自己加的' }) : null,
+        f.live ? h('span', { class: `st-chip st-${f.live.st}`, text: f.live.text }) : null),
+      f.hard ? h('strong', { class: 'fm-hard', text: f.hard }) : null,
+      h('span', { class: 'fm-card-line', text: f.line }),
+      f.blocked ? h('span', { class: 'fm-blocked', text: f.blocked }) : null,
+    );
+    const kinds = [...new Set(cards.map((f) => f.kind))];
+    const bad = broken.map((b) => ({
+      file: words(b.file),
+      errors: (Array.isArray(b.errors) ? b.errors : []).filter(Boolean).map((e) => `${num(e.line) ? `第 ${e.line} 行：` : ''}${words(e.text)}`),
     }));
-    const later = Object.keys(INFO).filter((n) => !open.some((f) => f.name === n));
-    put(box.cards, [open, later, name], () => [
-      h('div', { class: 'fm-cards', role: 'group', 'aria-label': '能选的阵型' }, open.map((f) => h(
-        'button',
-        { class: 'fm-card' + (f.name === name ? ' on' : ''), type: 'button', 'aria-pressed': String(f.name === name), 'data-fold': `pick:${f.name}`, onclick: () => chooseFormation(f.name) },
-        h('span', { class: 'fm-card-h' }, h('b', { text: f.name }), f.live ? h('span', { class: 'st-chip st-doing', text: RUN_ST.running.text }) : null),
-        f.text.map((t) => h('span', { text: t })),
-      ))),
-      later.length
-        ? h('div', { class: 'fm-cards is-later', role: 'group', 'aria-label': '还没开放的阵型' }, later.map((n) => h(
-          'button',
-          { class: 'fm-card', type: 'button', disabled: true },
-          h('span', { class: 'fm-card-h' }, h('b', { text: n }), h('span', { class: 'tag', text: '还没开放' })),
-          h('span', { text: INFO[n][0] }),
-        )))
+    put(box.cards, [cards, bad, name], () => [
+      ...kinds.map((kind) => h(
+        'div',
+        { class: 'fm-kind' },
+        kind ? h('h3', { text: kind }) : null,
+        h('div', { class: 'fm-cards', role: 'group', 'aria-label': kind || '能选的阵型' }, cards.filter((f) => f.kind === kind).map(cardEl)),
+      )),
+      bad.length
+        ? h('ul', { class: 'fm-broken', 'aria-label': '没读懂的阵型文件' }, bad.map((b) => h('li', {}, h('b', { text: b.file }), h('span', { text: `没读懂，先不列。${b.errors.join('；')}` }))))
         : null,
     ]);
   }
 
-  function drawStage(name, run) {
-    const cast = castOf(name, run);
+  // 选中的这个阵型：什么活用它、什么活别用、比一个 AI 干好在哪。没比过就写没比过，不藏
+  const linkEl = (link, text) => (/^https:\/\//.test(link?.url || '')
+    ? h('a', { class: 'link', href: link.url, target: '_blank', rel: 'noopener noreferrer', text })
+    : null);
+  function fromEl(label, link, more) {
+    const text = words(link?.text);
+    if (!text && !link?.url) return null;
+    // 依据是一句话加出处；来自本身就是个名字，直接点它
+    return h('span', {}, `${label}：`, more ? text : linkEl(link, text || '看出处') || text, more ? linkEl(link, more) : null);
+  }
+  let dropping = '';
+  function drawInfo(plan) {
+    const rows = plan ? [['用在', words(plan.use)], ['别用', words(plan.avoid)], ['好在哪', words(plan.gain)]].filter(([, text]) => text) : [];
+    box.info.hidden = !rows.length;
+    if (!rows.length) return put(box.info, [], () => []);
+    const { name, mine, proof, from } = plan;
+    put(box.info, [name, rows, proof, from, mine, dropping === name], () => [
+      h('dl', { class: 'fm-why' }, rows.map(([label, text]) => h('div', {}, h('dt', { text: label }), h('dd', { text })))),
+      h('p', { class: 'fm-from' },
+        fromEl('依据', proof, '看出处'),
+        fromEl('来自', from),
+        mine && adder ? h('button', { class: 'link', type: 'button', 'data-fold': 'info:read', text: '看原文', onclick: () => adder.view(name) }) : null,
+        mine ? h('button', { class: 'link', type: 'button', 'data-fold': 'info:drop', 'aria-disabled': dropping === name ? 'true' : null, text: dropping === name ? '正在去掉…' : '去掉', onclick: () => drop(name) }) : null),
+    ]);
+  }
+  async function drop(name) {
+    if (dropping) return;
+    if (!(await confirmDlg(`去掉「${name}」？`, '以后选不了它，想用得重新加。跑过的局都还在。', '去掉', true))) return;
+    dropping = name;
+    render();
+    try {
+      await api('/api/formations/remove', { method: 'POST', body: { name } });
+      if (chosen === name) chosen = null;
+      c.data.formations = c.data.formations.filter((f) => f.name !== name);
+      toast(`「${name}」去掉了`);
+    } catch (e) {
+      toast(e.message, true, 6000);
+    }
+    dropping = '';
+    reload();
+    render();
+  }
+
+  function drawStage(name, plan, run) {
+    const cast = castOf(plan, run);
     // 项目归档、移走了就点不过去，只写任务名
     const known = !!run && S.projects.some((p) => p.name === run.project);
-    // 循环、蜂群有自己的画法（formation-stage.js），别的一步一个人排成一行
-    const scene = () => window.formationStage?.draw(name, run, cast) || lineEl(cast);
-    put(box.stage, [name, run, cast, known], () => (run
-      ? [headEl(run), whereEl(run, cast, known), whyEl(run), scene(), ...noteEls(run)]
-      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), readyEl(cast), scene()]));
+    // 有局的照开打时那份走，没留下的照现在的阵型
+    const walk = { steps: run && planOf(run).length ? planOf(run) : plan?.steps || (run ? cast.map((p) => ({ n: p.n, do: p.do, seats: [p.seat] })) : []), stops: plan?.stops || {} };
+    // 赛马、逐件、循环、带分身的有自己的画法（formation-stage.js），别的一步一个人排成一行
+    const scene = () => window.formationStage?.draw(walk, run, cast, lineEl) || lineEl(cast);
+    const ask = run ? askState(run) : null;
+    const idle = !run && !plan ? (c.reading ? '读取中…' : '这个阵型找不到了，选一个别的。') : '';
+    put(box.stage, [name, run, cast, known, walk, ask, idle, words(plan?.blocked)], () => (run
+      ? [
+        headEl(run), whereEl(run, cast, known), whyEl(run),
+        askEl(run, { root: box.stage, redraw: render, reload, title: run.taskTitle }),
+        scene(), ...noteEls(run),
+      ]
+      : [h('div', { class: 'run-head' }, h('b', { class: 'run-name', text: name })), idle ? h('div', { class: 'fm-where' }, idle) : readyEl(cast, plan), scene()]));
   }
   function stepText(run, cast) {
     if (cast.length < 2 || !RUN_ST[run.status]) return ''; // 只有一步的不用数第几步
-    if (window.runsView.unitOf(run) === '轮') return window.runsView.roundText(run);
-    if (run.status === 'done') return `共 ${cast.length} 步`;
+    if (unitOf(run) === '轮') return roundText(run);
+    const done = run.status === 'done';
+    const going = run.status === 'running';
     const at = cast.find((p) => p.state !== 'done' && p.state !== 'skipped');
-    if (run.status === 'running') return at ? `第 ${at.n} 步，共 ${cast.length} 步` : '几步都走完了，正在收尾';
     // 停在最后走过的那一步，还没开始的不算
     const last = cast.filter((p) => !['', 'planned', 'skipped'].includes(p.state)).at(-1) || at;
-    return at ? `停在第 ${last.n} 步，共 ${cast.length} 步` : '几步都走完了，停在收尾';
+    const here = going ? at : last;
+
+    const items = Math.max(Array.isArray(run.items) ? run.items.length : 0, ...cast.map((p) => p.item));
+    if (items) {
+      if (done) return `共 ${items} 件`;
+      if (!at) return going ? '每一件都做完了，正在收尾' : '每一件都做完了，停在收尾';
+      return `${going ? '' : '停在'}第 ${here.item || 1} 件，共 ${items} 件`;
+    }
+    const copies = cast.filter((p) => p.do === 'race').length;
+    if (copies && done) return `${copies} 份里挑了一份`;
+    if (copies && at && ['race', 'pick'].includes(here.do)) {
+      if (here.do === 'race') return going ? `${copies} 份同时在写` : '停在写的时候';
+      return going ? '正在挑' : '停在挑的时候';
+    }
+    const no = (p) => cast.indexOf(p) + 1;
+    if (done) return `共 ${cast.length} 步`;
+    if (!at) return `几步都走完了，${going ? '正在收尾' : '停在收尾'}`;
+    return `${going ? '' : '停在'}第 ${no(here)} 步，共 ${cast.length} 步`;
   }
   function whereEl(run, cast, known) {
     const title = words(run.taskTitle);
@@ -293,24 +422,37 @@
   }
   const taskText = (r) => words(r.taskTitle) || (r.taskId ? '任务找不到了' : '没挂任务');
   // 没有在跑的：现在派活会是谁。位置上没有人的（职位删掉了、改了干活方式）开不了局，先去补上
-  function readyEl(cast) {
-    const gone = cast.filter((p) => !p.name).map((p) => `「${p.part}」`).join('');
+  function readyEl(cast, plan) {
+    const empty = cast.filter((p, i) => !p.name && cast.findIndex((q) => q.seat === p.seat) === i);
+    const gone = empty.map((p) => `「${p.do === 'race' && p.nick ? p.nick : p.part}」`).join('');
+    const text = gone ? `${gone}现在没有人能上场`
+      : words(plan?.blocked) ? '现在还开不了'
+        : cast.some((p) => p.waits) ? '现在派活要先排队，轮到了由他们上场' : '现在派活，会是他们上场';
     return h(
       'div',
       { class: 'fm-where' },
-      h('b', { text: gone ? `${gone}现在没有人能上场` : cast.some((p) => p.waits) ? '现在派活要先排队，轮到了由他们上场' : '现在派活，会是他们上场' }),
+      h('b', { text }),
       gone ? h('button', { class: 'link', type: 'button', 'data-fold': 'stage:team', text: '去团队页补上', onclick: () => showPage('roles') }) : null,
     );
   }
-  // 一步一个人，之间用箭头连着；放不下时整个人换到下一行。状态都有字，光环、记号只给眼睛看
+  // 一步一个人，之间用箭头连着；放不下时整个人换到下一行。状态都有字，光环、记号只给眼睛看。formation-stage.js 也用它排前面几步
   function lineEl(cast) {
+    const stEl = (p) => (p.st ? h('span', { class: 'fm-st' }, markEl(p.st.mark), h('span', { text: p.st.text })) : null);
+    // 中间那道「你」：图纸看过了、点了头，后面的人才动手
+    const youEl = (p) => h(
+      'div',
+      { class: 'fm-who' },
+      h('div', { class: 'portrait fm-fig fm-gate', 'aria-hidden': 'true' }, h('b', { text: '你' })),
+      h('b', { class: 'fm-part', text: p.part }),
+      stEl(p),
+    );
     return h('ol', { class: 'fm-line', 'aria-label': '每一步谁上场' }, cast.map((p, i) => {
       const fig = h('div', { class: 'fig' });
-      setBg(fig, p.url, p.crop);
+      if (p.do !== 'ok') setBg(fig, p.url, p.crop);
       return h(
         'li',
-        { class: 'fm-step' + (p.state && !p.waits ? ` is-${p.state}` : ''), 'aria-current': p.now ? 'step' : null },
-        h(
+        { class: 'fm-step' + (p.do === 'ok' ? ' fm-you' : '') + (p.state && !p.waits ? ` is-${p.state}` : ''), 'aria-current': p.now ? 'step' : null },
+        p.do === 'ok' ? youEl(p) : h(
           'div',
           { class: 'fm-who' },
           h('div', { class: 'portrait fm-fig', 'aria-hidden': 'true', style: { '--tint': p.color || 'var(--ink3)' } }, fig),
@@ -318,7 +460,8 @@
           h('span', { class: 'fm-name', text: p.name || '没有人' }),
           p.engine ? h('span', { class: 'fm-engine', title: p.model || null, style: { '--eng': p.tone }, text: p.engine }) : null,
           p.cover ? h('span', { class: 'tag cover', text: p.cover }) : null,
-          p.st ? h('span', { class: 'fm-st' }, markEl(p.st.mark), h('span', { text: p.st.text })) : null,
+          stEl(p),
+          p.note ? h('span', { class: 'fm-seat-note', text: p.note }) : null,
         ),
         i < cast.length - 1 ? h('i', { class: 'fm-arrow', 'aria-hidden': 'true' }) : null,
       );
@@ -333,7 +476,7 @@
   function drawList(run) {
     const { runs, enabled } = c.data;
     const rows = runs.map((r) => ({
-      id: r.id, name: words(r.formation), project: words(r.project), task: taskText(r), st: RUN_ST[r.status] || null, cost: costText(r),
+      id: r.id, name: words(r.formation), project: words(r.project), task: taskText(r), st: runSt(r), cost: costText(r),
       started: Number.isFinite(Date.parse(r.started ?? '')) ? r.started : null, on: r.id === run?.id,
     }));
     const none = enabled
@@ -353,13 +496,16 @@
       : [h('p', { class: 'fm-empty', text: none })]));
   }
 
-  // 只写真实的数，不下结论。拿旧活考过的成绩单在上面，平时走完的局在下面
+  // 只写真实的数，不下结论。拿旧活考过的成绩单在上面，平时走完的局在下面；一局都没走完的并成一条
   function drawScore() {
-    const rows = c.data.formations.map((f) => {
-      const done = num(c.data.totals[f.name]?.done);
-      const avg = num(c.data.totals[f.name]?.avgFresh);
-      return [f.name, !done ? '还没走完过' : avg ? `走完 ${done} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${done} 局，用量记录不全，算不出平均`];
+    const { formations, totals } = c.data;
+    const doneOf = (f) => num(totals[f.name]?.done);
+    const rows = formations.filter(doneOf).map((f) => {
+      const avg = num(totals[f.name]?.avgFresh);
+      return [f.name, avg ? `走完 ${doneOf(f)} 局，平均一局用量 ${tokenText(avg)}` : `走完 ${doneOf(f)} 局，用量记录不全，算不出平均`];
     });
+    const rest = formations.filter((f) => !doneOf(f)).map((f) => f.name);
+    if (rest.length) rows.push([rest.join('、'), '还没走完过']);
     const usual = () => [
       h('ul', { class: 'fm-score' }, rows.map(([name, text]) => h('li', {}, h('b', { text: name }), h('span', { text })))),
       h('p', { class: 'fm-note' }, h('b', { text: '还没攒够，现在看不出哪种更好' }), h('span', { text: '只数走完的局；平均只算用量记录齐全的。' })),
@@ -377,6 +523,16 @@
   }
 
   const acts = window.formationOpen({ put, render, reload, pin, show });
+  // 加好了：重新读，台上直接是它
+  const adder = window.formationAdd?.({
+    added(name) {
+      reload();
+      chooseFormation(name);
+      box.info.scrollIntoView?.({ block: 'nearest' });
+    },
+  });
+  $('fmAddBtn').hidden = !adder;
+  $('fmAddBtn').addEventListener('click', () => adder?.open());
   $('formationsBtn').addEventListener('click', () => showPage('formations'));
   views.formations = {
     enter() {
@@ -391,7 +547,7 @@
       load();
       render();
     },
-    // 从任务面板过来（runs.js 的「去阵型页看」），台上直接是这一局
+    // 从任务面板、项目页的树过来，台上直接是这一局
     show(run) {
       showPage('formations');
       guest = run;

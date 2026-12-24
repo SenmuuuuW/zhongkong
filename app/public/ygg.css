@@ -239,8 +239,8 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .badge-card { box-shadow: inset 0 0 0 1px rgba(214, 236, 222, 0.07); }
 #teamSwitchBar :is(.ts-act, .btn):not(:hover) { background: none; box-shadow: none; color: var(--ink3); }
 #teamSwitchBar .ts-cap { background: none; box-shadow: none; padding-left: 0; }
-/* 阵型：还没开放的只留一行字 */
-.fm-cards.is-later { display: flex; flex-wrap: wrap; gap: 4px 26px; } .fm-cards.is-later > * { background: none; box-shadow: none; border: 0; padding: 0; min-height: 0; opacity: 0.6; }
+/* 阵型：「难在哪」是这一页的标题字，和别处的标题一个字体 */
+.fm-hard { font-family: var(--serif); font-weight: 600; }
 .fm-tip { background: none; box-shadow: none; border: 0; padding-left: 2px; padding-right: 2px; }
 /* 报表和当前进展：框线去掉，用留白分 */
 :is(.rp-card, .rp-hero, .rp-kpi, .rp-stat) { box-shadow: none; }
