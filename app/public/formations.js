@@ -280,7 +280,7 @@
     }
     drawList(sheet ? null : run);
     drawScore();
-    window.yggForm?.update({ box, name, plan, run, sheet, cast: sheet ? [] : castOf(plan, run), done: num(d.totals[name]?.done), formations: d.formations, totals: d.totals, versus: match?.tally?.(name) || null });
+    window.yggForm?.update({ box, name, plan, run, sheet, cast: sheet ? [] : castOf(plan, run), done: num(d.totals[name]?.done), formations: d.formations, totals: d.totals, versus: match?.tally?.(name) || null, exam: window.formationRecord?.view()?.batch || null });
   }
 
   // 还没读到、没读到

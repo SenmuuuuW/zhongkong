@@ -28,17 +28,21 @@
   function give() { if (!held) return; held = false; $('fmBody').replaceChildren(...Object.values(box).filter((x) => x?.nodeType === 1 && ![box.cards, box.list, box.scoreList].includes(x))); }
 
   // ---------- 在你这里值不值 ----------
-  // 别人的平均值，不等于你这个项目的答案：最上面只说你自己跑出来的。没跑过就写没跑过，不拿别人的数字顶
+  // 别人的平均值，不等于你这个项目的答案：最上面只说你自己跑出来的。没跑过就写没跑过，不拿别人的数字顶。
+  // 几种都有时，信得过的在前：同一件活比出来的、拿旧活考出来的、平时各局的平均
   const lone = (f) => f.steps?.length === 1 && f.steps[0].do === 'write' && !f.seats?.some((s) => s.clones) && !f.external && !words(f.steps[0].say); // 一个 AI 做完就交，就是及格线
   let owned = '', seen = '';
   function drawOwn() {
-    const { name, run, sheet, totals = {}, formations = [], versus } = v, base = formations.find(lone), t = totals[name] || {}, b = base && base.name !== name ? totals[base.name] || {} : null, times = b && num(t.avgFresh) && num(b.avgFresh) ? t.avgFresh / b.avgFresh : 0;
-    own.hidden = !!(run || sheet); if (own.hidden) return; const k = JSON.stringify([name, t, b, versus]); if (k === owned) return; owned = k;
+    const { name, run, sheet, totals = {}, formations = [], versus, exam } = v, base = formations.find(lone), t = totals[name] || {}, b = base && base.name !== name ? totals[base.name] || {} : null, times = b && num(t.avgFresh) && num(b.avgFresh) ? t.avgFresh / b.avgFresh : 0;
+    const arm = exam?.arms?.find((a) => a.name === name), sat = num(arm?.pass) + num(arm?.fail), ver = exam?.versus?.find((x) => x.name === name); // 拿旧活考过的：算数的有几件
+    own.hidden = !!(run || sheet); if (own.hidden) return; const k = JSON.stringify([name, t, b, versus, exam?.id, arm, ver]); if (k === owned) return; owned = k;
     const bar = (label, n, most, text, hot) => { const i = el('i'), r = el('div', `yf-bar${hot ? ' on' : ''}`, el('span', '', label), i, el('span', 'n', text)); i.style.setProperty('--v', `${Math.max(3, n / most * 100)}%`); return r; };
     const pair = (x, y, tx, ty) => [bar(base.name, x, Math.max(x, y), tx), bar(name, y, Math.max(x, y), ty, true)], big = (text) => el('strong', '', text), p = (text) => el('p', '', text);
     const paid = (n) => (n < 0.95 ? `省 ${Math.round((1 - n) * 100)}%` : n < 1.1 ? '花得差不多' : `花 ${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)} 倍`);
     own.replaceChildren(el('h2', '', '在你这里'), ...(
       versus && b ? [big(versus.better ? `${versus.better} 场做得更好` : '还没赢过'), ...(versus.times ? pair(1, versus.times, '1', `${versus.times} 倍`) : []), p(`同一件活，和${base.name}比过 ${versus.played} 场。条子是花的用量。`)] // 比过的只说比出来的，各跑各的那个平均不掺进来
+      : sat ? [big(`做对 ${arm.pass} / ${sat}`), ...(b && num(ver?.costTimes) ? pair(1, ver.costTimes, '1', `${Math.round(ver.costTimes * 10) / 10} 倍`) : []),
+        p([`拿你做过的旧活重做一遍，用当年的测试判的${num(arm.voided) ? `，另有 ${arm.voided} 件不算` : ''}。`, b ? words(ver?.verdict) && `${words(ver.verdict)}。` : '这是及格线，别的都跟它比。', b && num(ver?.costTimes) ? '条子是花的用量。' : ''].filter(Boolean).join(''))]
       : !num(t.done) ? [big('还没跑过'), p('别人说好不算数。拿它比一比，才知道在你这里值不值。')]
       : !b ? [big(num(t.avgFresh) ? `一局 ${tokenText(t.avgFresh)}` : `走完 ${t.done} 局`), p('这是及格线。别的阵型花得比它多，就得做得比它好。')]
       : times ? [big(paid(times)), ...pair(b.avgFresh, t.avgFresh, tokenText(b.avgFresh), tokenText(t.avgFresh)), p(`走完 ${t.done} 局的平均用量。做的活不一样，只能看个大概；想知道值不值，拿它比一比。`)]
