@@ -196,6 +196,13 @@ test('killTree 只给 taskkill 传有效 PID 和整棵树参数，打开目录�
   }
 });
 
+test('processStarted：进程是什么时候起来的，只准到秒；查不到的、Windows 上是 null', { skip: P.platformName() === 'win' && 'Windows 上不查' }, () => {
+  const late = P.processStarted(process.pid) - (Date.now() - process.uptime() * 1000);
+  assert.ok(Math.abs(late) < 5000, `差了 ${late} 毫秒`);
+  for (const pid of [0, -1, NaN, undefined, '1', 2147483647]) assert.equal(P.processStarted(pid), null, String(pid));
+  assert.equal(P.processStarted(process.pid, win), null);
+});
+
 test('Windows rename 遇占用才重试，等待不超过两秒，删除中的锁仍按已占用处理', () => {
   const delays = [];
   const sleep = (ms) => delays.push(ms);

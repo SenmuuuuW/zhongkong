@@ -184,7 +184,7 @@ test('等单和跑验收命令的时候心跳一直在记', async (t) => {
   const f = await setup(t, { codex: `${wait} ${WRITE}`, config: { formations: { beatMs: 50 } } });
   const go = path.join(f.home, 'go');
   const started = path.join(f.root, 'checking');
-  f.allow('慢的', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(started)}, ''); const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) clearInterval(t); }, 20);`);
+  f.allow('慢的', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(started)}, ''); const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) clearInterval(t); }, 20);`, '--unprotected'); // 两个标记文件都在副本外面
   f.auto();
   const id = f.open('单挑', ['--check', '慢的']);
   const beats = async (when) => {

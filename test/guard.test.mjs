@@ -566,6 +566,10 @@ test('guard 剥壳与复合结构：子 shell、关键字、前缀、zk-check、
     ['zk-check --timeout 5 --project 甲 --allow 清理 -- rm -rf ~/x', 'delete'],
     ['zk-check --project=甲 --allow 清理 -- git push --force', 'git'],
     ['zk-check --allow 清理 -- bash -c "rm -rf ~/x"', 'delete'],
+    // --unprotected 不带值：后面的「--」、程序名、别的选项都不是它的值
+    ['zk-check --allow 清理 --unprotected -- rm -rf ~/x', 'delete'],
+    ['zk-check --allow 清理 --unprotected rm -rf ~/x', 'delete'],
+    ['zk-check --unprotected --allow 清理 --timeout 5 rm -rf ~/x', 'delete'],
     ['echo $(rm -rf ~/x)', 'delete'],
     ['echo "$(rm -rf ~/x)"', 'delete'],
     ['echo `rm -rf ~/x`', 'delete'],
@@ -600,6 +604,8 @@ test('guard 剥壳与复合结构：子 shell、关键字、前缀、zk-check、
     'zk-check --allow 测试 --timeout 20 -- node --test',
     'zk-check --disallow 测试',
     'zk-check --auto on',
+    'zk-check --self on --unprotected',
+    'zk-check --allow 测试 --unprotected -- node --test',
     'zk-check --list --project 甲',
   ];
   for (const cmd of safeCases) {

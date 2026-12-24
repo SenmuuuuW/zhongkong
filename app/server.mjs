@@ -35,7 +35,8 @@ import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/se
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
 import { matchesApi } from '../lib/match-page.mjs';
-import { formationsApi, packsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
+import { checksProject, checksView, formationsApi, nestedText, packsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
+import { NoShieldError, switchSelf } from '../lib/check-switch.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
 import { pageRecord } from '../lib/formation-record.mjs';
 
@@ -904,6 +905,27 @@ async function handleApi(req, res, url) {
       }
       return send(res, 200, { ...p, sample: sample.id, firstPrompt: sample.firstPrompt, tasks });
     }
+    // 写代码的能不能自己跑测试。这里只能开关：登记命令、换命令要跟项目经理说，由 zk-check 去做。
+    // 规矩写在这里，不和开局的那些一起放在 lib/run-page.mjs：那个文件 zk 命令也用，不能碰到写表的代码
+    if (method === 'POST' && parts[2] === 'self-check' && parts.length === 3) {
+      if ('ZK_JOB' in process.env) return send(res, 403, { error: '外派任务里不能开关自动验收。' });
+      const { project, on, unprotected } = body || {};
+      const p = typeof project === 'string' && project ? findProject(project) : null;
+      if (!p) return send(res, 404, { error: '没有这个项目，刷新页面再看看。' });
+      if (typeof on !== 'boolean') return send(res, 400, { error: '没说是打开还是关掉，刷新页面再试。' });
+      const name = await checksProject(p);
+      if (on && !checksView(name).names.length) {
+        return send(res, 409, { error: `这个项目还没登记过验收命令，没有能跑的。先跟${C.mainRoleName()}说一声「给这个项目登记验收命令」，再来打开。` });
+      }
+      try {
+        switchSelf(name, on, { unprotected: unprotected === true });
+      } catch (e) {
+        if (e instanceof NoShieldError) return send(res, 409, { error: e.message, needOk: true });
+        console.error(`没改成 ${name} 的「写代码的自己跑测试」`, e.message); // 原话里带着本机路径
+        return send(res, 500, { error: `没改成。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
+      }
+      return send(res, 200, { ok: true, checks: checksView(name) });
+    }
     const p = findProject(parts[2]);
     if (!p) return send(res, 404, { error: '没有这个项目' });
     const action = parts[3];
@@ -1002,7 +1024,7 @@ async function handleApi(req, res, url) {
       } catch (e) {
         // 没读到要当错误说，不能写成「没有改动」：页面会以为看过了
         console.error(`没读出 ${job.id} 的改动`, e.message);
-        return send(res, 500, { error: `没读到改动。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
+        return send(res, 500, { error: nestedText(e.message) || `没读到改动。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
       }
     }
     if (method === 'POST' && action === 'stop') return send(res, 200, await runStop(job.id));
