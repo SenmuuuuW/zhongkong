@@ -14,7 +14,7 @@ It runs on your own computer (Mac, with Windows in beta). You talk to one projec
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-69-b8963f?style=flat-square&labelColor=16221f" alt="version 69"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -102,6 +102,8 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
 <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 
 We gave Blueprint one line for a small bookkeeping project: “I want to stay under 3,000 a month, warn me when I’m close.” Instead of writing code, it drew up a plan and asked: rent alone is 3,200 this month, does that count? We added “leave rent out”, and only then did it start.
+
+<img src="docs/formation-blueprint.webp" alt="The Formations page: pick by what’s hard at the top; below, a blueprint waiting for your yes" width="100%">
 
 We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
 
