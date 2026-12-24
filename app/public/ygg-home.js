@@ -19,6 +19,8 @@
   // 其他页：额度和成员那一栏平时收着，要看时点右上角
   const rail = button('yg-rail', '成员', () => { const on = !root.hasAttribute('data-rail'); root.toggleAttribute('data-rail', on); rail.setAttribute('aria-pressed', on); try { localStorage.setItem('zk.ygg.rail', on ? '1' : ''); } catch { /* 存不了就算了 */ } }); rail.title = '看三家的额度、每个人在做什么';
   try { root.toggleAttribute('data-rail', localStorage.getItem('zk.ygg.rail') === '1'); } catch { /* 读不到就当收着 */ } rail.setAttribute('aria-pressed', root.hasAttribute('data-rail'));
+  // 外派记录那张单子开着时，Esc 先关它
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('jobDetail').hidden && !document.querySelector('dialog[open]') && !e.isComposing) { e.stopImmediatePropagation(); closeJob(); } }, true);
   home.append(el('div', 'yg-grip'), head, tags, ask); app.append(home, panel, swap, rail);
 
   const ok = scene.start(document.body); root.classList.toggle('no-gl', !ok);

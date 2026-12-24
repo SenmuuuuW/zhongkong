@@ -294,3 +294,9 @@ html[data-platform="win"].is-app .yg-panel { padding-top: calc(var(--wco-h) + 4p
 @media (max-width: 1180px) { :root[data-tree]:not([data-page="overview"]) .app { grid-template-columns: 188px minmax(0, 1fr) 320px; } }
 #yggProj.tight .yg-tag:not(.on):not(.yg-root) { opacity: 0; pointer-events: none; } /* 窄窗口又开着右边那块：只留选中的名字，指到哪根枝再显出来 */
 #yggProj .yg-tag { text-shadow: 0 0 2px #060b0c, 0 0 4px #060b0c, 0 0 8px #060b0c, 0 0 14px #060b0c; }
+
+/* 外派记录那张单子装在右边那一栏里。那一栏收着时点「看实时记录」，要把它请出来，盖住右边别的东西；关掉就收回去 */
+:root:has(#jobDetail:not([hidden])) #hud#hud { display: flex; visibility: visible; pointer-events: auto; z-index: 4; }
+:root:has(#jobDetail:not([hidden])):not([data-page="overview"]):not([data-tree]) .app { grid-template-columns: 212px minmax(0, 1fr) 300px; }
+:root:has(#jobDetail:not([hidden])) :is(.yg-panel, .yg-ppanel) { visibility: hidden; }
+:root:has(#jobDetail:not([hidden])) #hud > .hud-scroll { visibility: hidden; } /* 单子是半透明的，后面那层先藏起来 */

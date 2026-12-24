@@ -82,6 +82,7 @@
     for (const w of out) if (!limbs.some((L) => L.id === w.task)) w.task = limbs.find((L) => L.ts?.some((t) => t.id === w.task))?.id || null;
     return out;
   }
+  const thrown = (t) => t.status === 'review' && taskJobs(t).filter((j) => j.mode === 'write').at(-1)?.outcome === 'discarded'; // 写完了，你说不要
   function state(t) { // 枝头那一行小字
     const js = taskJobs(t), run = js.filter((j) => j.status === 'running'), wait = js.find((j) => j.status === 'queued'), lastJob = js.at(-1), who = whoLabel(t.who), r = runs().find((q) => q.project === T.project && q.taskId === t.id && q.status === 'running');
     if (run.length) return ['run', `${[...new Set(run.map(jobWorkerName))].join('、')} · ${dur(run[0].started)}`];
@@ -89,6 +90,7 @@
     if (wait) return ['', queueText(wait)];
     if (t.status === 'blocked') return ['bad', '已卡住'];
     if (lastJob && !lastJob.outcome && !lastJob.retriedBy && !lastJob.substitutedBy && (lastJob.needsHuman || lastJob.status === 'failed' || lastJob.status === 'lost') && t.status !== 'todo') return ['bad', '没做成'];
+    if (thrown(t)) return ['', '改动没要，可以重开'];
     if (t.status === 'review') return ['', `做完了，等${pmName()}验收`];
     if (t.status === 'doing') { const s = taskSession(t), on = currentProject()?.state === 'working'; return [on ? 'run' : '', isMainHat(t.who) && s ? `「${sessionLabel(s, 8)}」在做` : on ? `${who}在做` : `${who} · 停在这`]; }
     if (isFrozen(t)) return ['off', '冻结着'];
@@ -137,12 +139,13 @@
     if (w.ap) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', `${w.ap.message ? `${firstLine(w.ap.message, 120)}。` : ''}${inMainApp('里')}点批准，它就接着做。`));
     return el('article', 'yg-wait', el('b', '', '这件要你来做'), w.own.desc ? el('p', 'yg-detail', w.own.desc) : null, el('div', 'yg-acts', userDoneBtn(p.name, w.own)));
   }
-  // 还没开始的活：在枝头选怎么打，直接开工
+  // 还没开始的、卡住了没人在做的：在枝头选怎么打，直接开工
   function start(t, p) {
-    const r = roleForWho(t.who); if (t.status !== 'todo' || !isReady(t) || r?.mode !== 'write') return null;
+    const r = roleForWho(t.who); const redo = t.status === 'blocked' || thrown(t);
+    if (!(redo ? !taskJobs(t).some(live) && !runs().some((q) => q.project === p.name && q.taskId === t.id && q.status === 'running') : t.status === 'todo' && isReady(t)) || r?.mode !== 'write') return null;
     const list = S.formations?.length ? S.formations : ['单挑'], pick = list.includes(formation) ? formation : list.includes(t.formation) ? t.formation : list[0];
     const ways = el('div', 'yg-ways', list.map((f) => { const b = button(f === pick ? 'on' : '', f, () => { formation = f; sync(true); }); b.setAttribute('aria-pressed', String(f === pick)); return b; })); ways.setAttribute('role', 'group'); ways.setAttribute('aria-label', '怎么打');
-    const go = button('btn primary', busy === t.id ? '正在开…' : '开工', () => begin(t, p, pick)); go.disabled = busy === t.id;
+    const go = button('btn primary', busy === t.id ? '正在开…' : redo ? '重新开工' : '开工', () => begin(t, p, pick)); go.disabled = busy === t.id;
     return part('怎么打', ways, el('div', 'yg-acts', go), err ? el('p', 'form-error', err) : null);
   }
   async function begin(t, p, f) {
@@ -150,13 +153,14 @@
     try {
       if (!S.formations?.length) { if (!(await confirmDlg('打开「派一次活，自己走完」？', '派出去以后它自己写、自己验，做完来叫你收。以后在「设置 → 额度」里能关。', '打开，开工'))) { busy = ''; return sync(true); } await api('/api/config', { method: 'POST', body: { 'formations.enabled': true } }); }
       const r = await api('/api/runs', { method: 'POST', body: { project: p.name, task: t.id, formation: f, brief: [t.title, t.desc].filter(Boolean).join('\n') } }); toast(r.notes?.length ? r.notes.join('') : '开工了', false, 4000);
+      for (const it of openInbox()) if (String(it.key || '').startsWith('run:') && it.project === p.name && jobById(it.jobId)?.taskId === t.id) await api(`/api/inbox/${encodeURIComponent(it.id)}/resolve`, { method: 'POST' }).catch(() => {}); // 重新开了，上一局「没走完」那条就不用再等你
     } catch (x) { err = x.message; }
     busy = ''; await refresh(); sync(true);
   }
   function taskPanel(t, p, W) {
     const [st, text] = t.status === 'done' ? ['', `做完了，${when(time(t))}`] : state(t), js = taskJobs(t), go = js.filter(live), mine = W.filter((w) => w.task === t.id || w.own?.id === t.id), r = roleForWho(t.who), steps = js.length || MON.events.some((e) => e.event === 'task' && e.taskId === t.id && e.action !== 'add');
     const back = from && button('yg-back', `‹ ${from.name}`, () => { const f = from; from = null; choose({ kind: f.kind, id: f.id }); });
-    return [back, top(t.title, `${t.who === 'user' ? '你' : r?.name || whoLabel(t.who)} · ${st === 'run' ? '正在做' : text.replace(/^[^·]*· /, '')}`, r ? avatar(r) : null, close),
+    return [back, top(t.title, `${t.who === 'user' ? '你' : r?.name || whoLabel(t.who)} · ${st === 'run' ? '正在做' : mine.some((w) => w.run) ? '做完了，等你收' : text.replace(/^[^·]*· /, '')}`, r ? avatar(r) : null, close),
       mine.length ? part('等你', mine.map((w) => card(w, p))) : null,
       go.length ? part('正在做', go.map((j) => el('div', 'yg-now', line(jobWorkerName(j), j.status === 'queued' ? queueText(j) : jobKindBase(j), 'is-running', dur(j.started), () => openJob(j.id)), stopBtn(j)))) : null,
       t.desc && t.desc !== t.title ? el('p', 'yg-detail yg-desc', t.desc) : null, t.note ? el('p', 'yg-detail', t.note) : null,
@@ -208,12 +212,13 @@
     const at = scene.pick(e.clientX, e.clientY), L = at?.kind === 'limb' ? limbs[at.i] : null; choose(L ? { kind: L.kind, id: L.id } : at ? { kind: at.kind, i: at.i } : null);
   });
   say.onclick = () => { const w = waits(currentProject())[0]; if (!w) return; picked = null; const L = limbs.find((q) => q.id === w.task); choose(L ? { kind: L.kind, id: L.id } : { kind: 'trunk', i: 0 }); };
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && here() && picked && !document.querySelector('dialog[open]') && !e.isComposing) close(); });
+  const sheet = document.getElementById('jobDetail'); // 外派记录那张单子，开着时盖住右边
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && here() && sheet.hidden && picked && !document.querySelector('dialog[open]') && !e.isComposing) close(); });
 
   // ---------- 进来、出去 ----------
   let diving = 0;
   function aim() {
-    if (!here()) return; const side = !!picked || root.hasAttribute('data-rail'); root.toggleAttribute('data-open', side); if (Date.now() < diving || scene.tree !== tree) return;
+    if (!here()) return; const side = !!picked || !sheet.hidden || root.hasAttribute('data-rail'); root.toggleAttribute('data-open', side); if (Date.now() < diving || scene.tree !== tree) return;
     const b = layer.getBoundingClientRect(), w = Math.max(320, b.width - (side ? 356 : 0)), cx = b.left + w / 2, tall = innerHeight - 40, small = 0.70 + 0.30 * (1 - Math.exp(-T.tasks.length / 45));
     layer.classList.toggle('tight', !!side && w < 680);
     scene.view('tree', { x: cx / innerWidth * 2 - 1, y: -0.075, span: Math.max(1, tall / w * 1.12) * small * 1.13 });
@@ -238,8 +243,8 @@
   const open0 = openProcess; openProcess = function (id) { if (!here()) return open0(id); if (task(id)) { from = null; if (!(picked?.kind === 'task' && picked.id === id)) choose({ kind: 'task', id }); } };
   const pick0 = selectProject; selectProject = function (name) { if (name !== current) { shape = ''; shown = ''; picked = null; panel.hidden = true; root.removeAttribute('data-picked'); } return pick0(name); };
   addEventListener('resize', () => requestAnimationFrame(aim));
-  new MutationObserver(aim).observe(root, { attributes: true, attributeFilter: ['data-rail'] });
-  scene.onFrame = () => { if (here() && tree && scene.tree === tree) lay({ layer, head, limbs, tree, roots, trunk, ask, right: picked || root.hasAttribute('data-rail') ? 356 : 0, roof: 84 }); };
+  const eyes = new MutationObserver(aim); eyes.observe(root, { attributes: true, attributeFilter: ['data-rail'] }); eyes.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+  scene.onFrame = () => { if (here() && tree && scene.tree === tree) lay({ layer, head, limbs, tree, roots, trunk, ask, right: picked || !sheet.hidden || root.hasAttribute('data-rail') ? 356 : 0, roof: 84 }); };
   setInterval(() => { if (!document.hidden) sync(); }, 1000);
 
   window.yggProject = { here, sync, choose, limbs: () => limbs };
