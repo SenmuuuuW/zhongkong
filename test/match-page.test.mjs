@@ -205,6 +205,70 @@ test('单挑走完再返工，草稿、补的那份和裁判都看到追加的�
   assert.deepEqual(f.R.getRun(runId), { ...run, match: id });
 });
 
+test('单挑走完后返工没做成，三个列表、草稿、命令和占住副本时都不让比', async (t) => {
+  const f = await page(t);
+  const runId = f.open('单挑');
+  f.zk(['wait', runId]);
+  const run = f.R.getRun(runId);
+  const first = run.steps[0].last;
+  const last = f.zk(['codex', 'resume', first, '还要能导出']).match(/工单号：(\S+)/)[1];
+  f.zk(['wait', last]);
+  const job = f.C.getJob(last);
+  const lists = async () => {
+    const state = (await f.request('/api/state')).body;
+    const can = async (url) => (await f.request(encodeURI(url))).body.runs.find((r) => r.id === runId).canMatch;
+    return [state.jobs.filter((j) => j.vs).map((j) => [j.id, j.vs]), await can('/api/runs?project=甲&task=t1'), await can('/api/formations')];
+  };
+  assert.deepEqual(await lists(), [[[last, { from: runId }]], true, true]);
+  const M = await f.mod('match');
+  const { getFormation } = await f.mod('formation-file');
+  const from = await M.readFrom(runId);
+  const { sides, same, no } = M.lineUpFrom(from, getFormation('写审改'));
+  assert.equal(no, '');
+  for (const [patch, why] of [
+    [{ status: 'failed' }, /没做成/],
+    [{ status: 'stopped', pausedByMeeting: 'mt-1' }, /停掉/],
+    [{ status: 'failed', failingOver: true }, /还没做完/],
+    [{ status: 'queued' }, /还在排队/],
+  ]) {
+    // 已经排好两边才变了状态，锁里仍要按最新的单子拒绝。
+    f.C.saveJob({ ...job, ...patch });
+    assert.deepEqual(await lists(), [[], false, false]);
+    const d = (await f.request(encodeURI(`/api/matches/draft?from=${first}&b=写审改`))).body;
+    assert.equal(d.ok, false);
+    assert.match(d.why, why);
+    assert.match(f.fails(['match', '--from', runId, '写审改']), why);
+    await assert.rejects(M.openMatch({ from, sides, same, repo: run.repo, task: from.task, checks: [] }), why);
+  }
+  assert.deepEqual([f.R.getRun(runId), f.R.readMatches()], [run, []]);
+});
+
+test('命令行先收 b 边，剩下的 a 边能单独收或不要，成绩单仍认先收的 b 边', async (t) => {
+  const f = await page(t);
+  f.C.addTask('甲', { title: '另一件', who: 'backend' });
+  for (const [task, action] of [['t1', 'adopt'], ['t2', 'discard']]) {
+    const { id, code, error } = await f.start({ task });
+    assert.equal(code, 200, error);
+    const [a, b] = (await f.finished(id)).sides;
+    const url = `/api/runs/${a.runId}/${action}`;
+    const denied = await f.post(url, {});
+    assert.deepEqual([denied.code, denied.error], [409, '这一局在比试里，去成绩单上收。']);
+    f.check(b.jobId, '看过了');
+    f.zk(['adopt', b.jobId, '先收 b 边']);
+    const result = async () => (await f.matches()).matches.find((m) => m.id === id).adopted;
+    assert.equal(await result(), 'b');
+    assert.deepEqual(f.copies(id), [true, false]);
+    if (action === 'adopt') {
+      // 两边本来都写 b.txt，留下那一份改个文件名，让两份能一起合进项目。
+      const dir = f.C.getJob(a.jobId).worktree;
+      fs.renameSync(path.join(dir, 'b.txt'), path.join(dir, 'extra.txt'));
+    }
+    const done = await f.post(url, action === 'adopt' ? { seen: await f.seen(id, 'a') } : {});
+    assert.equal(done.code, 200, done.error);
+    assert.deepEqual([f.copies(id), f.C.getJob(a.jobId).outcome, await result()], [[false, false], action === 'adopt' ? 'adopted' : 'discarded', 'b']);
+  }
+});
+
 test('普通单列表跟着总开关走，副本的起点只在看草稿和开场时查', async (t) => {
   const f = await page(t);
   const id = f.zk(['codex', 'write', f.project, '做个小功能']).match(/工单号：(\S+)/)[1];
