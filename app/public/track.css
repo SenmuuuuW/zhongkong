@@ -1,0 +1,25 @@
+/* 老账（track.js）：一片叶子一件活，绿的一次就成，黄的返工过。颜色和树上的叶子是同一对 */
+:root { --leaf: #6f8f63; --leaf-dry: #c08d46; }
+.tk-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.tk-swap { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.tk-swap button { max-width: 9.5em; padding: 2px 7px; border: 0; border-radius: 7px; background: none; color: var(--ink3); font: inherit; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tk-swap button:hover { color: var(--ink); } .tk-swap button.on { color: var(--ink); background: rgba(226, 240, 222, 0.09); }
+.tk-rows { display: grid; gap: 4px; margin: 4px -10px 2px; }
+.tk-row { display: grid; gap: 7px; padding: 8px 10px 9px; border-radius: 10px; transition: background 0.16s; }
+.tk-row:hover { background: rgba(226, 236, 230, 0.05); }
+.yf-own .tk-row > p { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink2); }
+.tk-row .n { color: var(--ink3); font-variant-numeric: tabular-nums; } .tk-row .n b { font-weight: 500; color: var(--leaf-dry); }
+.tk-leaves { display: flex; flex-wrap: wrap; gap: 3px; }
+.tk-leaves i { width: 9px; height: 9px; border-radius: 0 78% 0 78%; background: var(--leaf); cursor: pointer; transition: transform 0.14s; }
+.tk-leaves i.dry { background: var(--leaf-dry); }
+.tk-leaves i:hover, .tk-leaves i.on { transform: scale(1.55); }
+.tk-spots { display: grid; gap: 6px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.yf-own .tk-spots h3 { margin: 0; padding: 0; font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+.tk-spots ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.tk-spots li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--ink3); }
+.tk-spots code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink2); background: none; padding: 0; }
+.tk-spots li span { flex: none; font-variant-numeric: tabular-nums; }
+/* 活交回来时那一句：前面一片叶子，和树上同一个意思 */
+.fm-doubt b.tk-call::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 0 78% 0 78%; background: var(--leaf); }
+.fm-doubt b.tk-call.look::before { background: var(--leaf-dry); }
+@media (prefers-reduced-motion: reduce) { .tk-row, .tk-leaves i { transition: none; } }

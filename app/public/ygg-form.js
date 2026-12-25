@@ -2,7 +2,7 @@
 // 「阵型」页的树：选一种阵型，丝就重新编成它的样子（形状在 ygg-shape.js，编的人是 ygg-scene.js 的 knit）。
 //   看：从下往上就是先后，谁上场写在那一截丝旁边。根还是三家 AI，丝从谁家的根长上来，就是谁在做。
 //   亮：平时不发光。台上有一局在走，光才从根往上走，走到哪一步就亮到哪；等你点头停在那个口子上，亮金色；没做成的发红。
-//   叶子：一片是用它走完的一局。没用过的就没有叶子。
+//   叶子：一片是用它走完的一局。没用过的就没有叶子。单挑那棵长的是你以前派过的每一件活，返工过的是黄叶（数在 track.js）。
 //   换：底下一排小图，点哪个长哪个。
 // 数据、动手的按钮、弹窗都还是 formations.js 那一份，这里把那几块搬到树的周围；画不出树、窗口太窄，就原样放回去。
 (() => {
@@ -13,7 +13,7 @@
   const layer = el('div'); layer.id = 'yggForm';
   const say = el('h1', 'yg-say'), sub = el('p'), more = el('div', 'yf-more'), own = el('section', 'yf-own'), head = el('header', 'yg-head', say, sub, more), tags = el('div', 'yg-tags'), dock = el('nav', 'yf-dock');
   const panel = el('aside', 'yg-panel yf-panel'); dock.setAttribute('aria-label', '选阵型'); panel.hidden = true;
-  layer.append(head, tags, dock); app.append(layer, panel);
+  const tip = el('div', 'yg-tip'); tip.hidden = true; layer.append(head, tags, dock, tip); app.append(layer, panel);
 
   const kept = new Map(); // 长过的先留着，来回换不用重算
   let v = null, sh = null, tree = null, key = '', labels = [], over = null, box = null, held = false, roots = [], lit = '';
@@ -31,11 +31,19 @@
   // 别人的平均值，不等于你这个项目的答案：最上面只说你自己跑出来的。没跑过就写没跑过，不拿别人的数字顶。
   // 几种都有时，信得过的在前：同一件活比出来的、拿旧活考出来的、平时各局的平均
   const lone = (f) => f.steps?.length === 1 && f.steps[0].do === 'write' && !f.seats?.some((s) => s.clones) && !f.external && !words(f.steps[0].say); // 一个 AI 做完就交，就是及格线
-  let owned = '', seen = '';
+  // 平时一个 AI 做完就交的，就是单挑：那棵树说的是整个项目的老账，不只是用阵型开的那几局
+  let owned = '', seen = '', whose = '';
+  const track = () => { const l = v.tracks || [], f = v.formations?.find((x) => x.name === v.name); return f && lone(f) && window.trackView ? l.find((t) => t.project === whose) || l.find((t) => t.project === currentProject()?.name) || l[0] || null : null; };
+  function aimAt(o) { // 指着右边哪一档，树上那一拨叶子亮；指着哪一片，写它是哪件活
+    const i = o ? window.trackView.sizes.indexOf(o.size) : -1; if (scene.tree === tree) scene.focus(i < 0 ? null : { kind: 'set', set: i });
+    own.querySelector('.tk-leaves i.on')?.classList.remove('on'); if (o?.leaf && o.at) o.at.title = `${window.trackView.brief(o.leaf.title)}\n${window.trackView.note(o.leaf)}`;
+  }
   function drawOwn() {
     const { name, run, sheet, totals = {}, formations = [], versus, exam } = v, base = formations.find(lone), t = totals[name] || {}, b = base && base.name !== name ? totals[base.name] || {} : null, times = b && num(t.avgFresh) && num(b.avgFresh) ? t.avgFresh / b.avgFresh : 0;
     const arm = exam?.arms?.find((a) => a.name === name), sat = num(arm?.pass) + num(arm?.fail), ver = exam?.versus?.find((x) => x.name === name); // 拿旧活考过的：算数的有几件
-    own.hidden = !!(run || sheet); if (own.hidden) return; const k = JSON.stringify([name, t, b, versus, exam?.id, arm, ver]); if (k === owned) return; owned = k;
+    own.hidden = !!(run || sheet); if (own.hidden) return; const past = track();
+    if (past) { const k = JSON.stringify([past.project, past.total, past.redone, past.past[0]?.id, v.tracks.length]); if (k !== owned) { owned = k; keepFold(own, () => own.replaceChildren(...window.trackView.board(past, { tracks: v.tracks, over: aimAt, open: (p) => openJob(p.id), swap: (name) => { whose = name; update(v); } }))); } return; }
+    const k = JSON.stringify([name, t, b, versus, exam?.id, arm, ver]); if (k === owned) return; owned = k;
     const bar = (label, n, most, text, hot) => { const i = el('i'), r = el('div', `yf-bar${hot ? ' on' : ''}`, el('span', '', label), i, el('span', 'n', text)); i.style.setProperty('--v', `${Math.max(3, n / most * 100)}%`); return r; };
     const pair = (x, y, tx, ty) => [bar(base.name, x, Math.max(x, y), tx), bar(name, y, Math.max(x, y), ty, true)], big = (text) => el('strong', '', text), p = (text) => el('p', '', text);
     const paid = (n) => (n < 0.95 ? `省 ${Math.round((1 - n) * 100)}%` : n < 1.1 ? '花得差不多' : `花 ${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)} 倍`);
@@ -87,12 +95,13 @@
     const { plan, run, name, cast } = v, of = run?.plan?.length ? { steps: run.plan.filter(Boolean), stops: plan?.stops || {} } : plan;
     if (!of?.steps?.length) return false;
     const items = Math.max(0, ...cast.map((c) => num(c.item))), clones = run ? Math.max(0, ...stepsOf(run).map((s) => clonesOf(s).length)) : 0, lanes = of.steps.find((s) => s.do === 'race')?.seats || [], won = run ? lanes.findIndex((s) => cast.some((c) => c.do === 'race' && c.seat === s && c.picked)) : -1;
-    const leaves = Math.min(120, v.done), k = JSON.stringify([name, run?.id, of, items, clones, won, leaves, cast.map((c) => [c.seat, c.eng])]);
+    const past = run ? null : track(), leaves = past ? past.past.length : Math.min(120, v.done), k = JSON.stringify([name, run?.id, of, items, clones, won, leaves, past && [past.project, past.redone, past.past[0]?.id], cast.map((c) => [c.seat, c.eng])]);
     if (k !== key) {
       key = k; lit = ''; sh = shape.of(of, { items, clones: Math.max(clones, 3), won: Math.max(0, won) });
       const boss = sh.groups.find((g) => g.main && !g.lost) || sh.groups[0];
       for (const g of sh.groups) { g.eng = engOf(g.seat); g.airy = sh.bands.some((b) => b.kind === 'cage') && g.main ? 0.62 : 0; g.jobs = Array.from({ length: g.main ? 14 : 7 }, (_, i) => ({ id: `lit:${g.id}:${i}`, eng: g.eng, quiet: true })); }
-      boss.jobs.push(...Array.from({ length: leaves }, (_, i) => ({ id: `leaf:${i}`, eng: boss.eng, leaf: true, tone: 0.45 + 0.5 * (i / Math.max(1, leaves)) })));
+      if (past) boss.jobs.push(...past.past.map((p, i) => ({ id: `past:${p.id}`, eng: boss.eng, leaf: true, dry: !!p.redone, set: window.trackView.sizes.indexOf(p.size), tone: 1 - 0.62 * (i / Math.max(1, leaves)), past: p }))); // 新的亮一点，老的沉下去
+      else boss.jobs.push(...Array.from({ length: leaves }, (_, i) => ({ id: `leaf:${i}`, eng: boss.eng, leaf: true, tone: 0.45 + 0.5 * (i / Math.max(1, leaves)) })));
       tree = kept.get(k); if (tree) { sh = tree.sh; for (const s of tree.strands) tree.info[s.i * 4 + 3] = 1.05; } else { tree = scene.knit(sh.groups, { name: `f:${name}`, hold: true }); tree.sh = sh; kept.set(k, tree); if (kept.size > 14) kept.delete(kept.keys().next().value); }
       labels = []; layer.classList.remove('in');
     }
@@ -161,6 +170,17 @@
     roots.forEach((t, i) => { size(t); const p = scene.project(tree.feet[i]); t.style.transform = `translate(${Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)).toFixed(1)}px,${Math.min(floor - t.h, p[1] - b.top + 2).toFixed(1)}px)`; });
   };
   roots = ENGS.map((k) => { const t = el('div', 'yg-tag yg-root', el('b', '', ENGINE_NAME[k])); t.onpointerenter = () => { if (scene.tree === tree) scene.focus({ kind: 'root', eng: ENGS.indexOf(k) }); }; t.onpointerleave = () => point(null); return t; });
+
+  // ---------- 指着树上的叶子 ----------
+  let leaf = null;
+  function off() { if (!leaf) return; leaf = null; tip.hidden = true; layer.style.cursor = ''; own.querySelector('.tk-leaves i.on')?.classList.remove('on'); }
+  layer.addEventListener('pointermove', (e) => {
+    const q = (e.target === layer || e.target === tags) && here() && !v?.sheet ? scene.pickLeaf(e.clientX, e.clientY) : null, p = q && tree?.jobs.find((j) => j.id === q.id)?.past; if (!p) return off();
+    if (leaf !== p) { off(); leaf = p; tip.replaceChildren(el('b', '', window.trackView.brief(p.title)), el('span', '', window.trackView.note(p))); tip.hidden = false; layer.style.cursor = 'pointer'; own.querySelector(`.tk-leaves i[data-id="${CSS.escape(p.id)}"]`)?.classList.add('on'); }
+    const b = layer.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; tip.style.transform = `translate(${Math.min(x + 14, b.width - 356 - tip.offsetWidth)}px,${y > b.height - 90 ? y - tip.offsetHeight - 12 : y + 16}px)`;
+  }, { passive: true });
+  layer.addEventListener('pointerleave', off);
+  layer.addEventListener('click', () => { if (leaf) { const { id } = leaf; off(); openJob(id); } });
 
   // ---------- 进来、出去 ----------
   let railWas = false;

@@ -335,7 +335,7 @@ void main(){int s=gl_InstanceID,k=gl_VertexID>>1;float side=float(gl_VertexID&1)
  vec3 T=normalize(b-a+1e-5),V=normalize(uEye-p),S=normalize(cross(T,V));float d=distance(uEye,p),v=float(k)/${SEG - 1}.;
  vW=v;if(uForm>.5){float j=.90+(i.x-.5)*.07;vW=v<.36?v:v<j?mix(.36,.70+(i.x-.5)*.10,(v-.36)/(j-.36)):mix(.70+(i.x-.5)*.10,1.,(v-j)/(1.-j));}  // 照形状编的丝一样长：换算成原来那棵的长法，每根错开一点，粗细和颜色才不会齐齐断成一条线
  float code=i.y,limb=floor(code/8.),e=mod(code,8.),fr=step(3.5,e);e=mod(e,4.);
- vHi=uFocus.x<.5?0.:uFocus.x>2.5?smoothstep(uFocus.y-.05,uFocus.y+.03,q.y)*smoothstep(uFocus.z+.05,uFocus.z-.03,q.y):uFocus.x<1.5?step(abs(limb-uFocus.y),.5)*max(step(abs(e-uFocus.z),.5),smoothstep(.34,.52,v)):step(abs(e-uFocus.z),.5)*(1.-fr);
+ vHi=uFocus.x<.5||uFocus.x>3.5?0.:uFocus.x>2.5?smoothstep(uFocus.y-.05,uFocus.y+.03,q.y)*smoothstep(uFocus.z+.05,uFocus.z-.03,q.y):uFocus.x<1.5?step(abs(limb-uFocus.y),.5)*max(step(abs(e-uFocus.z),.5),smoothstep(.34,.52,v)):step(abs(e-uFocus.z),.5)*(1.-fr);
  vDry=mix(1.,e<.5?uRoot.x:e<1.5?uRoot.y:uRoot.z,smoothstep(.36,.12,v));
  float w=mix(.0060,.0015,smoothstep(.46,.96,vW));w=mix(w,.0012,1.-smoothstep(.0,.26,v));w*=.8+.5*i.x;
  if(i.z>.5)w=max(w*1.15,.0034);
@@ -375,7 +375,7 @@ void main(){float top=min(uGrow,vGr);if(vV>top)discard;
 layout(location=0)in vec4 aP;layout(location=1)in vec4 aC;uniform mat4 uVP;uniform vec3 uEye;uniform vec3 uFocus;uniform float uT,uPx,uHi,uGrow;out vec4 vC;
 void main(){vec3 p=sway(aP.xyz,uT);float d=distance(uEye,p);gl_Position=uVP*vec4(p,1.);
  float up=smoothstep(1.0,2.1,p.y);vec3 c=mix(vec3(.13,.24,.20),mix(vec3(.13,.21,.30),mix(vec3(.24,.22,.38),vec3(.38,.24,.27),step(.8,aC.x)),smoothstep(.3,.8,aC.z)),up);
- float hi=uFocus.x<.5?0.:uFocus.x>2.5?smoothstep(uFocus.y,uFocus.z,p.y)*step(p.y,uFocus.z):uFocus.x<1.5?step(abs(aC.w-uFocus.y),.5):0.;
+ float hi=uFocus.x<.5||uFocus.x>3.5?0.:uFocus.x>2.5?smoothstep(uFocus.y,uFocus.z,p.y)*step(p.y,uFocus.z):uFocus.x<1.5?step(abs(aC.w-uFocus.y),.5):0.;
  float far=clamp((d-distance(uEye,vec3(0.,.6,0.)))*.6+.45,0.,1.);
  vC=vec4(c*(.35+.65*aC.y)*mix(1.,.35,far)*mix(1.,mix(.30,1.5,hi),uHi),1.)*smoothstep(.90,1.04,uGrow);
  gl_PointSize=clamp(aP.w/(d*uPx),1.,9.);}`,
@@ -394,9 +394,11 @@ void main(){vec3 p=sway(aP.xyz,uT);gl_Position=uVP*vec4(p,1.);float st=aC.w;vS=s
 layout(location=0)in vec4 aP;layout(location=1)in vec4 aC;uniform mat4 uVP;uniform vec3 uEye,uFocus;uniform float uT,uPx,uHi,uOpen;out vec4 vC;flat out vec2 vR;
 void main(){vec3 p=sway(aP.xyz,uT);float d=distance(uEye,p),on=step(.5,aC.w),o=smoothstep(0.,1.,clamp(uOpen*1.7-aC.z*.7,0.,1.));gl_Position=uVP*vec4(p,1.);
  float a=aC.x*6.283+.10*sin(uT*.7+aC.x*40.);vR=vec2(cos(a),sin(a));
- float mine=uFocus.x<.5?1.:uFocus.x<1.5?step(abs(floor(fract(aP.w)*100.+.5)-uFocus.y),.5):0.;
+ float set=floor(aC.y*.25),k=aC.y-set*4.,dry=step(1.5,k),tone=k-dry*2.;   // 第几拨、黄不黄、新旧，挤在一个数里
+ float mine=uFocus.x<.5?1.:uFocus.x<1.5?step(abs(floor(fract(aP.w)*100.+.5)-uFocus.y),.5):uFocus.x>3.5?step(abs(set-uFocus.y),.5):0.;
  float far=clamp((d-distance(uEye,vec3(0.,.6,0.)))*.62+.42,0.,1.);
- vec3 c=mix(vec3(.040,.070,.056),mix(vec3(.066,.128,.086),vec3(.150,.255,.128),smoothstep(.60,1.,aC.y)),smoothstep(0.,.60,aC.y));
+ vec3 c=mix(vec3(.040,.070,.056),mix(vec3(.066,.128,.086),vec3(.150,.255,.128),smoothstep(.60,1.,tone)),smoothstep(0.,.60,tone));
+ c=mix(c,mix(vec3(.105,.060,.026),vec3(.300,.170,.058),tone),dry);
  c=mix(c,vec3(.70,.84,.52),on);vC=vec4(c*mix(1.15,.42,far*(1.-on))*mix(1.,mix(.30,1.25,mine),uHi*(1.-on)),fract(aC.x*7.31));
  gl_PointSize=max(1.,(floor(aP.w)*.001)*o*(1.+.45*on)/(d*uPx));}`,
     `${HEAD}in vec4 vC;flat in vec2 vR;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;q=vec2(q.x*vR.x+q.y*vR.y,-q.x*vR.y+q.y*vR.x);
@@ -622,7 +624,7 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     const p = [], c = [], lp = [], lc = []; tree.budN = 0; tree.leafN = 0; tree.leaves = [];
     for (const s of tree.strands) if (s.job) {
       const st = tree.info[s.i * 4 + 2], e = INK[s.eng], j = s.job; if (j.quiet) continue; // 只在走到的地方亮，枝头不另点灯
-      if (j.leaf) { const r = (s.i * 0.6180339) % 1; lp.push(...s.end, Math.round(1000 * mix(0.066, 0.098, r) * (tree.jobs.length < 80 ? 1.2 : 1)) + s.limb / 100); lc.push((s.i * 0.7548776) % 1, j.tone ?? 0.3, s.limb / Math.max(1, tree.limbs.length - 1), st); tree.leaves.push({ id: j.id, p: s.end }); continue; }
+      if (j.leaf) { const r = (s.i * 0.6180339) % 1; lp.push(...s.end, Math.round(1000 * mix(0.066, 0.098, r) * (tree.jobs.length < 80 ? 1.2 : 1)) + s.limb / 100); lc.push((s.i * 0.7548776) % 1, Math.min(1, j.tone ?? 0.3) + (j.dry ? 2 : 0) + (j.set || 0) * 4, s.limb / Math.max(1, tree.limbs.length - 1), st); tree.leaves.push({ id: j.id, p: s.end }); continue; }
       p.push(...s.end, 1); c.push(...(st < 0.5 ? e.map((v) => 0.17 + v * 0.10) : st === 3 ? [1, 0.74, 0.34] : st === 4 ? [0.85, 0.28, 0.2] : e), st);
     }
     if (tree.budVao) { dropVao(tree.budVao); tree.budVao = null; } if (tree.leafVao) { dropVao(tree.leafVao); tree.leafVao = null; }
@@ -668,8 +670,8 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     // 照给好的形状长一棵（knit）；hold 先放着不换上去
     knit(groups, { name = 'form', hold } = {}) { const next = knit(groups); next.name = name; next.form = true; next.jobs = next.limbs.flatMap((L) => L.jobs); return hold ? next : this.show(next); },
     SEG, ROOT_SEG,
-    // 指着哪根枝、哪条根、哪一截（band，从多高到多高）：它亮一点，别的暗下去；不指就都一样
-    focus(f) { if (f?.kind === 'band') focus = { mode: 3, limb: f.a, eng: f.b }; else if (f) focus = { mode: f.kind === 'root' ? 2 : 1, limb: f.limb ?? -1, eng: f.eng ?? -1 }; else focus = { ...focus, mode: 0 }; busyUntil = Math.max(busyUntil, performance.now() + 700); },
+    // 指着哪根枝、哪条根、哪一截（band，从多高到多高）、哪一拨叶子（set）：它亮一点，别的暗下去；不指就都一样
+    focus(f) { if (f?.kind === 'set') focus = { mode: 4, limb: f.set, eng: -1 }; else if (f?.kind === 'band') focus = { mode: 3, limb: f.a, eng: f.b }; else if (f) focus = { mode: f.kind === 'root' ? 2 : 1, limb: f.limb ?? -1, eng: f.eng ?? -1 }; else focus = { ...focus, mode: 0 }; busyUntil = Math.max(busyUntil, performance.now() + 700); },
     // 哪几件事亮着：Map(派活编号 → 1 看着的 / 2 正在做 / 3 等用户 / 4 没做成)。写成 [状态, 走到第几成] 的，光只亮到那里
     light(map, of = tree) { if (!tree || of !== tree) return; let ch = false; for (const s of tree.strands) { const g = s.job && map.get(s.job.id), v = (Array.isArray(g) ? g[0] : g) || 0, o = s.i * 4 + 2; if (tree.info[o] !== v) { tree.info[o] = v; ch = true; } if (s.job?.quiet) { const to = Array.isArray(g) ? g[1] : 1.05; if (tree.info[o + 1] !== to) { tree.info[o + 1] = to; ch = true; } } } if (ch) { sendInfo(); buds(); } },
     vital(v) { vital = v; },
