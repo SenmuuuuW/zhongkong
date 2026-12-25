@@ -140,7 +140,7 @@ We compared formations once on five of our own past jobs. Solo got all five righ
 
 Pick a formation and the first thing on the right is how it has done here, on your own work: how many jobs it got right and what it cost compared with Solo. If you haven’t run it, it says so. Someone else’s average isn’t the answer for your project.
 
-**Your own history speaks up.** On the Solo tree, every leaf is a job you’ve handed out before: green if it landed the first time, amber if it had to be sent back. When the next job comes in, you’re told how jobs of that size have gone in this project, so you know whether a quick look is enough. It’s counted from your own records and costs no quota.
+**Your own history speaks up.** On the Solo tree, every leaf is a job you’ve handed out before: green if it landed the first time, amber if it had to be sent back. When the next job comes in, you’re told how jobs of that size have gone in this project, so you know whether a quick look is enough. If a job names a file that keeps getting sent back, whoever writes it is told why it went wrong last time. It’s counted from your own records and costs no quota.
 
 Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm or send scouts for now. Each run stops at 3 million tokens by default, and finished work is kept.
 
