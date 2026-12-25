@@ -35,6 +35,7 @@ import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/se
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
 import { matchesApi } from '../lib/match-page.mjs';
+import { jobsWithVs } from '../lib/match.mjs';
 import { checksProject, checksView, formationsApi, nestedText, packsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
 import { NoShieldError, switchSelf } from '../lib/check-switch.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
@@ -204,7 +205,7 @@ function snapshotState() {
     now: Date.now(),
     projects,
     // 技能证据和调用统计只在历史接口取，避免随状态轮询重复传输。
-    jobs: jobs.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
+    jobs: (cfg.formations?.enabled === true ? jobsWithVs(jobs) : jobs).map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
       ({ ...j, ...(Array.isArray(checks) ? { checks: checks.map(({ tail, ...check }) => check) } : {}), title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
     // canReply：主控问的、没有按钮的，页面上画回复框（等批准、上下文快满、自查这些提醒不画）
     inbox: inbox.map((i) => ({ ...i, canReply: C.canReplyInbox(i) })),
@@ -653,12 +654,14 @@ async function handleApi(req, res, url) {
 
   // 任务面板里看一局怎么跑：这件任务最近 10 局
   if (method === 'GET' && parts[1] === 'runs' && parts.length === 2) {
-    return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
+    const jobs = C.readJobs();
+    return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'), jobs), jobs));
   }
 
   // 「阵型」页：有哪些阵型、现在派活会是谁上场、读不懂的文件、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
-    return send(res, 200, withOutcome(pageFormations()));
+    const jobs = C.readJobs();
+    return send(res, 200, withOutcome(pageFormations(jobs), jobs));
   }
 
   // 「阵型」页的成绩单：拿旧活考过的最近 10 批

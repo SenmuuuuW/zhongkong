@@ -3197,7 +3197,7 @@ test('做完的任务点开：最上面是分工、默认展开，项目经理�
   assert.equal(old.open, false);
   // 没完成、还没人动过的：和以前一样的顺序，「分工」不占地方
   node('t1').fire('keydown', { key: 'Enter' });
-  assert.deepEqual(panel.children.slice(0, 5).map((el) => el.className), ['', 'parts', 'cost', 'proc-wrap', 'edit-fold']);
+  assert.deepEqual(panel.children.slice(0, 6).map((el) => el.className), ['', 'parts', 'cost', 'doubt', 'proc-wrap', 'edit-fold']);
   assert.deepEqual([panel.querySelector('details.parts').hidden, textOf(panel.querySelector('details.parts'))], [true, '']);
 });
 

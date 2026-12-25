@@ -1672,12 +1672,29 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       window.runsView?.box(t),
       partsBox(t),
       costBox(t),
+      done ? null : doubtBox(t),
       done
         ? [foldBox(foldKey('proc'), 'proc-fold', '进程', procBox), foldBox(foldKey('edit'), 'edit-box', '编辑任务', fields)]
         : [procBox, h('div', { class: 'edit-fold', text: '编辑任务' }), ...fields],
     );
     focusPart(panel.querySelector('details.parts'));
     return title;
+  }
+
+  // 这件活最后做完的那份能不能再补一份来比。和「分工」一样自己刷新
+  function doubtBox(t) {
+    const box = h('div', { class: 'doubt', hidden: true, 'data-doubt': t.id });
+    syncDoubt(box);
+    return box;
+  }
+  function syncDoubt(box) {
+    const work = taskDoubt(T.tasks.find((x) => x.id === box.dataset.doubt));
+    const sig = JSON.stringify(work);
+    if (box.zkSig === sig) return;
+    box.zkSig = sig;
+    const el = work && views.formations?.doubt(work);
+    box.hidden = !el;
+    keepFold(box, () => fill(box, el));
   }
 
   async function saveTask(id, patch) {
@@ -1974,6 +1991,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
     if (f.sel && !panel.hidden) {
       refreshParts(panel, force);
       window.runsView?.refresh(panel, force);
+      for (const box of panel.querySelectorAll('[data-doubt]')) syncDoubt(box);
     }
     const p = currentProject();
     // 已完成的展开在图上时，过了半夜「今天」「昨天」和「几天前」要跟着变，把今天的日期也算进去

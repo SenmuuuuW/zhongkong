@@ -82,7 +82,11 @@
   }
   const { isWaiting, askState, keptJob: lastJob, dropText, keepHard } = window.runsView;
   const nods = () => runs.filter((r) => isWaiting(r) && !askState(r).told); // 图纸画好了，停着等你点头的
-  const ripe = () => runs.filter((r) => r.status === 'done' && !r.outcome && lastJob(r) && Date.now() - Date.parse(r.ended || r.started) < 14 * 864e5);
+  const sheet = (r) => { const vs = jobById(lastJob(r))?.vs; return vs?.match ? vs : null; }; // 拿去比的那一场
+  function ripe() { // 还在比的先不收；比完了，两份只算一件，去成绩单上收
+    const seen = new Set();
+    return runs.filter((r) => r.status === 'done' && !r.outcome && lastJob(r) && Date.now() - Date.parse(r.ended || r.started) < 14 * 864e5).filter((r) => { const m = sheet(r); if (!m) return true; if (m.on || seen.has(m.match)) return false; return seen.add(m.match); });
+  }
   // 等用户的事，每件落在树上一个地方：走完的落在那根枝，点名某家工具的落在那条根，别的都落在主干
   function waits() {
     const drawn = (r) => (r.steps || []).filter((s) => s?.last).at(-1)?.last || null, nod = nods(); // 等点头的，落在画图纸的那根枝
@@ -137,7 +141,7 @@
     h1.textContent = W.length ? `${W.length} 件事等你` : run.length ? `${run.length} 个 AI 在干活` : runs.some((r) => r.status === 'running') ? '快好了，正在收尾' : '现在很安静'; h1.disabled = !W.length;
     sub.textContent = W.length ? (W.length > 1 ? `先看：${W[0].title}` : W[0].title) : today ? `今天派出去 ${today} 次活。` : all.length ? '今天还没派过活。' : '在下面写一句，派出第一件活。';
     fit(who); fit(where); const n = $('inboxCount'); if (n) { n.hidden = !W.length; n.textContent = W.length; }
-    const s = JSON.stringify([picked, W.map((q) => [q.key, q.title, q.it?.detail]), run.map((j) => j.id), S.roles?.map((r) => [r.id, r.name, r.engine, r.model]), S.usage, S.enginesOff, S.jobs?.slice(0, 60).map((j) => [j.id, j.status, j.outcome]), did, named]);
+    const s = JSON.stringify([picked, W.map((q) => [q.key, q.title, q.it?.detail]), run.map((j) => j.id), S.roles?.map((r) => [r.id, r.name, r.engine, r.model]), S.usage, S.enginesOff, S.jobs?.slice(0, 60).map((j) => [j.id, j.status, j.outcome, j.vs]), did, named]);
     if (s !== sig && !(panel.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) && !replyComposing(panel)) { sig = s; draw(W); }
   }
 
@@ -159,11 +163,12 @@
       return el('article', 'yg-wait', el('b', '', w.title), inboxDetail(w.it, 'yg-detail'), w.it.canReply ? inboxReplyBox(w.it, 'yg') : null, acts.length ? el('div', 'yg-acts', ...acts) : null);
     }
     if (w.nod) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', '图纸画好了。你点了头，才接着往下做。'), el('div', 'yg-acts', button('btn small primary', '去看图纸', () => views.formations.show(w.nod))));
+    if (sheet(w.run)) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', '两份比完了。成绩单上写着哪份更好，收下赢的那份就行。'), el('div', 'yg-acts', button('btn small primary', '看成绩单', () => views.formations.see(sheet(w.run).match))));
     const { run } = w, left = dropText(run), d = did[run.id] || {}, look = d.look || run.receipt?.look || ['验收单没算出来'], job = jobById(w.job) || { id: w.job, kind: 'claude', role: {} }, must = look.length > 0 && !d.seen;
     const see = button(`btn small ${must ? 'primary' : ''}`, '看改动', async () => { const t = await showDiff(job); if (t) { did[run.id] = { ...did[run.id], seen: t, err: '' }; paint(); window.yggProject?.sync(true); } });
     const take = button(`btn small ${must ? '' : 'primary'}`, d.busy === 'adopt' ? '正在收…' : '收下', () => reap(run, 'adopt')); take.disabled = must || !!d.busy; if (must) take.title = '先看一眼改动';
     const drop = button('btn small', d.busy === 'discard' ? '正在清…' : '不要', async () => { if (await confirmDlg('不要这一局的改动？', `${w.title}\n改动会丢掉，找不回来，任务还在。`, '不要了', true)) reap(run, 'discard'); }); drop.disabled = !!d.busy;
-    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop));
+    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop), run.canMatch ? views.formations.doubt({ vs: { from: run.id }, project: run.project, taskId: run.taskId, title: w.title }) : null);
   }
   async function reap(run, kind) {
     if (did[run.id]?.busy) return; const seen = did[run.id]?.seen; did[run.id] = { seen, busy: kind }; paint(); window.yggProject?.sync(true);

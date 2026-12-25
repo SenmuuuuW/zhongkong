@@ -2449,6 +2449,11 @@ function prettyLog(raw) {
   for (const row of out) if (row[0] === 'say' || row[0] === 'err') row[1] = plainText(row[1]);
   return out;
 }
+// 做完的写代码的活：不放心，能再补一份来比。能不能比在 /api/state 的那份单子上（vs），单张读回来的没有
+function jobDoubt(id) {
+  const j = S.jobs.find((x) => x.id === id);
+  return j?.vs ? views.formations?.doubt({ vs: j.vs, project: j.project, taskId: j.taskId, title: jobTask(j)?.title || j.title }) : null;
+}
 async function renderJobDetail() {
   const id = openJobId;
   if (!id) return;
@@ -2620,6 +2625,7 @@ async function renderJobDetail() {
       }),
       card,
       acts.length ? h('div', { class: 'row-acts' }, ...acts) : null,
+      jobDoubt(id),
       jobChecks.box,
       h('div', {}, h('div', { class: 'block-title', text: '任务内容' }), h('div', { class: 'box' }, mdView(j.task))),
       !active ? h('div', {}, h('div', { class: 'block-title', text: '返回结果' }), h('div', { class: 'box result' }, data.result?.trim() ? mdView(data.result) : '暂无输出')) : null,
