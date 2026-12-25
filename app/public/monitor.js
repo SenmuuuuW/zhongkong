@@ -483,9 +483,9 @@ function taskJobs(t) {
   const ids = new Set(t.jobs || []);
   return S.jobs.filter((j) => j.project === T.project && (j.taskId === t.id || ids.has(j.id))).sort((a, b) => String(a.started).localeCompare(String(b.started)));
 }
-// 这件活最后做完、还没收的那份，能不能再补一份来比（formation-match.js 的 doubt 要的那几样），没有是 null
+// 这件活最后做完、还没收的那份，能不能再补一份来比（formation-match.js 的 doubt 要的那几样），没有是 null。任务已经完成的不问了
 function taskDoubt(t) {
-  const vs = t && taskJobs(t).filter((j) => j.vs).at(-1)?.vs;
+  const vs = t && t.status !== 'done' && taskJobs(t).filter((j) => j.vs).at(-1)?.vs;
   return vs ? { vs, project: T.project, taskId: t.id, title: t.title } : null;
 }
 // 反过来，这项外派挂在当前任务图的哪个任务上。记在别的项目的不找：那边的 t1 不是这里的 t1

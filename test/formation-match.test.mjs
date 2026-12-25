@@ -238,7 +238,7 @@ test('看过才能收：先打开那份改动，看过了才变成「收下」�
   await h.press('看改动，收下单挑这份');
   assert.equal(h.$('diffTitle').textContent, '「单挑」这份改动');
   h.$('diffDlg').close();
-  assert.deepEqual([h.acts().slice(0, 2), h.text('.vs-look')], [['收下单挑这份', '看写审改那份'], '「单挑」的改动看过了，这几处没问题就收下：再看一遍']);
+  assert.deepEqual([h.acts().slice(0, 2), h.text('.vs-look')], [['收下单挑这份', '看写审改那份'], '「单挑」的改动看过了。收下它，另一份就清掉，找不回来。这几处没问题就收下：再看一遍']);
 
   // 后来又变过：后台让重新看
   const url = `/api/matches/${ID}/adopt`;

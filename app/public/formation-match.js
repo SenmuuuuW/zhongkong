@@ -396,7 +396,7 @@ window.formationMatch = (host) => {
         btnEl({ key: 'vs:discard', text: busy === 'discard' ? '正在清…' : '都不要', cls: 'danger', busy: busy === 'discard', off: !!busy && busy !== 'discard', go: () => discard(m) }),
       ]),
       ok || list.length
-        ? h('p', { class: 'vs-look' }, ok ? `「${talk.formation}」的改动看过了，${list.length ? '这几处没问题就收下：' : '没问题就收下。'}` : `收「${talk.formation}」之前，这几处要你看一眼：`,
+        ? h('p', { class: 'vs-look' }, ok ? `「${talk.formation}」的改动看过了。${sides.length > 1 ? '收下它，另一份就清掉，找不回来。' : ''}${list.length ? '这几处没问题就收下：' : '没问题就收下。'}` : `收「${talk.formation}」之前，这几处要你看一眼：`,
           ok ? h('button', { class: 'link', type: 'button', 'data-fold': 'vs:again', text: '再看一遍', onclick: () => look(m, talk) }) : null)
         : null,
       list.length ? h('ul', { class: 'run-look' }, list.map((x) => h('li', { text: x }))) : null,

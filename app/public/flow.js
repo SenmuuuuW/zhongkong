@@ -1672,7 +1672,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
       window.runsView?.box(t),
       partsBox(t),
       costBox(t),
-      doubtBox(t),
+      done ? null : doubtBox(t),
       done
         ? [foldBox(foldKey('proc'), 'proc-fold', '进程', procBox), foldBox(foldKey('edit'), 'edit-box', '编辑任务', fields)]
         : [procBox, h('div', { class: 'edit-fold', text: '编辑任务' }), ...fields],
