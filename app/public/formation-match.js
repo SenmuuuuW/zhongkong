@@ -622,7 +622,11 @@ window.formationMatch = (host) => {
     );
     // 手上不止一份做好的：挑哪一份
     const mine = base && free ? ready() : [];
-    const others = mine.length > 1 ? mine.map((r) => [r.id, `${firstLine(words(r.taskTitle) || '没挂任务', 40)}（${words(r.project)}）`]) : [];
+    const nameOf = (r) => `${firstLine(words(r.taskTitle) || '没挂任务', 40)}（${words(r.project)}）`;
+    // 同一件活做过两份的，名字一样分不清，带上什么时候做完的
+    const doneAt = (r) => new Date(r.ended || r.started).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const twin = (r) => mine.filter((x) => nameOf(x) === nameOf(r)).length > 1;
+    const others = mine.length > 1 ? mine.map((r) => [r.id, nameOf(r) + (twin(r) ? `，${doneAt(r)} 做完` : '')]) : [];
     const doneEl = (x) => h('div', { class: 'vs-card is-done', role: 'group', 'aria-label': `${x.name}，${x.ran}` },
       h('b', { text: x.name }), h('span', { text: x.line }), h('small', {}, markEl('ok'), h('span', { text: x.ran })));
     host.put(top, [cards, rest, slot, busy, base?.id, others, !!base && free], () => [

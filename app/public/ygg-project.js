@@ -167,8 +167,8 @@
     return [back, top(t.title, `${t.who === 'user' ? '你' : r?.name || whoLabel(t.who)} · ${st === 'run' ? '正在做' : mine.some((w) => w.run) ? '做完了，等你收' : text.replace(/^[^·]*· /, '')}`, r ? avatar(r) : null, close),
       mine.length ? part('等你', mine.map((w) => card(w, p))) : null,
       go.length ? part('正在做', go.map((j) => el('div', 'yg-now', line(jobWorkerName(j), j.status === 'queued' ? queueText(j) : jobKindBase(j), 'is-running', dur(j.started), () => openJob(j.id)), stopBtn(j)))) : null,
-      mine.some((w) => w.run) ? null : views.formations.doubt(taskDoubt(t) || {}),
       t.desc && t.desc !== t.title ? el('p', 'yg-detail yg-desc', t.desc) : null, t.note ? el('p', 'yg-detail', t.note) : null,
+      mine.some((w) => w.run) ? null : views.formations.doubt(taskDoubt(t) || {}),
       start(t, p), steps ? part('经过', processView(t)) : null,
       el('div', 'yg-acts', button('link', '在任务图里改', () => { choose(null); showView('flow'); views.flow?.focus?.(t.id); }))];
   }
