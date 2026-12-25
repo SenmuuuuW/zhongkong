@@ -307,10 +307,12 @@
     const b = layer.getBoundingClientRect(), wide = b.width - right, out = [], size = (t) => { if (!t.w) { t.w = t.offsetWidth || 60; t.h = t.offsetHeight || 22; } return t; };
     limbs.forEach((L) => { if (!L.tag) return; const p = scene.project(L.tip), s = Math.sin(L.ang), t = size(L.tag), off = L.kind === 'day' ? 30 : 14; let x = p[0] - b.left + s * off, y = p[1] - b.top - Math.max(0, Math.cos(L.ang)) * off; x += s < -0.3 ? -t.w : s > 0.3 ? 0 : -t.w / 2; out.push({ t, x: Math.min(wide - t.w - 8, Math.max(8, x)), y: Math.max(roof, y) }); });
     const hw = head.offsetLeft + head.offsetWidth + 14, hh = head.offsetTop + head.offsetHeight + 18; for (const q of out) if (q.x < hw && q.y < hh) q.y = hh;
-    out.sort((a, c) => a.y - c.y); for (let i = 0; i < out.length; i += 1) for (let k = 0; k < i; k += 1) { const a = out[k], c = out[i]; if (c.y - a.y < a.t.h + 3 && a.x < c.x + c.t.w + 10 && c.x < a.x + a.t.w + 10) c.y = a.y + a.t.h + 3; }
+    const apart = (list, gap) => { list.sort((a, c) => a.y - c.y); for (let i = 0; i < list.length; i += 1) for (let k = 0; k < i; k += 1) { const a = list[k], c = list[i]; if (c.y - a.y < a.t.h + 3 && a.x < c.x + c.t.w + gap && c.x < a.x + a.t.w + gap) c.y = a.y + a.t.h + 3; } }; // 挤在一起的，靠下的那个再往下让一行
+    apart(out, 10);
     for (const q of out) put(q.t, q.x, q.y - 11);
     const floor = ask.hidden ? b.height - 20 : ask.offsetTop - 16 - (ask.lastNote?.hidden === false ? ask.lastNote.offsetHeight + 4 : 0);
-    roots.forEach((t, i) => { if (t.hidden !== !tree.feet[i]) { t.hidden = !tree.feet[i]; t.w = 0; } if (t.hidden) return; size(t); const p = scene.project(tree.feet[i]); put(t, Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), Math.min(floor - t.h, p[1] - b.top + 4)); });
+    const low = []; roots.forEach((t, i) => { if (t.hidden !== !tree.feet[i]) { t.hidden = !tree.feet[i]; t.w = 0; } if (t.hidden) return; size(t); const p = scene.project(tree.feet[i]); low.push({ t, x: Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), y: Math.min(floor - t.h, p[1] - b.top + 4) }); });
+    apart(low, -4); for (const q of low) put(q.t, q.x, Math.min(floor - q.t.h, q.y));
     size(trunk); const c = scene.project([0.30, 0.34, 0]); put(trunk, c[0] - b.left, c[1] - b.top - 10);
   }
   scene.onFrame = () => { if (page === 'overview' && tree && scene.tree === tree) lay({ layer: home, head, limbs, tree, roots: rootTags, trunk: trunkTag, ask, right: picked || root.dataset.side ? 356 : 0 }); };
