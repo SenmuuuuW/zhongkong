@@ -1,7 +1,8 @@
 'use strict';
 // 老账：你以前派出去写代码的活，哪些一次就成、哪些返工过。数是后台从工单里算的（lib/track.mjs），这里只管说和画。
 //   say(odds)：一件活交回来，同样大小的以前怎么样，一句话。单子详情、任务面板、树上的卡片、阵型页共用
-//   board(track, …)：「阵型」页右边那块。一片叶子一件活，绿的一次就成，黄的返工过
+//   board(track, …)：「阵型」页右边那块。一片叶子一件活，绿的一次就成，黄的返工过；老返工的文件点开看上次为什么
+//   hints(list)：单子详情里，开工前拿这些原因提醒了写的人什么
 // 只说你这个项目自己的数，件数一起写出来；件数太少的不下结论。
 (() => {
   const n = (v) => (Number.isFinite(v) ? v : 0);
@@ -38,6 +39,23 @@
   // 指着一片叶子时写什么：树上和右边那排共用
   const note = (p) => [p.redone ? `返工 ${p.redone} 次` : '一次就成', n(p.files) ? `改了 ${p.files} 个代码文件` : '没动代码', day(p.at)].filter(Boolean).join(' · ');
 
+  // 上次为什么返工，一条一行，点了去看那张返工单。原话是后台从返工要求里摘的
+  const whyEl = (why, open) => h('ul', { class: 'tk-why' }, why.map((w) => h('li', {}, h('button', { type: 'button', title: '看那次的返工要求', onclick: () => open?.({ id: w.job }) }, h('span', { text: w.text }), h('time', { text: day(w.at) })))));
+  // 老返工的一个文件：摘得到原因的能展开
+  function spotEl(s, project, open) {
+    const name = [h('code', { text: near(s.file), title: s.file }), h('span', { text: `碰过 ${s.total} 次，返工 ${s.redone}` })];
+    if (!s.why?.length) return h('div', { class: 'tk-spot' }, name);
+    const key = `spot:${project}:${s.file}`;
+    return h('details', { class: 'tk-spot', 'data-fold-key': key, open: foldOpen.has(key) }, h('summary', { title: '看上次为什么返工' }, name), whyEl(s.why, open));
+  }
+  // 提醒有没有用，用数说话；带过提醒的不到 5 件，先不说
+  const hinted = ({ hinted: t }) => (n(t?.total) >= 5 ? h('p', { text: `开工前提醒过这些的有 ${t.total} 件，返工 ${n(t.redone)} 件。` }) : null);
+  // 一件活的详情里：开工前提醒了写的人什么
+  function hints(list, open) {
+    const l = (Array.isArray(list) ? list : []).filter((x) => x?.file && x.why?.length);
+    return l.length ? h('div', {}, h('div', { class: 'block-title', text: '开工前提醒了它' }), h('div', { class: 'box tk-hints' }, l.map((x) => h('div', {}, h('p', {}, h('code', { text: near(x.file), title: x.file }), `以前碰过 ${x.total} 次，返工 ${x.redone} 次`), whyEl(x.why, open))))) : null;
+  }
+
   // 右边那块。tracks 有几个项目，name 是现在看哪个；over(去看哪一档 / 哪一片)、open(点开哪一件)、swap(换项目)由用的人给
   function board(track, { tracks = [], over, open, swap }) {
     const others = tracks.filter((t) => n(t.total) >= 5), good = n(track.total) - n(track.redone);
@@ -58,9 +76,9 @@
       h('strong', { text: `一次就成 ${good} / ${track.total}` }),
       h('div', { class: 'tk-rows' }, SIZES.map(row)),
       h('p', { text: rule(track.sizes) }),
-      track.spots?.length ? h('div', { class: 'tk-spots' }, h('h3', { text: '老返工的地方' }), h('ul', {}, track.spots.slice(0, 3).map((s) => h('li', {}, h('code', { text: near(s.file), title: s.file }), h('span', { text: `碰过 ${s.total} 次，返工 ${s.redone}` }))))) : null,
+      track.spots?.length ? h('div', { class: 'tk-spots' }, h('h3', { text: '老返工的地方' }), track.spots.map((x) => spotEl(x, track.project, open)), hinted(track)) : null,
     ].filter(Boolean);
   }
 
-  window.trackView = { say, board, note, brief, sizes: SIZES.map((s) => s.id) };
+  window.trackView = { say, board, hints, note, brief, sizes: SIZES.map((s) => s.id) };
 })();

@@ -230,8 +230,9 @@ function snapshotState() {
     now: Date.now(),
     projects,
     // 技能证据和调用统计只在历史接口取，避免随状态轮询重复传输。
-    jobs: visible.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
-      ({ ...j, ...(Array.isArray(checks) ? { checks: checks.map(({ tail, ...check }) => check) } : {}), title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
+    jobs: visible.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, hints, ...j }) =>
+      ({ ...j, ...(hints?.length ? { hinted: true } : {}),
+        ...(Array.isArray(checks) ? { checks: checks.map(({ tail, ...check }) => check) } : {}), title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
     // canReply：主控问的、没有按钮的，页面上画回复框（等批准、上下文快满、自查这些提醒不画）
     inbox: inbox.map((i) => ({ ...i, canReply: C.canReplyInbox(i) })),
     archived: C.listArchived(),

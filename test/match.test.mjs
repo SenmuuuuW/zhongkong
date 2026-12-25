@@ -249,6 +249,30 @@ function ordinary(f) {
   return job;
 }
 
+for (const hinted of [true, false]) test(hinted ? '补一份只给写的人照抄单挑的提醒，后来老账变了也不重算' : '单挑时没提醒过，补一份时有了新记录也不提醒', async (t) => {
+  const f = await setup(t, { look: JUDGE() });
+  judge(f, judgeText(0, 0));
+  const save = (n, extra) => f.C.saveJob({ id: 'cx-history-' + n, project: '甲', repo: f.project, kind: 'codex',
+    started: new Date(n * 1000).toISOString(), mode: 'write', status: 'done', changes: [' M lib/a.js'], ...extra });
+  const reason = '顶部静态导入会让所有钩子一起报错。';
+  for (let n = 1; n <= 4; n++) {
+    const first = save(n, { task: '改导入' });
+    save(n + 4, { parent: first.id, followRound: 1, task: hinted ? 'lib/a.js ' + reason : '改一下' });
+  }
+  const runId = f.open('单挑', [], '修改 lib/a.js');
+  f.zk(['wait', runId]);
+  const run = f.R.getRun(runId);
+  const original = writer(f, run);
+  assert.equal(original.hints?.[0].why[0].text, hinted ? reason : undefined);
+  for (let n = 5; n <= 8; n++) f.C.updateJob('cx-history-' + n, { task: 'lib/a.js 路径包含空格时程序会意外退出。' });
+  const id = more(f, run);
+  f.zk(['wait', id]);
+  const { sides, judge: judges } = jobsOf(f, id);
+  assert.equal(f.R.getMatch(id).status, 'done');
+  assert.deepEqual(sides[1].find((j) => j.mode === 'write').hints, original.hints);
+  assert.ok([...sides[1], ...judges].filter((j) => j.mode !== 'write').every((j) => !('hints' in j)));
+});
+
 test('普通单补一份：没派出就撤掉补记，派出以后停掉保留单挑，原副本照旧能收', async (t) => {
   const f = await setup(t, { codex: SLOW });
   const job = ordinary(f);

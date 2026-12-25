@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
 
@@ -301,6 +302,73 @@ function saveWrite({ C, project }, n, extra = {}) {
     status: 'done', task: '修导入', started, ended: started, changes: [' M lib/a.js', ' M lib/b.js'], ...extra });
 }
 
+test('写代码时三家都在正文后提醒一次，续接不带，只有详情给全文', async (t) => {
+  const f = await setup(t);
+  const { C, home, zk, project, idOf, calls, settled } = f;
+  const text = '切换目录时不能把原来的文件内容清空。';
+  for (let n = 0; n < 4; n++) {
+    const first = saveWrite(f, n, { outcome: 'adopted' });
+    if (n < 3) saveWrite(f, n + 4, { parent: first.id, followRound: 1, task: '1. lib/a.js、lib/b.js：' + text });
+  }
+  const brief = '改一下 b.js 和 lib/a.js。';
+  const out = zk(['role', '后端大师', project, brief, '--engine', 'codex']);
+  assert.match(out, /工单号：\S+\n已提醒：lib\/a.js 以前碰过 4 次，返工 3 次、lib\/b.js 以前碰过 4 次，返工 3 次。\n/);
+  const job = await settled(idOf(out));
+  const hints = ['lib/a.js', 'lib/b.js'].map((file) => ({ file, total: 4, redone: 3,
+    why: [{ text, job: 'cx-track-6', at: C.getJob('cx-track-6').started }] }));
+  assert.deepEqual([job.status, job.task, job.hints], ['done', brief, hints]);
+  const check = (prompt) => {
+    assert.equal(prompt.split('以前在这几个文件上被打回过').length, 2);
+    assert.ok(prompt.includes(brief + '\n\n---\n以前在这几个文件上被打回过'));
+    assert.ok(prompt.includes('以派活单为准：\n- lib/a.js（碰过 4 次，返工 3 次）\n  - ' + text + '\n- lib/b.js（碰过 4 次，返工 3 次）\n  - ' + text));
+  };
+  check(calls()[0].args.at(-1));
+  const { buildCommand } = await import(pathToFileURL(path.join(home, 'lib/zk.mjs')));
+  for (const kind of ['claude', 'gemini']) check(buildCommand({ ...job, kind }, C.loadConfig(), 'mac').args.join('\n'));
+  const reply = zk(['codex', 'resume', job.id, brief]);
+  assert.doesNotMatch(reply, /已提醒/);
+  const next = await settled(idOf(reply));
+  assert.ok(!('hints' in next));
+  assert.doesNotMatch(calls()[1].args.at(-1), /以前在这几个文件上被打回过/);
+
+  const request = await api(f);
+  const rows = (await request('/api/state')).body.jobs;
+  assert.ok(rows.every((j) => !('hints' in j)));
+  assert.deepEqual(rows.filter((j) => 'hinted' in j).map((j) => [j.id, j.hinted]), [[job.id, true]]);
+  assert.deepEqual((await request('/api/jobs/' + job.id)).body.job.hints, hints);
+  const [track] = (await request('/api/formations')).body.tracks;
+  assert.deepEqual(track.spots, hints);
+  assert.deepEqual(track.hinted, { total: 1, redone: 1 });
+});
+
+test('自动重试和断网重派沿用旧提醒，原对话里不再拼，散会续接不带', async (t) => {
+  const f = await setup(t);
+  const log = t.mock.method(console, 'log', () => {});
+  const { followJob } = await import(pathToFileURL(path.join(f.home, 'lib/zk.mjs')));
+  const text = '路径前面的空格不能随便去掉。';
+  const hints = [{ file: 'lib/a.js', total: 4, redone: 3, why: [{ text, job: 'cx-old', at: f.C.now() }] }];
+  const first = saveWrite(f, 1, { hints, cwd: f.project, worktree: f.project, sessionId: 'codex-session-1' });
+  const retry = await f.settled(followJob(first, '继续', {}, { autoRetry: true }).id);
+  assert.deepEqual(retry.hints, hints);
+  assert.ok(!f.calls()[0].args.at(-1).includes(text));
+  const fresh = await f.settled(followJob(retry, first.task, {}, { netRetryCount: 1, fresh: true }).id);
+  assert.deepEqual(fresh.hints, hints);
+  assert.equal(f.calls()[1].args.at(-1).split(text).length, 2);
+  const back = await f.settled(followJob(fresh, '继续', {}, { netRetryCount: 1, meetingId: 'm1' }).id);
+  assert.ok(!('hints' in back));
+  assert.equal(log.mock.calls.filter((call) => call.arguments[0].startsWith('已提醒')).length, 1);
+});
+
+test('旧单算不出提醒仍照常派出，不写空字段', async (t) => {
+  const f = await setup(t);
+  saveWrite(f, 1, { outcome: 'adopted', changes: [null] });
+  const out = f.zk(['codex', 'write', f.project, '改 lib/a.js']);
+  const job = await f.settled(f.idOf(out));
+  assert.equal(job.status, 'done');
+  assert.ok(!('hints' in job));
+  assert.doesNotMatch(out, /已提醒/);
+});
+
 test('/api/state 只给副本最新的待收任务加 odds，开关关着也算完整历史；/api/formations 给老账但不带仓库路径', async (t) => {
   const f = await fixture(t);
   const { C } = f;
@@ -323,7 +391,7 @@ test('/api/state 只给副本最新的待收任务加 odds，开关关着也算�
   assert.ok(!('odds' in C.getJob(last.id)));
   const { tracks } = (await request('/api/formations')).body;
   assert.equal(tracks.length, 1);
-  assert.deepEqual(Object.keys(tracks[0]).sort(), ['past', 'project', 'redone', 'sizes', 'spots', 'total']);
+  assert.deepEqual(Object.keys(tracks[0]).sort(), ['hinted', 'past', 'project', 'redone', 'sizes', 'spots', 'total']);
   assert.deepEqual([tracks[0].total, tracks[0].redone, tracks[0].past.length], [7, 1, 7]);
   f.config({ formations: { enabled: true } });
   assert.deepEqual(pending(await state()), pending(before));

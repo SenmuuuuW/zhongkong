@@ -2628,6 +2628,7 @@ async function renderJobDetail() {
       jobDoubt(id),
       jobChecks.box,
       h('div', {}, h('div', { class: 'block-title', text: '任务内容' }), h('div', { class: 'box' }, mdView(j.task))),
+      window.trackView?.hints(j.hints, (x) => openJob(x.id)) || null,
       !active ? h('div', {}, h('div', { class: 'block-title', text: '返回结果' }), h('div', { class: 'box result' }, data.result?.trim() ? mdView(data.result) : '暂无输出')) : null,
       j.changes && !j.outcome ? h('div', {}, h('div', { class: 'block-title', text: `改了 ${j.changes.length} 个文件` }), h('div', { class: 'box', text: j.changes.join('\n') || '无' })) : null,
       resumeBox,
