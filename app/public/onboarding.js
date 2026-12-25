@@ -172,7 +172,7 @@
   }
 
   function otherEngineNames(eng) {
-    return ['claude', 'codex', 'gemini'].filter((e) => e !== eng).map((e) => ENGINE_NAME[e] || e).join('、');
+    return shownEngines().filter((e) => e !== eng).map((e) => ENGINE_NAME[e] || e).join('、');
   }
 
   // 后台会不会替用户装：带 install 字段的才会（没在装时是 null）；字段不存在是旧后台，照旧显示命令
@@ -279,7 +279,7 @@
     renderGlobalBanner();
     syncPageTip();
 
-    const engSig = JSON.stringify(oneClick() ? engineOrder.map(stateOf) : setup.engines || {});
+    const engSig = JSON.stringify(oneClick() ? shownEngines().map(stateOf) : setup.engines || {});
     if (engSig !== st.lastEngineSig) {
       st.lastEngineSig = engSig;
       if (page === 'roles') {
@@ -514,7 +514,7 @@
     }
     // 别处已经装上了：之前「没能开始装」的原因过时了
     if (setupData().install?.status === 'running') for (const [tool, e] of [...st.errs]) if (e.kind === 'install') st.errs.delete(tool);
-    for (const tool of [...engineOrder, 'git']) {
+    for (const tool of [...shownEngines(), 'git']) {
       const now = rawState(tool);
       if (!now || now === 'checking') continue;
       const was = st.known[tool];
@@ -767,7 +767,7 @@
   }
 
   function paintLater(l) {
-    const tools = engineOrder.filter((e) => e !== pmEngine() && (st.fresh.has(e) || ['missing', 'signed-out', 'unknown'].includes(stateOf(e))));
+    const tools = shownEngines().filter((e) => e !== pmEngine() && (st.fresh.has(e) || ['missing', 'signed-out', 'unknown'].includes(stateOf(e))));
     l.el.hidden = !tools.length;
     // 总览和空项目页各有一份，在哪边展开的都算
     l.list.hidden = !st.open.has('later');
@@ -800,10 +800,10 @@
   // 设置「系统检查」里「三家能不能用」那一项：每家一行，带同一套按钮。后台还不会装时是 null，照旧写文字
   function setupCheck() {
     if (!oneClick()) return null;
-    const rows = [...engineOrder, 'git'].map((tool) => setupBlock('sys', tool));
+    const rows = [...shownEngines(), 'git'].map((tool) => setupBlock('sys', tool));
     if (!st.sysEl) st.sysEl = h('div', { class: 'ob-tools' }, rows);
     const gitLack = gitShown() && stateOf('git') !== 'ready';
-    const detail = [...engineOrder.map((e) => `${toolName(e)} ${ENGINE_WORD[stateOf(e)] || '还没查清'}`), gitLack ? '还差 Git' : ''].filter(Boolean).join('。');
+    const detail = [...shownEngines().map((e) => `${toolName(e)} ${ENGINE_WORD[stateOf(e)] || '还没查清'}`), gitLack ? '还差 Git' : ''].filter(Boolean).join('。');
     return { id: 'setup', ok: !gitLack && !['missing', 'signed-out'].includes(stateOf(pmEngine())), title: '三家能不能用', detail, body: st.sysEl };
   }
 

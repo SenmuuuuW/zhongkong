@@ -1,15 +1,15 @@
 'use strict';
-// 团队页的「技能库」：一眼看清 Claude Code、Codex、DeepSeek、Antigravity 和当前项目各自装了什么技能、路径在哪、有没有重名、
+// 团队页的「技能库」：一眼看清 Claude Code、Codex、Antigravity 和当前项目各自装了什么技能、路径在哪、有没有重名、
 // 某个职位实际能用哪些。数据来自 GET /api/skills/native，只看不改（不在这里安装、删除、移动三家的技能）。
 // 原来的「把中控技能库里的技能分给职位」还是 roles.js 画，原样接在「中控分配」这个来源下面。
 // 上半是不碰页面的部分（筛选、分组、路径缩短、读数据的节奏），页面和 Node 测试共用（同 quota-age.js）；下半是页面。
 (function (global) {
   // ---------- 不碰页面的部分 ----------
-  const ENGINES = ['claude', 'codex', 'deepseek', 'gemini'];
-  const ENGINE_LABEL = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek', gemini: 'Antigravity' };
+  const ENGINES = ['claude', 'codex', 'gemini'];
+  const ENGINE_LABEL = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity' };
   // 「按来源看」那一排
-  const SOURCES = ['all', 'claude', 'codex', 'deepseek', 'gemini', 'project', 'zk'];
-  const SOURCE_LABEL = { all: '全部', claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek', gemini: 'Antigravity', project: '当前项目', zk: 'Yggdrasil 分配' };
+  const SOURCES = ['all', 'claude', 'codex', 'gemini', 'project', 'zk'];
+  const SOURCE_LABEL = { all: '全部', claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', project: '当前项目', zk: 'Yggdrasil 分配' };
   // 技能是从哪来的（后台的 scope）；列表按这个顺序分组，只有名字的自带技能排在「自带」后面
   const SCOPE_LABEL = { user: '个人', project: '项目', shared: '共用', synced: '账号同步', plugin: '插件', admin: '管理员', system: '自带', zk: 'Yggdrasil' };
   const SCOPE_ORDER = ['user', 'project', 'shared', 'synced', 'plugin', 'admin', 'system', 'zk'];
@@ -102,7 +102,7 @@
   function sourceCounts(data, zkCount) {
     const all = list(data && data.skills);
     const out = { all: all.length };
-    for (const src of ['claude', 'codex', 'deepseek', 'gemini', 'project']) out[src] = all.filter((s) => inSource(s, src)).length;
+    for (const src of ['claude', 'codex', 'gemini', 'project']) out[src] = all.filter((s) => inSource(s, src)).length;
     out.zk = zkCount == null ? all.filter((s) => inSource(s, 'zk')).length : zkCount;
     return out;
   }
@@ -266,7 +266,7 @@
   const STALE_MS = 15000;
   const ZK_HINT = '分配给职位的技能，在合适场景下会自动使用；未分配的技能，仅在你明确指定时才会使用。';
   const KIND_TIP = {
-    everywhere: '只看 Claude Code、Codex、DeepSeek、Antigravity 都能用的',
+    everywhere: '只看 Claude Code、Codex、Antigravity 都能用的',
     conflict: '同一家里名字相同的几份：看各是哪几份、谁生效',
     sameName: '不同家之间名字相同、内容不同的，只是提醒',
     problem: '没有开头说明、没写简介或读不了的',

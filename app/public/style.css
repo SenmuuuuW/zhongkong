@@ -27,7 +27,7 @@
 
   --claude: #e0742f;
   --codex: #4a5568;
-  --deepseek: #5f7cff;
+  --deepseek: #2456e6;
   --gemini: #6a58d8;
   --user: #0a7cff;
 
@@ -66,7 +66,7 @@
     --accent: #3d9bff;
     --accent-soft: rgba(61, 155, 255, 0.16);
     --codex: #a3adc2;
-    --deepseek: #8ea2ff;
+    --deepseek: #a9c0ff;
     --gemini: #9c8cff;
     --frozen: #5ec4e8;
     color-scheme: dark;
@@ -551,7 +551,9 @@ html.is-app .card-head button, html.is-app .card-head .seg { -webkit-app-region:
 }
 .hud-note { font-weight: 400; }
 
-/* 额度：三家各一行。左边环（外圈 5 小时已用、内圈 7 天已用），右边名字，下面一行写什么时候查的，再下面每个窗口一行。
+/* 还没有人物图的那家，圈里写两个字母 */
+.av-word { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: color-mix(in srgb, var(--tint) 80%, var(--ink)); }
+/* 额度：一家一行。左边环（外圈 5 小时已用、内圈 7 天已用），右边名字，下面一行写什么时候查的，再下面每个窗口一行。
    新旧（quota-age.js）：.q-fresh 照常，.q-old 旧数据减淡一档，.q-expired 已过期全灰，.q-none 还没有数据 */
 .engines { display: flex; flex-direction: column; gap: 10px; }
 .engine { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 10px; align-items: center; }

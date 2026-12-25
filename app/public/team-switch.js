@@ -1,7 +1,7 @@
 'use strict';
 // 职位一键换人：页顶三家工具开关、团队方案菜单、职位卡底部直接换人弹层。
 (() => {
-  const ENGINES = ['claude', 'codex', 'deepseek', 'gemini'];
+  const ENGINES = engineOrder;
   const SHORT_MODE_LABEL = {
     self: '项目经理兼任',
     consult: '后台顾问（只读）',
@@ -67,7 +67,7 @@
 
   // 停用着的写什么：它说账号被停用了的照实写
   const isSuspended = (engine) => S.enginesOff?.[engine]?.why === 'suspended';
-  const offWord = (engine) => (isSuspended(engine) ? '账号被停用' : '已停用');
+  const offWord = (engine) => (isSuspended(engine) ? '账号被停用' : neverOn(engine) ? '没打开' : '已停用');
 
   function quotaPauseOf(engine) {
     if (isEngineOff(engine)) return null;
@@ -310,7 +310,7 @@
         'aria-expanded': String(P.key === actKey),
         disabled: lastOne,
         title: lastOne ? '至少要留一家工具开着' : isSuspended(eng) ? '申诉通过了再启用' : '',
-        text: off ? '启用' : '停用',
+        text: !off ? '停用' : neverOn(eng) ? '打开' : '启用',
         onclick: (e) => {
           if (lastOne) return;
           if (off) openEnablePop(eng, e.currentTarget);
@@ -341,7 +341,7 @@
               onclick: (e) => openSetupPop(eng, e.currentTarget),
             })
           : null,
-        setupInfo && offRec?.auto ? null : btn,
+        setupInfo && (offRec?.auto || neverOn(eng)) ? null : btn,
       );
     });
     const plansN = (S.teamPlans || []).length;
@@ -462,6 +462,34 @@
     position();
   }
 
+  // 头一回打开（DeepSeek Harness）：没有职位要换回，先把花谁的钱说清楚
+  function firstOn(engine, seq) {
+    const name = ENGINE_NAME[engine];
+    const no = h('button', { class: 'btn small', type: 'button', text: '先不用', onclick: close });
+    const yes = h('button', { class: 'btn small primary', type: 'button', text: '打开' });
+    yes.onclick = async () => {
+      no.disabled = yes.disabled = true;
+      try {
+        applyState(await api('/api/engines/on', { method: 'POST', body: { engine, restore: false } }));
+        close();
+        toast(`${name} 打开了，在职位卡上就能换给它`);
+        refresh();
+      } catch (e) {
+        if (seq === P.seq) no.disabled = yes.disabled = false;
+        toast(friendlyErr(e), true);
+      }
+    };
+    fill(
+      pop,
+      popHead(`打开 ${name}`),
+      h('p', { class: 'ts-note', text: '它是 DeepSeek 自己出的写代码工具，用多少算多少，花的是你自己的 DeepSeek 额度。' }),
+      h('p', { class: 'ts-note', text: '打开以后谁也不会被换掉。想用它，就把某个职位换给它，或者派活时点名。' }),
+      h('div', { class: 'ts-acts' }, no, yes),
+    );
+    position();
+    pop.focus({ preventScroll: true });
+  }
+
   async function openEnablePop(engine, anchor) {
     const key = 'on:' + engine;
     const engName = ENGINE_NAME[engine] || engine;
@@ -473,9 +501,10 @@
       placement: 'below',
       align: 'left',
       cls: 'ts-pop-wide',
-      label: `启用 ${engName}`,
+      label: `${neverOn(engine) ? '打开' : '启用'} ${engName}`,
     });
     if (seq === null) return;
+    if (neverOn(engine)) return firstOn(engine, seq);
     fill(pop, popHead(`启用 ${engName}`), h('div', { class: 'ts-loading' }, h('span', { class: 'spin' }), '正在查看可换回的职位…'));
     position();
     pop.focus({ preventScroll: true });
@@ -1006,7 +1035,7 @@
       const engSeg = h(
         'div',
         { class: 'seg ts-eng-seg', role: 'group', 'aria-label': '工具' },
-        ENGINES.map((eng) => {
+        shownEngines().map((eng) => {
           const off = isEngineOff(eng);
           return h(
             'button',

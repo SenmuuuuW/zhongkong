@@ -7,7 +7,9 @@
 //   换：把一根枝的名字拖到另一条根上，就换那家来做。
 // 动手的规矩都在后台和原来的弹窗里，这里只管接到树上。别处写来的字一律当纯文字放。
 (() => {
-  const ENGS = ['claude', 'codex', 'deepseek', 'gemini'];
+  const ENGS = ['claude', 'codex', 'gemini', 'deepseek'];
+  // 平时三条根；打开了 DeepSeek Harness、或者用它做过活，才长出第四条
+  const rootsN = () => (S.enginesOff?.deepseek && !(S.roles || []).some((r) => r.engine === 'deepseek') && !(S.jobs || []).some((j) => j.kind === 'deepseek') ? 3 : 4);
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.flat().filter((k) => k != null && k !== false && k !== '')); return e; };
   const button = (cls, text, go) => { const b = el('button', cls, text); b.type = 'button'; if (go) b.onclick = go; return b; };
   const root = document.documentElement, app = document.querySelector('.app'), scene = window.yggScene;
@@ -44,7 +46,7 @@
     if (rs.length > 12) rs = rs.sort((a, b) => (n.get(b.id) || 0) - (n.get(a.id) || 0)).slice(0, 12); // 再多就看不清了，其余的在「团队」页
     rs.sort((a, b) => rank(a) - rank(b));
     if (!rs.length) return;
-    const now = rs.map((r) => `${r.id}:${r.engine}`).join();
+    const now = `${rootsN()}|${rs.map((r) => `${r.id}:${r.engine}`).join()}`;
     const add = (j, L) => { const o = { id: j.id, eng: ENGS.indexOf(j.kind), role: L.id, t: Date.parse(j.started), raw: j }; byId.set(j.id, o); all.push(o); return o; };
     if (now !== shape) {
       shape = now; all = []; byId.clear();
@@ -52,7 +54,7 @@
       limbs = rs.map((r) => { if (!count.has(r.id)) count.set(r.id, n.get(r.id) || 0); return { id: r.id, name: r.name, eng: ENGS.indexOf(r.engine), weight: 7 + Math.pow(count.get(r.id), 0.62), jobs: [], tag: old.get(r.id)?.tag }; });
       const by = new Map(limbs.map((L) => [L.id, L]));
       for (const j of raw.sort((a, b) => Date.parse(a.started) - Date.parse(b.started))) { const L = by.get(roleForJob(j)?.id); if (L) L.jobs.push(add(j, L)); }
-      if (ok) tree = scene.plant(limbs, all, { hold: !!window.yggProject?.here() }); // 正在看项目里的树：先长好放着，回来再换上
+      if (ok) tree = scene.plant(limbs, all, { roots: rootsN(), hold: !!window.yggProject?.here() }); // 正在看项目里的树：先长好放着，回来再换上
       nameTags(); const moved = limbs.findIndex((L) => old.has(L.id) && old.get(L.id).eng !== L.eng); if (moved >= 0 && page === 'overview') choose('limb', moved); // 换了工具：把它和新的根一起点亮
       return;
     }
@@ -114,10 +116,10 @@
   function used(k) { const u = S.usage?.[k]; const w = [[u?.short, u?.shortLabel], [u?.long, u?.longLabel]].filter(([q]) => q?.used != null && !(q.resetsAt && q.resetsAt <= Date.now())); return w.sort((a, b) => b[0].used - a[0].used)[0] || null; }
   function rootState(k) {
     const off = S.enginesOff?.[k], lack = window.onboarding?.engineStatus?.(k);
-    if (off) return ['off', off.why === 'suspended' ? '账号被停用' : '已停用'];
+    if (off) return ['off', off.why === 'suspended' ? '账号被停用' : off.why === 'optional' ? '没打开' : '已停用'];
     if (lack) return ['off', lack.label || '没接上'];
     const w = used(k); if (S.pauses?.[k]?.paused) return ['low', '额度快满，先不派活'];
-    return w ? [w[0].used >= (S.warnAt || 85) ? 'low' : '', `${w[1]}已用 ${Math.round(w[0].used)}%`] : ['', ''];
+    return w ? [w[0].used >= (S.warnAt || 85) ? 'low' : '', `${w[1]}已用 ${Math.round(w[0].used)}%`] : ['', S.usage?.[k]?.billing || ''];
   }
 
   let sig = '';
@@ -193,7 +195,7 @@
   function quotaBars(i) {
     const u = S.usage?.[ENGS[i]];
     const bar = ([q, name]) => { if (q?.used == null) return null; const b = el('u'); b.style.setProperty('--v', `${Math.min(100, Math.max(1, q.used))}%`); const at = q.resetsAt && new Date(q.resetsAt); return el('div', `yg-bar${q.used >= (S.warnAt || 85) ? ' hot' : ''}`, el('span', '', name), b, el('b', '', `已用 ${Math.round(q.used)}%`), at ? el('time', '', at - Date.now() < 864e5 ? `约 ${at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 恢复` : `${at.getMonth() + 1} 月 ${at.getDate()} 日恢复`) : null); };
-    const box = el('div', `yg-bars c${i}`, bar([u?.short, u?.shortLabel]), bar([u?.long, u?.longLabel])); return box.childNodes.length ? box : null;
+    const box = el('div', `yg-bars c${i}`, bar([u?.short, u?.shortLabel]), bar([u?.long, u?.longLabel])); return box.childNodes.length ? box : u?.billing ? el('p', 'yg-none', `${u.billing}，花的是你自己的 DeepSeek 额度，这里不设上限。`) : null;
   }
   function rootPanel(i) {
     const k = ENGS[i], [st, text] = rootState(k), mine = limbs.filter((L) => roleById(L.id)?.engine === k), W = inPlace('root', i), off = !!S.enginesOff?.[k], act = window.mainSwitch?.engineAction?.(k);
@@ -249,7 +251,7 @@
     };
     t.addEventListener('pointerup', end); t.addEventListener('pointercancel', end);
   }
-  function nearRoot(x, y) { let b = null, d = 130; rootTags.forEach((t, i) => { const r = t.getBoundingClientRect(), q = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (q < d) { d = q; b = i; } }); if (b == null && ok) { const p = scene.pick(x, y); if (p?.kind === 'root') b = p.i; } return b; }
+  function nearRoot(x, y) { let b = null, d = 130; rootTags.forEach((t, i) => { if (t.hidden) return; const r = t.getBoundingClientRect(), q = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (q < d) { d = q; b = i; } }); if (b == null && ok) { const p = scene.pick(x, y); if (p?.kind === 'root') b = p.i; } return b; }
 
   // ---------- 最底下一行：写一句就开工 ----------
   const who = el('select'), what = el('input'), where = el('select'), send = button('btn primary', '交给它'); send.type = 'submit';
@@ -308,7 +310,7 @@
     out.sort((a, c) => a.y - c.y); for (let i = 0; i < out.length; i += 1) for (let k = 0; k < i; k += 1) { const a = out[k], c = out[i]; if (c.y - a.y < a.t.h + 3 && a.x < c.x + c.t.w + 10 && c.x < a.x + a.t.w + 10) c.y = a.y + a.t.h + 3; }
     for (const q of out) put(q.t, q.x, q.y - 11);
     const floor = ask.hidden ? b.height - 20 : ask.offsetTop - 16 - (ask.lastNote?.hidden === false ? ask.lastNote.offsetHeight + 4 : 0);
-    roots.forEach((t, i) => { size(t); const p = scene.project(tree.feet[i]); put(t, Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), Math.min(floor - t.h, p[1] - b.top + 4)); });
+    roots.forEach((t, i) => { if (t.hidden !== !tree.feet[i]) { t.hidden = !tree.feet[i]; t.w = 0; } if (t.hidden) return; size(t); const p = scene.project(tree.feet[i]); put(t, Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), Math.min(floor - t.h, p[1] - b.top + 4)); });
     size(trunk); const c = scene.project([0.30, 0.34, 0]); put(trunk, c[0] - b.left, c[1] - b.top - 10);
   }
   scene.onFrame = () => { if (page === 'overview' && tree && scene.tree === tree) lay({ layer: home, head, limbs, tree, roots: rootTags, trunk: trunkTag, ask, right: picked || root.dataset.side ? 356 : 0 }); };
@@ -317,5 +319,5 @@
   const again = refresh; refresh = async function () { const r = await again(); sync(); return r; };
   try { root.dataset.side = localStorage.getItem('zk.ygg.side') || ''; } catch { root.dataset.side = ''; }
   syncSwap(); aim(); sync(); setInterval(() => { if (document.hidden) return; paint(); if (Date.now() - ranAt > 1500 && runs.some((r) => r.status === 'running')) loadRuns().then(paint); }, 1000); // 有局在走就勤着问，一做完灯马上亮
-  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, nods, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
+  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { rootsN, el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, nods, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
 })();

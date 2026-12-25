@@ -296,20 +296,16 @@ function shortPath(p) {
 }
 
 // ---------- 职位和头像 ----------
-let ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek', gemini: 'Antigravity' };
-let engineOrder = Object.keys(ENGINE_NAME);
+const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', deepseek: 'DeepSeek Harness' };
+const engineOrder = Object.keys(ENGINE_NAME);
+// 从没打开过的那家（DeepSeek Harness 按量付费，要用户自己打开）：平时哪儿都不提，只在「团队」页顶上有一处能打开
+const neverOn = (e) => S.enginesOff?.[e]?.why === 'optional';
+const shownEngines = () => engineOrder.filter((e) => !neverOn(e));
 const byEngine = (a, b) => engineOrder.indexOf(a) - engineOrder.indexOf(b);
 // 紧急会议：默认 5 席已经代表了的职位（模型按会议设置跑）、不参会的职位（小时工、秘书）。会议室和团队页共用，和 lib/meeting.mjs 的席位一致
 const MEETING_COVERED = new Set(['designer', 'editor', 'backend', 'ideas', 'reviewer', 'checker', 'pm']);
 const MEETING_NO_JOIN = new Set(['temp', 'secretary']);
-let ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', deepseek: 'var(--deepseek)', gemini: 'var(--gemini)' };
-function syncEngineMeta() {
-  const entries = Object.entries(S.engines || {});
-  if (!entries.length) return;
-  ENGINE_NAME = Object.fromEntries(entries.map(([id, v]) => [id, v?.label || id]));
-  engineOrder = Object.keys(ENGINE_NAME);
-  ENGINE_COLOR = Object.fromEntries(engineOrder.map((id) => [id, id === 'deepseek' ? 'var(--deepseek)' : `var(--${id})`]));
-}
+const ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', gemini: 'var(--gemini)', deepseek: 'var(--deepseek)' };
 const roleById = (id) => S.roles.find((r) => r.id === id) || null;
 const mainRole = () => S.roles.find((r) => r.main) || S.roles[0] || null;
 // 当前项目经理用哪家；没有 S.main 时沿用旧行为（Claude 桌面软件）
@@ -326,7 +322,7 @@ function roleOnEngine(role, engine) {
   if (role.customAvatar) return { ...role, engine };
   const av = S.roleAvatars?.[role.id]?.[engine];
   if (av) return { ...role, engine, ...av };
-  const base = S.avatarLibrary.find((x) => x.engine === engine);
+  const base = S.avatarLibrary.find((x) => x.engine === (engine === 'deepseek' ? 'codex' : engine)); // DeepSeek Harness 还没有自己的人物图，先借 Codex 那套
   return { ...role, engine, avatarUrl: base?.url, faceUrl: base?.faceUrl, crop: base?.crop };
 }
 function roleForJob(j) {
@@ -444,7 +440,6 @@ function whoAvatar(who, cls = '') {
 async function refresh() {
   try {
     S = await api('/api/state');
-    syncEngineMeta();
   } catch (e) {
     // 中控刚重启过、页面上有没保存的字（顶上已经挂了「点这里刷新」）：页面原样留着，不改成「未连接」
     if (e?.stale !== 'hold') showOffline();
@@ -1486,6 +1481,7 @@ function renderEngines() {
     const el = h('span', { class: 'av', title: ENGINE_NAME[engine] });
     el.style.setProperty('--tint', ENGINE_COLOR[engine]);
     if (l) setBg(el, l.faceUrl, l.crop.face);
+    else el.append(h('span', { class: 'av-word', text: engine === 'deepseek' ? 'DS' : ENGINE_NAME[engine][0], 'aria-hidden': 'true' }));
     return el;
   };
   const now = Date.now();
@@ -1500,7 +1496,7 @@ function renderEngines() {
     return `${d.getMonth() + 1}月${d.getDate()}日恢复`;
   };
   // age：这个数是什么时候查的、算新还是旧；how：多久更新一次。判断和说法都在 quota-age.js，侧边栏也用它
-  const specs = engineOrder.map((engine) => {
+  const specs = shownEngines().map((engine) => {
     const raw = u[engine];
     const usage = raw && { ...raw, short: fresh(raw.short), long: fresh(raw.long) };
     const has = [usage?.short, usage?.long].some((w) => w && (w.reset || w.used != null));
@@ -1596,10 +1592,10 @@ function renderEngines() {
     const unavailText = !lack && act?.kind === 'unavailable' ? act.reason : '';
     // 没装、没登录的只说缺什么；接上了但没查到过的，写怎么才会有（读取失败的写原因）
     const lackText = lack ? `还${lack.label}` : unavailText;
-    if (!hasData) lines.push(h('div', { class: 'eq none', text: raw?.billing || lackText || raw?.error || how, title: raw?.error ? how : '' }));
-    // 什么时候查的：固定在名字下面单独一行，三家对齐，有没有「换过去」按钮都一样
+    if (!hasData) lines.push(h('div', { class: 'eq none', text: lackText || raw?.billing || raw?.error || how, title: raw?.error ? how : '' }));
+    // 什么时候查的：固定在名字下面单独一行，几家对齐，有没有「换过去」按钮都一样
     const time =
-      hasData || !lackText
+      hasData || (!lackText && !raw?.billing)
         ? h(
             'div',
             { class: 'etime' },
@@ -2310,6 +2306,7 @@ const TOOL_ALIAS = {
   write_to_file: 'Write', replace_file_content: 'Edit', multi_replace_file_content: 'Edit',
   sed_file: 'Edit', notebook_edit: 'NotebookEdit', search_web: 'WebSearch', web_search: 'WebSearch',
   read_url_content: 'WebFetch', open_browser_url: 'WebFetch', grep_search: 'Grep', find_by_name: 'Glob',
+  bash: 'Bash', pwsh: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', apply_patch: 'Edit', grep: 'Grep', glob: 'Glob', web_fetch: 'WebFetch', skill: 'Skill', subagent: 'Task', subagent_fork: 'Task', todo_write: 'TodoWrite',
 };
 const hasChinese = (s) => /[㐀-鿿]/.test(s || '');
 const fileName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
@@ -2353,7 +2350,7 @@ const LOG_ERR_FALLBACK = '执行出错（可切到「原始日志」查看详情
 // 简洁视图：Claude Code、Codex、DeepSeek Harness 和 Antigravity 的记录写成同一种中文说法；不认识的事件不显示
 function prettyLog(raw) {
   const out = [];
-  const tools = new Map(); // Claude Code 的工具调用号 → 这一步的说法（出错时用）
+  const tools = new Map(); // 工具调用号 → 这一步的说法（出错时用）
   let say = null;
   const talk = (t) => {
     if (say) say[1] += t;
@@ -2445,20 +2442,23 @@ function prettyLog(raw) {
       continue;
     }
     if (type === 'final') {
-      // final 事件会重复一次完整答案。用它校正流式 text，避免简洁视图显示两遍。
-      if (typeof o.text === 'string') {
-        if (say) say[1] = o.text;
-        else out.push((say = ['say', o.text]));
-      }
+      // 最后这条会把完整答复再写一遍：和上一段一样就不重复；没做成的写原因
+      const all = typeof o.text === 'string' ? o.text : '';
+      const last = out.findLast((x) => x[0] === 'say');
+      if (all.trim() && last?.[1] !== all) out.push(['say', all]);
+      if (o.reason?.kind && o.reason.kind !== 'completed') out.push(['err', errText(o.reason.error) || LOG_ERR_FALLBACK]);
+      say = null;
       continue;
     }
     if (type === 'tool_call') {
-      out.push(['cmd', toolText(o.tool || '工具', o.input)]);
+      const what = toolText(o.tool || '工具', o.input);
+      if (o.callId) tools.set(o.callId, what);
+      out.push(['cmd', what]);
       say = null;
       continue;
     }
     if (type === 'tool_result') {
-      if (o.status === 'error' || o.error) out.push(['err', `${toolText(o.tool || '工具', o.input)}（出错）`]);
+      if (o.status === 'error' || o.error) out.push(['err', `${tools.get(o.callId) || '这一步'}（出错）`]);
       say = null;
       continue;
     }

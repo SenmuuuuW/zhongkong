@@ -510,3 +510,4 @@ dialog.glass-dlg.settings-dlg {
     transition: none;
   }
 }
+.st-order-paid { align-self: flex-start; margin-top: 2px; font-size: 11.5px; }

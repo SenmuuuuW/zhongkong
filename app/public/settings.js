@@ -291,13 +291,30 @@
         }),
       );
     }
+    // DeepSeek Harness 按量付费，别家用完了要不要让它顶上，由用户点头：不在名单里就不接
+    const paid = 'deepseek';
+    const flip = neverOn(paid) ? null : h('button', { type: 'button', class: 'link st-order-paid' });
+    const drawFlip = () => {
+      if (flip) flip.textContent = (getPath(draft, field) || []).includes(paid) ? `不让 ${ENGINE_NAME[paid]} 接` : `让 ${ENGINE_NAME[paid]} 也接（花它的额度）`;
+    };
+    if (flip)
+      flip.onclick = () => {
+        const list = getPath(draft, field) || [];
+        setPath(draft, field, list.includes(paid) ? list.filter((e) => e !== paid) : [...list, paid]);
+        setError('');
+        updateDirtyBadge();
+        drawList();
+        drawFlip();
+      };
     drawList();
+    drawFlip();
     return h(
       'div',
       { class: 'st-order-card' },
       h('div', { class: 'st-order-title', text: title }),
       h('div', { class: 'st-order-sub', text: sub }),
       ul,
+      flip,
     );
   }
 

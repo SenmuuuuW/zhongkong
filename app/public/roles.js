@@ -96,7 +96,7 @@
   }
   function dispatchNoteFor(engine, mode) {
     const who = `派给它时，Yggdrasil 在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
-    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' || engine === 'deepseek' ? '' : '它跑不了命令，测试由项目经理验收时跑。'}`;
+    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' || engine === 'deepseek' ? '' : '它不能随便跑命令，写完由项目经理验收时跑测试。'}`;
     if (engine === 'claude' && ['read', 'consult', 'plan', 'copy', 'ask'].includes(mode)) {
       return `${who}，只读：看文件、能上网搜索，白名单里的网站能打开读全文，不改文件。`;
     }
@@ -323,7 +323,7 @@
   // ---------- 职位 | 技能库 ----------
   const SUB = {
     roles: '给不同工作分配合适的 AI 模型；在对话里输入 @职位名 即可点名处理。',
-    skills: '看 Claude Code、Codex、DeepSeek、Antigravity 和当前项目各自装了什么技能、每个职位实际能用哪些；在「Yggdrasil 分配」里把技能分给职位。',
+    skills: '看 Claude Code、Codex、Antigravity 和当前项目各自装了什么技能、每个职位实际能用哪些；在「Yggdrasil 分配」里把技能分给职位。',
   };
   function showTab(t) {
     tab = t;
@@ -507,7 +507,7 @@
     const cur = role ? snap.roles.find((x) => x.id === role.id) : null;
     // 点的是还没刷新的旧卡片、职位已经不在最新的表里了：照旧打开，保存时报「改过了」
     const gone = !!role && !cur;
-    const initEngine = ['deepseek', 'codex', 'gemini', 'claude'].find((e) => !isEngineOff(e)) || 'deepseek';
+    const initEngine = ['codex', 'gemini', 'claude', 'deepseek'].find((e) => !isEngineOff(e)) || 'claude';
     const initModel = initEngine === 'codex' ? S.models?.codexReview || '' : initEngine === 'deepseek' ? S.models?.deepseekReview || '' : initEngine === 'gemini' ? S.models?.gemini || '' : S.models?.claude || '';
     const initEffort = initEngine === 'codex' ? 'xhigh' : initEngine === 'deepseek' ? 'high' : initEngine === 'claude' ? 'high' : undefined;
     const r = role
@@ -641,7 +641,7 @@
     const engine = h(
       'select',
       {},
-      Object.entries(ENGINE_NAME).map(([k, v]) => {
+      Object.entries(ENGINE_NAME).filter(([k]) => !neverOn(k) || k === r.engine).map(([k, v]) => {
         const off = isEngineOff(k);
         return h('option', { value: k, text: off ? `${v}（已停用）` : v, disabled: off && (isNew || k !== r.engine) });
       }),
@@ -789,7 +789,7 @@
     // 手动选择按工具的显示顺序列，自动换人的优先级由设置决定。
     // 停用的工具不能新选；但职位已经保存的 onLow 如果是停用的那家，仍列出来标「（已停用）」并保持选中，免得保存时悄悄清掉
     const savedOnLow = isNew ? '' : r.onLow || '';
-    const coverOrder = () => engineOrder.filter((e) => e !== r.engine);
+    const coverOrder = () => shownEngines().filter((e) => e !== r.engine);
     const coverTargets = () => coverOrder().filter((e) => !isEngineOff(e));
     const coverAct = (text, body) =>
       h('button', {

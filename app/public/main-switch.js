@@ -723,7 +723,7 @@
   // ---------- 3. 右栏额度行辅助（给 app.js renderEngines 调用） ----------
   function engineAction(eng) {
     const main = mainData();
-    if (!main) return null;
+    if (!main || !ENGINES.includes(eng)) return null; // DeepSeek Harness 只干活，不当项目经理
     const opt = optionOf(eng, main);
     if (opt?.current || main.engine === eng) {
       return { kind: 'current', label: '项目经理' };
