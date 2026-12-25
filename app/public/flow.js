@@ -1683,7 +1683,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
 
   // 这件活最后做完的那份能不能再补一份来比。和「分工」一样自己刷新
   function doubtBox(t) {
-    const box = h('div', { hidden: true, 'data-doubt': t.id });
+    const box = h('div', { class: 'doubt', hidden: true, 'data-doubt': t.id });
     syncDoubt(box);
     return box;
   }
