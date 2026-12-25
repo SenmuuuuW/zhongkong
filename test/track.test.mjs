@@ -309,3 +309,11 @@ for (const [n, redone, call] of [[4, 0, null], [4, 4, null], [8, 2, 'take'], [5,
     assert.deepEqual([result.total, result.redone, result.call], [n, redone, call]);
   });
 }
+
+test('一句话讲的是别的文件、只是提到了它：把那个文件名留着', () => {
+  const jobs = history(6, 6, () => [' M lib/hook.mjs', ' M lib/base.mjs']);
+  jobs.filter((j) => j.parent).forEach((j) => { j.task = '1.【必须修】`lib/hook.mjs` 顶部不能静态导入 `./base.mjs`，坏了会报错。'; });
+  const why = Object.fromEntries(trackRecords(jobs)[0].spots.map((s) => [s.file, s.why.map((w) => w.text)]));
+  assert.deepEqual(why['lib/hook.mjs'], ['顶部不能静态导入 ./base.mjs，坏了会报错。']);
+  assert.deepEqual(why['lib/base.mjs'], ['lib/hook.mjs：顶部不能静态导入 ./base.mjs，坏了会报错。']);
+});
