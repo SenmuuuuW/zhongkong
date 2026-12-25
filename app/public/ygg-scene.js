@@ -2,7 +2,7 @@
 // Yggdrasil 的那棵树，直接用 WebGL2 画，不用别的库。
 // 三种树，同一套丝：总览那棵一根枝是一个职位（ygg-home.js），项目里那棵一根枝是一件活、一片叶子是一件做完的（ygg-project.js），
 // 「阵型」页那棵长成选中的那种打法、一片叶子是用它走完的一局（ygg-form.js，形状在 ygg-shape.js）。
-// 三条根都是三家 AI，主干都是项目经理；换一棵树看的时候，丝从旧的样子重新编成新的。
+// 一条根是一家 AI（平时三条，打开了 DeepSeek Harness 就长出第四条），主干都是项目经理；换一棵树看的时候，丝从旧的样子重新编成新的。
 // 规矩：树平时不发光。亮着的每一根丝都是一件真的事（正在做、等用户、没做成），不拿假的光点撑场面。
 // 玻璃也在这里画：把面板的位置交给着色器，边上折射、里面磨砂、朝着树的那条边会接住树的光。
 window.yggScene = (() => {
@@ -22,7 +22,7 @@ window.yggScene = (() => {
   let jobs = [];
   let focus = { mode: 0, limb: -1, eng: -1 }; // 指着哪根枝（1）、哪条根（2）
   let hiK = 0; // 指着的亮一点、其余暗下去，慢慢过去
-  let vital = [1, 1, 1], vit = [1, 1, 1]; // 每条根还剩多少额度，越少越干
+  let vital = [1, 1, 1, 1], vit = [1, 1, 1, 1]; // 每条根还剩多少额度，越少越干
   let bloom = 1; // 叶子和枝头的光点张开了多少：换了树，丝编好了才张开
   let morph = 1, growing = []; // 换了工具：丝从一条根挪到另一条；正在长出来的丝
   let last = 0, clock = 0, lastDraw = 0, busyUntil = 0;
@@ -119,12 +119,13 @@ window.yggScene = (() => {
 
   const paths = (nodes, tip) => { const o = []; for (let i = tip; i >= 0; i = nodes[i].up) o.push(i); return o.reverse(); };
   // 根：三大股，一家一股
-  function growRoots(girth, size) {
-    seed = 4242;
-    return [-1, 0, 1].map((side, i) => {
+  // n 条根从左铺到右。三条时一根丝都不动；四条时往两边让一让，每条收窄一点
+  function growRoots(girth, size, n = 3) {
+    seed = 4242; const gap = n > 3 ? 0.145 : 0.19;
+    return (n > 3 ? [-1.16, -0.4, 0.4, 1.16] : [-1, 0, 1]).map((side, i) => {
       const parts = [];
       for (let k = 0; k < 4; k += 1) {
-        const spread = side * 0.98 + (k - 1.5) * 0.19 + gauss() * 0.04, z = (k % 2 ? 0.36 : -0.3) + gauss() * 0.1;
+        const spread = side * 0.98 + (k - 1.5) * gap + gauss() * 0.04, z = (k % 2 ? 0.36 : -0.3) + gauss() * 0.1;
         const deep = -0.62 - 0.42 * Math.cos(spread * 0.9) + gauss() * 0.08;
         const at = [Math.sin(spread) * 0.23 * girth, 0.12, z * 0.46 * girth], stem = [{ p: at, up: -1 }];
         bough(stem, 0, at, [Math.sin(spread) * 1.05, -0.62 - 0.3 * Math.cos(spread), z * 1.1], (0.66 + 0.42 * Math.abs(Math.sin(spread)) + 0.12 * rnd()) * mix(0.55, 1, size), [Math.sin(spread) * 0.5, 0.35 - 0.7 * Math.cos(spread), 0], 0, -0.25);
@@ -136,7 +137,7 @@ window.yggScene = (() => {
     });
   }
   // full：丝有多密（刚开始的项目是一棵小树）；size：枝和根伸多远
-  function grow(limbs, { full = 1, size = 1 } = {}) {
+  function grow(limbs, { full = 1, size = 1, roots: feetN = 3 } = {}) {
     seed = 20261223; const girth = mix(0.42, 1, full); // 小树的主干也细
     const total = Math.round(2300 * quality * full);
     const wsum = limbs.reduce((s, l) => s + l.weight, 0);
@@ -164,7 +165,7 @@ window.yggScene = (() => {
       for (const q of L.nodes) { const x = q.p[0], y = q.p[1] - 0.62, rad = Math.hypot(x, y), a = Math.atan2(x, y), dev = a - ang, k = smooth(0.35, 0.8, rad); const to = ang + mix(dev, half * Math.tanh(dev / half), k); q.p[0] = Math.sin(to) * rad; q.p[1] = 0.62 + Math.cos(to) * rad; }
       L.count = Math.max(60, Math.round(total * L.weight / wsum));
     });
-    const roots = growRoots(girth, size);
+    const roots = growRoots(girth, size, feetN);
     limbs.forEach((L, li) => {
       const load = new Uint16Array(L.nodes.length), tips = L.nodes.tips.slice().sort((a, b) => far(L.nodes[a].p) - far(L.nodes[b].p));
       const list = [];
@@ -196,7 +197,7 @@ window.yggScene = (() => {
     const rootLoad = roots.map((r) => r.parts.map((p) => new Uint16Array(p.length)));
     strands.forEach((s) => {
       // 七成的丝接到这个职位现在用的那家，三成撑住树的样子；干过的活接到当时干活的那家
-      const u = rnd(), w = Math.floor(rnd() * 3); s.frame = !s.job && u > 0.68;
+      const u = rnd(), w = Math.floor(rnd() * feetN); s.frame = !s.job && u > 0.68;
       const mixed = limbs[s.limb].mix; const e = s.job ? s.job.eng : s.frame ? w : mixed?.length ? mixed[Math.floor(rnd() * mixed.length)] : limbs[s.limb].eng; s.eng = e;
       const k = Math.floor(rnd() * 4), part = roots[e].parts[k], tip = part.tips[Math.floor(rnd() * part.tips.length)];
       s.rp = paths(part, tip); s.rn = part; s.r0 = roots[e].parts.at0[k]; s.rl = rootLoad[e][k]; s.rk = k;
@@ -247,17 +248,17 @@ window.yggScene = (() => {
     });
     // 名字挂在根的最外面；鼠标认枝认根用的取样点也在这里挑好
     const at = (s, k) => { const o = (s.i * SEG + k) * 4; return [data[o], data[o + 1], data[o + 2]]; };
-    const feet = [0, 1, 2].map((e) => { const l = strands.filter((s) => s.eng === e).map((s) => s.root).sort((a, b) => a[1] - b[1]); const c = l.slice(0, Math.max(1, Math.floor(l.length * 0.5))).reduce((q, p) => [q[0] + p[0], q[1] + p[1], q[2] + p[2]], [0, 0, 0]).map((v) => v / Math.max(1, Math.floor(l.length * 0.5))); return [c[0] * 1.06, c[1] - 0.06, c[2]]; });
+    const feet = roots.map((_, e) => { const l = strands.filter((s) => s.eng === e).map((s) => s.root).sort((a, b) => a[1] - b[1]); const c = l.slice(0, Math.max(1, Math.floor(l.length * 0.5))).reduce((q, p) => [q[0] + p[0], q[1] + p[1], q[2] + p[2]], [0, 0, 0]).map((v) => v / Math.max(1, Math.floor(l.length * 0.5))); return [c[0] * 1.06, c[1] - 0.06, c[2]]; });
     const hits = [];
     limbs.forEach((L, li) => { if (L.bare) return; const l = byLimb[li]; for (let q = 0; q < 20; q += 1) { const s = l[Math.floor(q / 20 * l.length)]; for (const k of [58, 66, 74, 82, 90, 98, 106]) hits.push({ kind: 'limb', i: li, p: at(s, k) }); } });
-    for (let e = 0; e < 3; e += 1) { const l = strands.filter((s) => s.eng === e); for (let q = 0; q < 26; q += 1) { const s = l[Math.floor(q / 26 * l.length)]; for (const k of [2, 8, 14, 20, 26]) hits.push({ kind: 'root', i: e, p: at(s, k) }); } }
+    for (let e = 0; e < feetN; e += 1) { const l = strands.filter((s) => s.eng === e); for (let q = 0; q < 26; q += 1) { const s = l[Math.floor(q / 26 * l.length)]; for (const k of [2, 8, 14, 20, 26]) hits.push({ kind: 'root', i: e, p: at(s, k) }); } }
     for (let y = 0.12; y < 0.86; y += 0.09) hits.push({ kind: 'trunk', i: 0, p: [0, y, 0], r: 44 });
     return { strands, data, info, limbs, byLimb, feet, hits };
   }
   // 照给好的形状编：groups 一股一条，{ id, eng, n 几根丝, q(i) 第 i 根的站位, line(q) 露在地上的 SEG - ROOT_SEG 个点, jobs }。
   // 根和总览是同一副（七成接到这一股用的那家，三成撑住样子），换过来的时候根不动，只有上面重新编
-  function knit(groups) {
-    const roots = growRoots(1, 1), strands = [], byLimb = groups.map(() => []), load = roots.map((r) => r.parts.map((p) => new Uint16Array(p.length))), R0 = 0.0046;
+  function knit(groups, feetN = 3) {
+    const roots = growRoots(1, 1, feetN), strands = [], byLimb = groups.map(() => []), load = roots.map((r) => r.parts.map((p) => new Uint16Array(p.length))), R0 = 0.0046;
     const limbs = groups.map((g) => ({ ...g, weight: g.n, ang: 0, tip: [0, 1, 0], mid: [0, 1, 0], jobs: g.jobs || [] }));
     seed = 20261224;
     groups.forEach((g, li) => { for (let k = 0, n = Math.max(24, Math.round(g.n * quality)); k < n; k += 1) { const s = { i: strands.length, limb: li, rank: k / n, q: g.q(k) }; strands.push(s); byLimb[li].push(s); } });
@@ -265,7 +266,7 @@ window.yggScene = (() => {
       const list = byLimb[li], free = list.filter((s) => !s.job && (j.leaf ? s.q.r > 0.3 : s.q.r > 0.90)), s = free[Math.floor(rnd() * free.length)] || list.find((q) => !q.job); if (s) { s.job = j; j.strand = s.i; }
     }));
     for (const s of strands) {
-      const u = rnd(), w = Math.floor(rnd() * 3), k = Math.floor(rnd() * 4); s.frame = !s.job && u > 0.68; s.eng = s.job ? s.job.eng : s.frame ? w : limbs[s.limb].eng;
+      const u = rnd(), w = Math.floor(rnd() * feetN), k = Math.floor(rnd() * 4); s.frame = !s.job && u > 0.68; s.eng = s.job ? s.job.eng : s.frame ? w : limbs[s.limb].eng;
       const part = roots[s.eng].parts[k], tip = part.tips[Math.floor(rnd() * part.tips.length)];
       s.rp = paths(part, tip); s.rn = part; s.r0 = roots[s.eng].parts.at0[k]; s.rl = load[s.eng][k]; s.rp.forEach((i) => { s.rl[i] += 1; });
     }
@@ -283,7 +284,7 @@ window.yggScene = (() => {
       info[s.i * 4] = rnd(); info[s.i * 4 + 1] = s.limb * 8 + s.eng + (s.frame ? 4 : 0); info[s.i * 4 + 3] = 1.05;
     }
     const at = (s, k) => { const o = (s.i * SEG + k) * 4; return [data[o], data[o + 1], data[o + 2]]; }, hits = [];
-    const feet = [0, 1, 2].map((e) => { const l = strands.filter((s) => s.eng === e).map((s) => s.root).sort((a, b) => a[1] - b[1]).slice(0, 200); const c = l.reduce((m, p) => m.map((v, d) => v + p[d]), [0, 0, 0]).map((v) => v / Math.max(1, l.length)); return [c[0] * 1.06, c[1] - 0.06, c[2]]; });
+    const feet = roots.map((_, e) => { const l = strands.filter((s) => s.eng === e).map((s) => s.root).sort((a, b) => a[1] - b[1]).slice(0, 200); const c = l.reduce((m, p) => m.map((v, d) => v + p[d]), [0, 0, 0]).map((v) => v / Math.max(1, l.length)); return [c[0] * 1.06, c[1] - 0.06, c[2]]; });
     return { strands, data, info, limbs, byLimb, feet, hits, at };
   }
   function around(nodes, path, k, d, r) {
@@ -326,7 +327,7 @@ vec3 sway(vec3 p,float t){float k=smoothstep(.7,2.4,p.y)*.034+smoothstep(-.1,-1.
   p.x+=k*(sin(t*.42+p.y*1.7+p.z*2.)+.45*sin(t*.97+p.x*3.1));p.z+=k*.8*cos(t*.36+p.x*1.9);p.y+=k*.35*sin(t*.61+p.x*2.3);return p;}`;
   const SRC = {
     strand: [`${HEAD}${SWAY}
-uniform sampler2D uPos,uOld,uInfo;uniform mat4 uVP;uniform vec3 uEye,uFocus,uRoot;uniform float uT,uPx,uThin,uMorph,uForm;
+uniform sampler2D uPos,uOld,uInfo;uniform mat4 uVP;uniform vec3 uEye,uFocus;uniform vec4 uRoot;uniform float uT,uPx,uThin,uMorph,uForm;
 out float vU,vV,vAo,vA,vR,vHi,vDry;flat out float vSt,vEng,vGr;out vec3 vP,vT,vS;out float vW;
 vec4 at(int k,int s){vec4 q=texelFetch(uPos,ivec2(k,s),0);if(uMorph<1.){vec4 o=texelFetch(uOld,ivec2(k,s),0);float m=smoothstep(0.,1.,clamp(uMorph*1.7-.7*float(s%97)/97.,0.,1.));q=mix(o,q,m);}q.xyz=sway(q.xyz,uT);return q;}
 void main(){int s=gl_InstanceID,k=gl_VertexID>>1;float side=float(gl_VertexID&1)*2.-1.;
@@ -336,7 +337,7 @@ void main(){int s=gl_InstanceID,k=gl_VertexID>>1;float side=float(gl_VertexID&1)
  vW=v;if(uForm>.5){float j=.90+(i.x-.5)*.07;vW=v<.36?v:v<j?mix(.36,.70+(i.x-.5)*.10,(v-.36)/(j-.36)):mix(.70+(i.x-.5)*.10,1.,(v-j)/(1.-j));}  // 照形状编的丝一样长：换算成原来那棵的长法，每根错开一点，粗细和颜色才不会齐齐断成一条线
  float code=i.y,limb=floor(code/8.),e=mod(code,8.),fr=step(3.5,e);e=mod(e,4.);
  vHi=uFocus.x<.5||uFocus.x>3.5?0.:uFocus.x>2.5?smoothstep(uFocus.y-.05,uFocus.y+.03,q.y)*smoothstep(uFocus.z+.05,uFocus.z-.03,q.y):uFocus.x<1.5?step(abs(limb-uFocus.y),.5)*max(step(abs(e-uFocus.z),.5),smoothstep(.34,.52,v)):step(abs(e-uFocus.z),.5)*(1.-fr);
- vDry=mix(1.,e<.5?uRoot.x:e<1.5?uRoot.y:uRoot.z,smoothstep(.36,.12,v));
+ vDry=mix(1.,e<.5?uRoot.x:e<1.5?uRoot.y:e<2.5?uRoot.z:uRoot.w,smoothstep(.36,.12,v));
  float w=mix(.0060,.0015,smoothstep(.46,.96,vW));w=mix(w,.0012,1.-smoothstep(.0,.26,v));w*=.8+.5*i.x;
  if(i.z>.5)w=max(w*1.15,.0034);
  float px=d*uPx,m=max(w,.62*px);vA=w/m;vU=side;vV=v;vAo=q.w;vR=i.x;vSt=i.z;vEng=e;vGr=i.w;vP=p;vT=T;vS=S;
@@ -358,7 +359,7 @@ void main(){float top=min(uGrow,vGr);if(vV>top)discard;
  float heart=exp(-hd*hd*8.);L+=vec3(.92,.70,.34)*heart*(1.-smoothstep(.45,.98,vAo))*.34*nz;L+=c*heart*.18*ao;
  L+=c*smoothstep(.72,1.,vW)*.16;
  float g=dot(L,vec3(.3,.6,.1));L=mix(vec3(g)*vec3(.62,.66,.66),L,.25+.75*vDry)*(.30+.70*vDry);  // 额度快没了，这条根就干下去
- vec3 e=vEng<.5?vec3(.95,.43,.20):vEng<1.5?vec3(.18,.62,.74):vec3(.55,.45,.95);
+ vec3 e=vEng<.5?vec3(.95,.43,.20):vEng<1.5?vec3(.18,.62,.74):vEng<2.5?vec3(.55,.45,.95):vec3(.60,.72,1.);
  L=mix(L,L*1.12+mix(c,e,.66)*(.05+.15*nz)*ao,vHi*uHi);
  L*=mix(1.,.34,uHi*(1.-vHi));
  if(vSt>.5){vec3 G=vec3(1.,.74,.34);
@@ -546,7 +547,7 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     for (let i = 0; i < 3; i += 1) { move += Math.abs(goal.at[i] - cam.at[i]); cam.at[i] = mix(cam.at[i], goal.at[i], k); }
     if (move > 0.01) busyUntil = Math.max(busyUntil, now + 120);
     hiK = mix(hiK, focus.mode ? 1 : 0, 1 - Math.exp(-dt * (focus.mode ? 9 : 5)));
-    for (let i = 0; i < 3; i += 1) vit[i] = mix(vit[i], vital[i], 1 - Math.exp(-dt * 1.6));
+    for (let i = 0; i < 4; i += 1) vit[i] = mix(vit[i], vital[i], 1 - Math.exp(-dt * 1.6));
     if (morph < 1) { morph = Math.min(1, morph + dt / pace); busyUntil = Math.max(busyUntil, now + 200); }
     if (growing.length) { for (const g of growing) { g.v = Math.min(1.05, g.v + dt * 0.38); tree.info[g.i * 4 + 3] = g.v; } growing = growing.filter((g) => g.v < 1.05); sendInfo(); busyUntil = Math.max(busyUntil, now + 200); }
     grown = calm.matches ? 1.05 : Math.min(1.05, grown + dt * 0.42); if (grown < 1.05) busyUntil = now + 200;
@@ -565,7 +566,7 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     const zoom = Math.pow(3.95 / cam.span, 0.35); gl.uniform4f(u.uCam, -cam.sx * 0.06 + cam.at[0] * 0.03 - ptr.x * 0.010, (cam.at[1] - 0.8) * 0.05 - ptr.y * 0.006, zoom, 0); const mid = project([0, 1.1, 0]); gl.uniform2f(u.uMid, mid[0] / W, 1 - mid[1] / H);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
-    u = use(P.strand); gl.uniform1f(u.uForm, tree.form ? 1 : 0); bind(u.uPos, 0, tex.pos); bind(u.uInfo, 1, tex.info); bind(u.uOld, 2, morph < 1 && tex.old ? tex.old : tex.pos); gl.uniform1f(u.uMorph, tex.old ? morph : 1); gl.uniform3f(u.uFocus, focus.mode, focus.limb, focus.eng); gl.uniform3fv(u.uRoot, vit); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uT, t); gl.uniform1f(u.uPx, px); gl.uniform1f(u.uHi, hiK); gl.uniform1f(u.uGrow, grown);
+    u = use(P.strand); gl.uniform1f(u.uForm, tree.form ? 1 : 0); bind(u.uPos, 0, tex.pos); bind(u.uInfo, 1, tex.info); bind(u.uOld, 2, morph < 1 && tex.old ? tex.old : tex.pos); gl.uniform1f(u.uMorph, tex.old ? morph : 1); gl.uniform3f(u.uFocus, focus.mode, focus.limb, focus.eng); gl.uniform4fv(u.uRoot, vit); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uT, t); gl.uniform1f(u.uPx, px); gl.uniform1f(u.uHi, hiK); gl.uniform1f(u.uGrow, grown);
     gl.disable(gl.BLEND); gl.uniform1f(u.uThin, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, SEG * 2, tree.strands.length); // 粗的：挡得住后面
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(u.uThin, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, SEG * 2, tree.strands.length); // 细的：半透明
     gl.disable(gl.DEPTH_TEST); gl.uniform1f(u.uThin, 2); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, SEG * 2, tree.strands.length); gl.enable(gl.DEPTH_TEST); // 点亮的线钻进主干里也看得见
@@ -619,7 +620,7 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     tree.dustN = pt.length / 4; tree.dustVao = vao(pt, pc, 0); buds();
   }
   const sendInfo = () => { gl.bindTexture(gl.TEXTURE_2D, tex.info); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, tree.infoH, gl.RGBA, gl.FLOAT, tree.info); };
-  const INK = [[0.95, 0.43, 0.20], [0.18, 0.62, 0.74], [0.55, 0.45, 0.95]];
+  const INK = [[0.95, 0.43, 0.20], [0.18, 0.62, 0.74], [0.55, 0.45, 0.95], [0.60, 0.72, 1.0]];
   function buds() {
     const p = [], c = [], lp = [], lc = []; tree.budN = 0; tree.leafN = 0; tree.leaves = [];
     for (const s of tree.strands) if (s.job) {
@@ -658,9 +659,9 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     canvas: cv,
     start(host) { host.prepend(cv); try { return boot(); } catch (e) { console.error('树没画出来', e); return false; } },
     // limbs：[{ id, name, eng, weight, jobs: [{ id, eng, … }] }]，从左到右。jobs 里带 leaf 的画成叶子。
-    // name：哪一棵树；full、size：多密、多大；hold：先长好放着，不换上去。枝变了，丝从旧的样子挪过去，新的枝从根上长
-    plant(limbs, all, { name = 'home', full, size, hold } = {}) {
-      const next = grow(limbs, { full, size }); next.name = name; next.jobs = all; return hold ? next : this.show(next);
+    // roots：几条根（3 或 4）；name：哪一棵树；full、size：多密、多大；hold：先长好放着，不换上去。枝变了，丝从旧的样子挪过去，新的枝从根上长
+    plant(limbs, all, { name = 'home', full, size, roots, hold } = {}) {
+      const next = grow(limbs, { full, size, roots }); next.name = name; next.jobs = all; return hold ? next : this.show(next);
     },
     show(next) {
       if (!next || next === tree) return tree; const from = ready ? tree : null; tree = next; jobs = next.jobs; focus = { ...focus, mode: 0 }; hiK = 0;
@@ -668,13 +669,13 @@ void main(){vec2 f=vec2(uv.x,1.-uv.y)*uRes;vec3 c=crisp(uv);
     },
     view(name, shift) { goal = { ...(VIEW[name] || VIEW.overview), sx: shift?.x || 0, sy: shift?.y || 0 }; if (shift?.span) goal.span *= shift.span; busyUntil = performance.now() + 1800; },
     // 照给好的形状长一棵（knit）；hold 先放着不换上去
-    knit(groups, { name = 'form', hold } = {}) { const next = knit(groups); next.name = name; next.form = true; next.jobs = next.limbs.flatMap((L) => L.jobs); return hold ? next : this.show(next); },
+    knit(groups, { name = 'form', roots, hold } = {}) { const next = knit(groups, roots); next.name = name; next.form = true; next.jobs = next.limbs.flatMap((L) => L.jobs); return hold ? next : this.show(next); },
     SEG, ROOT_SEG,
     // 指着哪根枝、哪条根、哪一截（band，从多高到多高）、哪一拨叶子（set）：它亮一点，别的暗下去；不指就都一样
     focus(f) { if (f?.kind === 'set') focus = { mode: 4, limb: f.set, eng: -1 }; else if (f?.kind === 'band') focus = { mode: 3, limb: f.a, eng: f.b }; else if (f) focus = { mode: f.kind === 'root' ? 2 : 1, limb: f.limb ?? -1, eng: f.eng ?? -1 }; else focus = { ...focus, mode: 0 }; busyUntil = Math.max(busyUntil, performance.now() + 700); },
     // 哪几件事亮着：Map(派活编号 → 1 看着的 / 2 正在做 / 3 等用户 / 4 没做成)。写成 [状态, 走到第几成] 的，光只亮到那里
     light(map, of = tree) { if (!tree || of !== tree) return; let ch = false; for (const s of tree.strands) { const g = s.job && map.get(s.job.id), v = (Array.isArray(g) ? g[0] : g) || 0, o = s.i * 4 + 2; if (tree.info[o] !== v) { tree.info[o] = v; ch = true; } if (s.job?.quiet) { const to = Array.isArray(g) ? g[1] : 1.05; if (tree.info[o + 1] !== to) { tree.info[o + 1] = to; ch = true; } } } if (ch) { sendInfo(); buds(); } },
-    vital(v) { vital = v; },
+    vital(v) { vital = [0, 1, 2, 3].map((i) => v[i] ?? 1); },
     // 刚派出去的活：在它那根枝上找一根素的丝，从根长到枝头
     sprout(j, li, of = tree) {
       const list = of?.byLimb[li]; if (!list || j.strand != null) return;

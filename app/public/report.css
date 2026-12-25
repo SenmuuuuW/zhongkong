@@ -6,6 +6,7 @@
   container: rp / inline-size;
   --rp-claude: #e0742f;
   --rp-codex: #1a80ad;
+  --rp-deepseek: #2456e6;
   --rp-gemini: #7a55dc;
   --rp-one: #1baf7a;
   --rp-surface: #ffffff;
@@ -15,6 +16,7 @@
   .rp-page {
     --rp-claude: #d9732f;
     --rp-codex: #2b8fc4;
+    --rp-deepseek: #a9c0ff;
     --rp-gemini: #8c6cf0;
     --rp-one: #199e70;
     --rp-surface: #1c1d23;
@@ -88,12 +90,15 @@
 .rp-svg .base { stroke: var(--line2); stroke-width: 1; }
 .rp-f-claude { fill: var(--rp-claude); }
 .rp-f-codex { fill: var(--rp-codex); }
+.rp-f-deepseek { fill: var(--rp-deepseek); }
 .rp-f-gemini { fill: var(--rp-gemini); }
 .rp-s-claude { stroke: var(--rp-claude); }
 .rp-s-codex { stroke: var(--rp-codex); }
+.rp-s-deepseek { stroke: var(--rp-deepseek); }
 .rp-s-gemini { stroke: var(--rp-gemini); }
 .rp-svg text.rp-t-claude { fill: var(--rp-claude); }
 .rp-svg text.rp-t-codex { fill: var(--rp-codex); }
+.rp-svg text.rp-t-deepseek { fill: var(--rp-deepseek); }
 .rp-svg text.rp-t-gemini { fill: var(--rp-gemini); }
 .rp-reset { stroke-dasharray: 4 3; stroke-width: 1.25; opacity: 0.72; }
 .rp-reset-hit { fill: none; stroke: transparent; stroke-width: 7; }

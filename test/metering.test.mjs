@@ -504,7 +504,7 @@ test('任务图、账本、报表、一局的花费是同一个数，不读日�
   assert.deepEqual([...f.L.readAllRawEntries().entries.values()].map((e) => e.v), [2, 3, 3, 3]);
   const task = f.P.readTaskParts('甲', 't1');
   assert.deepEqual(tokens(task), expected, '入了账');
-  assert.deepEqual([task.cost.total, task.cost.cached, task.cost.engines], [4081, 4713, { claude: 353, codex: 0, gemini: 3728 }]);
+  assert.deepEqual([task.cost.total, task.cost.cached, task.cost.engines], [4081, 4713, { claude: 353, codex: 0, gemini: 3728, deepseek: 0 }]);
 
   const r = f.FD.computeReport('daily', at(2));
   assert.deepEqual([r.numbers.total, r.numbers.cached], [4081, 4713]);

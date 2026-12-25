@@ -14,7 +14,7 @@ import { api, fixture, until, writeCommand } from './fixture.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const COPY_FILES = [
-  'lib/platform.mjs', 'lib/auto-project.mjs', 'lib/core.mjs', 'lib/voices.mjs', 'lib/history.mjs', 'lib/zk.mjs', 'lib/track.mjs',
+  'lib/platform.mjs', 'lib/deepseek.mjs', 'lib/auto-project.mjs', 'lib/core.mjs', 'lib/voices.mjs', 'lib/history.mjs', 'lib/zk.mjs', 'lib/track.mjs',
   'lib/runs.mjs', 'lib/formation-file.mjs', 'lib/packs.mjs', 'lib/run-checks.mjs', 'lib/shield.mjs', 'lib/check-switch.mjs', 'lib/check-button.mjs', 'lib/zk-check.mjs', 'lib/guard.mjs', 'lib/guard-hook.mjs', 'lib/feed.mjs', 'lib/project-stage.mjs', 'lib/avatar-meta.mjs', 'lib/sidebar.mjs',
   'lib/meeting.mjs', 'lib/meeting-brief.mjs', 'lib/peers.mjs', 'lib/freeze.mjs',
   'lib/task-plan.mjs', 'lib/finance.mjs', 'lib/finance-data.mjs', 'lib/finance-text.mjs',

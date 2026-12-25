@@ -3,6 +3,7 @@
 # 每家都会用掉一点点额度。结果写到 state/selfcheck-report.txt。
 cd "$(dirname "$0")" || exit 1
 ZK="$(pwd)"
+unset DEEPSEEK_API_KEY
 [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
 # 先用中控自带的 Node，没有再找电脑上的

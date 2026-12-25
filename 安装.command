@@ -2,6 +2,7 @@
 # 中控安装：检查并安装需要的工具。可以重复运行，已经装好的会跳过。
 cd "$(dirname "$0")" || exit 1
 ZK="$(pwd)"
+unset DEEPSEEK_API_KEY
 mkdir -p state
 REPORT="$ZK/state/setup-report.txt"
 : > "$REPORT"

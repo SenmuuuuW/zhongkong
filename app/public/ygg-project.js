@@ -7,7 +7,7 @@
 (() => {
   const home = window.yggHome, scene = window.yggScene;
   if (!home?.ok) return;
-  const { el, button, part, top, waitCard, stopBtn, quotaBars, rootState, ripe, nods, runs, lay, ask, tell, where, setWho, ENGS } = home.parts;
+  const { el, button, part, top, waitCard, stopBtn, quotaBars, rootState, ripe, nods, runs, lay, ask, tell, where, setWho, ENGS, rootsN } = home.parts;
   const root = document.documentElement, app = document.querySelector('.app');
   const layer = el('div'); layer.id = 'yggProj';
   const say = button('yg-say', ''), sub = el('p'), head = el('header', 'yg-head', say, sub), talk = el('div', 'yg-talk'), tags = el('div', 'yg-tags');
@@ -51,11 +51,11 @@
     return all;
   }
   function build(p) {
-    const next = plan(), k = `${p.name}|${next.map((L) => `${L.id}:${Math.round(L.weight)}:${L.jobs.map((j) => j.id)}`).join('|')}`;
+    const next = plan(), k = `${rootsN()}|${p.name}|${next.map((L) => `${L.id}:${Math.round(L.weight)}:${L.jobs.map((j) => j.id)}`).join('|')}`;
     if (k !== shape) {
       shape = k; const n = T.tasks.length, grew = 1 - Math.exp(-n / 45), old = new Map(shown === p.name ? limbs.map((L) => [L.id, L]) : []);
       limbs = next; byJob.clear(); for (const L of limbs) { for (const j of L.jobs) byJob.set(j.id, L); L.tag = L.bare ? null : tag('limb', L); if (old.get(L.id)?.tag) L.tag.classList.add('was'); }
-      const first = shown !== p.name; tree = scene.plant(limbs, limbs.flatMap((L) => L.jobs), { name: `p:${p.name}`, full: 0.34 + 0.66 * grew, size: 0.66 + 0.34 * grew, hold: first });
+      const first = shown !== p.name; tree = scene.plant(limbs, limbs.flatMap((L) => L.jobs), { name: `p:${p.name}`, full: 0.34 + 0.66 * grew, size: 0.66 + 0.34 * grew, roots: rootsN(), hold: first });
       tags.replaceChildren(...limbs.map((L) => L.tag).filter(Boolean), ...roots, trunk); return first;
     }
     next.forEach((L, i) => { const q = limbs[i]; q.t = L.t; q.ts = L.ts; q.name = L.name; if (q.tag && q.tag.firstChild.textContent !== label(q)) { q.tag.firstChild.textContent = label(q); q.tag.w = 0; } });

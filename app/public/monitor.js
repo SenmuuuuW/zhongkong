@@ -35,7 +35,7 @@ const evTime = (e) => (typeof e.t === 'number' ? e.t : new Date(e.t).getTime());
 const roleRef = (ref) => (ref?.id ? roleById(ref.id) || ref : null);
 const jobById = (id) => (id ? S.jobs.find((j) => j.id === id) : null) || null;
 const TASK_ST = { todo: '待开始', doing: '进行中', review: '待验收', done: '已完成', blocked: '已卡住' };
-const KIND_TEXT = { 'claude:consult': '出建议', 'codex:write': '写代码', 'codex:review': '审查', 'codex:read': '调研', 'gemini:plan': '出方案', 'gemini:copy': '看文案', 'gemini:ask': '咨询' };
+const KIND_TEXT = { 'claude:consult': '出建议', 'codex:write': '写代码', 'codex:review': '审查', 'codex:read': '调研', 'deepseek:write': '写代码', 'deepseek:review': '审查', 'deepseek:read': '调研', 'gemini:plan': '出方案', 'gemini:copy': '看文案', 'gemini:ask': '咨询' };
 // 按位子的干活方式说（接替的外派任务是别家坐上来，干的还是这个位子的活）
 const MODE_TEXT = { consult: '出建议', write: '写代码', review: '审查', read: '调研', plan: '出方案', copy: '看文案', ask: '咨询' };
 // 分工里一个人干的一段是哪种活（后台 /parts 的 part）。接替、重来、接着做要带上原本在干什么（mode），返工和审查要带第几次，见 partText

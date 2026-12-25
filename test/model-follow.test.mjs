@@ -110,6 +110,7 @@ test('parseClaudeModels、系列与版本算法、排序标注、模型展示名
   assert.equal(C.modelLabelFromId('claude-opus-5-6'), 'Opus 5.6');
   assert.equal(C.modelLabelFromId('claude-haiku-4-5-20251001'), 'Haiku 4.5');
   assert.equal(C.modelLabelFromId('gpt-6.3-astra'), 'GPT-6.3 Astra');
+  assert.equal(C.modelLabelFromId('deepseek-v4-pro'), 'DeepSeek V4 Pro');
   assert.equal(C.modelLabelFromId('gemini-4-neon-xhigh'), 'Gemini Neon（极高）');
   assert.equal(C.modelLabelFromId('gemini-helium-high'), 'Gemini Helium（高）');
 });

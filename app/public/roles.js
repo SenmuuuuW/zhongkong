@@ -14,7 +14,7 @@
     return catalogLoad;
   }
   const fallbackModels = (engine) =>
-    [...new Set(engine === 'claude' ? [S.models?.claude] : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : [S.models?.gemini])]
+    [...new Set(engine === 'claude' ? [S.models?.claude] : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : engine === 'deepseek' ? [S.models?.deepseekWrite, S.models?.deepseekReview] : [S.models?.gemini])]
       .filter(Boolean)
       .map((id) => ({ id, label: prettyModel(id) }));
   const engineModels = (engine) => catalog?.engines?.[engine]?.models || fallbackModels(engine);
@@ -63,17 +63,18 @@
   // 思考强度：按所选型号的 efforts 给；后台没给这个字段的（旧后台、名单里没有的型号）用下面的默认；给了空的就是这一款调不了，那一行收起
   const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
   const CODEX_EFFORTS = ['medium', 'high', 'xhigh', 'ultra'];
+  const DEEPSEEK_EFFORTS = ['low', 'high', 'max'];
   const EFFORT_TEXT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '极高', ultra: '最高' };
   const MODE_LABEL = { self: '项目经理兼任（直接做，不外派）', consult: '后台顾问（只读，单独跑）', write: '写代码（在隔离副本中修改，采纳后合并）', review: '审查（只读）', read: '调研、核查（只读）', plan: '独立出方案（只读）', copy: '文案和交互（只读）', ask: '咨询（只读）' };
   // Claude Code 职位平时由主控切换身份来做，模型在 Claude 桌面软件里选；只有被单独请进紧急会议时才按职位上的模型跑。
   // 在会议里由固定席位代表（模型按会议设置）或不参会的职位，职位上的模型用不到（名单在 app.js）
   const MEETING_FIXED = { has: (id) => MEETING_COVERED.has(id) || MEETING_NO_JOIN.has(id) };
   const isEngineOff = (e) => (window.teamSwitch ? window.teamSwitch.isEngineOff(e) : !!S.enginesOff?.[e] || S.pauses?.[e]?.window === 'off');
-  const hasEffortFor = (engine, mode) => engine === 'codex' || (engine === 'claude' && mode !== 'self');
+  const hasEffortFor = (engine, mode) => engine === 'codex' || engine === 'deepseek' || (engine === 'claude' && mode !== 'self');
   const effortListFor = (engine, modelId) => {
-    if (engine !== 'codex' && engine !== 'claude') return [];
+    if (engine !== 'codex' && engine !== 'deepseek' && engine !== 'claude') return [];
     const own = engineModels(engine).find((m) => m.id === modelId)?.efforts;
-    return Array.isArray(own) ? own : engine === 'codex' ? CODEX_EFFORTS : CLAUDE_EFFORTS;
+    return Array.isArray(own) ? own : engine === 'codex' ? CODEX_EFFORTS : engine === 'deepseek' ? DEEPSEEK_EFFORTS : CLAUDE_EFFORTS;
   };
   function defaultEffortFor(engine, modelId, cur, saved) {
     const list = effortListFor(engine, modelId);
@@ -95,7 +96,7 @@
   }
   function dispatchNoteFor(engine, mode) {
     const who = `派给它时，Yggdrasil 在后台用 ${S.engines?.[engine]?.label || ENGINE_NAME[engine] || engine} 跑${engine === 'claude' ? '这里选的模型' : ''}`;
-    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' ? '' : '它不能随便跑命令，写完由项目经理验收时跑测试。'}`;
+    if (mode === 'write') return `${who}，在隔离副本里改文件，采纳后才合并。${engine === 'codex' || engine === 'deepseek' ? '' : '它不能随便跑命令，写完由项目经理验收时跑测试。'}`;
     if (engine === 'claude' && ['read', 'consult', 'plan', 'copy', 'ask'].includes(mode)) {
       return `${who}，只读：看文件、能上网搜索，白名单里的网站能打开读全文，不改文件。`;
     }
@@ -506,9 +507,9 @@
     const cur = role ? snap.roles.find((x) => x.id === role.id) : null;
     // 点的是还没刷新的旧卡片、职位已经不在最新的表里了：照旧打开，保存时报「改过了」
     const gone = !!role && !cur;
-    const initEngine = ['codex', 'gemini', 'claude'].find((e) => !isEngineOff(e)) || 'claude';
-    const initModel = initEngine === 'codex' ? S.models?.codexReview || '' : initEngine === 'gemini' ? S.models?.gemini || '' : S.models?.claude || '';
-    const initEffort = initEngine === 'codex' ? 'xhigh' : initEngine === 'claude' ? 'high' : undefined;
+    const initEngine = ['codex', 'gemini', 'claude', 'deepseek'].find((e) => !isEngineOff(e)) || 'claude';
+    const initModel = initEngine === 'codex' ? S.models?.codexReview || '' : initEngine === 'deepseek' ? S.models?.deepseekReview || '' : initEngine === 'gemini' ? S.models?.gemini || '' : S.models?.claude || '';
+    const initEffort = initEngine === 'codex' ? 'xhigh' : initEngine === 'deepseek' ? 'high' : initEngine === 'claude' ? 'high' : undefined;
     const r = role
       ? { ...(cur || clean(role)) }
       : { id: 'r' + Math.random().toString(16).slice(2, 8), name: '', engine: initEngine, mode: 'read', model: initModel, ...(initEffort ? { effort: initEffort } : {}), color: COLORS[(S.roles.length + 3) % COLORS.length], desc: '' };
@@ -640,7 +641,7 @@
     const engine = h(
       'select',
       {},
-      Object.entries(ENGINE_NAME).map(([k, v]) => {
+      Object.entries(ENGINE_NAME).filter(([k]) => !neverOn(k) || k === r.engine).map(([k, v]) => {
         const off = isEngineOff(k);
         return h('option', { value: k, text: off ? `${v}（已停用）` : v, disabled: off && (isNew || k !== r.engine) });
       }),
@@ -788,7 +789,7 @@
     // 手动选择按工具的显示顺序列，自动换人的优先级由设置决定。
     // 停用的工具不能新选；但职位已经保存的 onLow 如果是停用的那家，仍列出来标「（已停用）」并保持选中，免得保存时悄悄清掉
     const savedOnLow = isNew ? '' : r.onLow || '';
-    const coverOrder = () => engineOrder.filter((e) => e !== r.engine);
+    const coverOrder = () => shownEngines().filter((e) => e !== r.engine);
     const coverTargets = () => coverOrder().filter((e) => !isEngineOff(e));
     const coverAct = (text, body) =>
       h('button', {

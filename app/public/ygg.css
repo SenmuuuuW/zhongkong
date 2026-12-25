@@ -21,6 +21,7 @@
   --accent-soft: rgba(217, 189, 116, 0.13);
   --claude: #e2723a;
   --codex: #2aa9bd;
+  --deepseek: #a9c0ff;
   --gemini: #8f78f0;
   --user: #d9bd74;
   --st-todo: #82908a;
@@ -99,6 +100,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .yg-head p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 5px 0 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
 .yg-tags { position: absolute; inset: 0; }
 .yg-tag { position: absolute; left: 0; top: 0; display: grid; gap: 1px; padding: 1px 5px; border: 0; background: none; white-space: nowrap; text-align: left; color: var(--ink2); text-shadow: 0 0 4px #060b0c, 0 0 10px #060b0c; transition: color 0.18s, opacity 0.25s; touch-action: none; cursor: pointer; }
+.yg-tag[hidden] { display: none; }
 .yg-tag b { font: 500 13.5px/1.4 var(--sans, inherit); }
 .yg-tag span { font-size: 12px; line-height: 1.35; color: var(--ink3); font-variant-numeric: tabular-nums; }
 .yg-tag span:empty { display: none; }
@@ -155,7 +157,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .yg-bar { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .yg-bar u { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: 3px; background: rgba(226, 236, 230, 0.10); overflow: hidden; }
 .yg-bar u::before { content: ""; display: block; width: var(--v); height: 100%; border-radius: 3px; background: var(--c); }
-.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--gemini); }
+.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--gemini); } .yg-bars.c3 { --c: var(--deepseek); }
 .yg-bar b { justify-self: end; font-weight: 600; color: var(--ink); } .yg-bar.hot b { color: #e58a7c; }
 .yg-bar time { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; }
 .yg-chips { display: flex; flex-wrap: wrap; gap: 2px 14px; }
@@ -185,7 +187,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .ov-empty { background: none; box-shadow: none; padding: 4px 2px; }
 .ob-page-tip { background: none; border-bottom: 1px solid var(--line); }
 .engine .ring .track { stroke: rgba(200, 228, 216, 0.12); }
-.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
+.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-deepseek: #a9c0ff; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
 .dec-list { gap: 0; }
 .dec-row.dec-row { background: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--line); padding: 13px 6px; }
 .dec-row.dec-row::before { display: none; }

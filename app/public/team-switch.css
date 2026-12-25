@@ -11,6 +11,8 @@
   border-bottom: 1px solid var(--line);
 }
 .ts-engines {
+  flex: 1 1 320px;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -423,6 +425,7 @@
   grid-template-columns: 1fr 0.75fr 1fr;
   width: 100%;
 }
+.ts-eng-seg:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }
 .ts-eng-seg button {
   display: flex;
   flex-direction: column;

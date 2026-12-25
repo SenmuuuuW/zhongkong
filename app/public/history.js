@@ -533,7 +533,7 @@
     };
     ui.project = sel('项目', 'project');
     ui.role = sel('职位', 'role');
-    ui.engine = sel('工具', 'engine', [h('option', { value: '', text: '全部工具' }), ...ENGINES.map(([v, t]) => h('option', { value: v, text: t }))]);
+    ui.engine = sel('工具', 'engine', [h('option', { value: '', text: '全部工具' }), ...ENGINES.filter(([v]) => !neverOn(v)).map(([v, t]) => h('option', { value: v, text: t }))]);
     ui.type = sel('事件类型', 'types', EVENT_TYPES.map(([v, t]) => h('option', { value: v, text: t })));
     ui.range = h('div', { class: 'seg hs-range', role: 'group', 'aria-label': '时间范围' }, RANGES.map(([v, t]) => h('button', { type: 'button', 'data-range': v, text: t, onclick: () => setF({ range: v }) })));
     let timer = null;

@@ -126,6 +126,7 @@ test('其他写法：带分身、最好是哪家、好几行话、花多少', ()
   assert.equal(parseFormation(builtin('探路')).plan.steps[0].do, 'scout');
   assert.equal(parseFormation(builtin('蜂群')).plan.steps[0].do, 'lead');
   assert.deepEqual(parseFormation(builtin('写审改')).plan.seats.map((s) => s.prefer), ['codex', 'claude']);
+  assert.equal(parseFormation(edit({ 14: '- 甲：写代码，最好是 DeepSeek Harness' })).plan.seats[0].prefer, 'deepseek');
   const { steps } = parseFormation(builtin('图纸')).plan;
   assert.deepEqual(steps.map((s) => [s.do, s.seats]), [['plan', ['reader']], ['ok', []], ['write', ['writer']]]);
   assert.match(steps[0].say, /^写给不懂代码的人看.*\n有歧义的地方.*建议。$/);

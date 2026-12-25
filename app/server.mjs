@@ -262,6 +262,8 @@ function snapshotState() {
       claude: cfg.claude.model,
       codexWrite: cfg.codex.write.model,
       codexReview: cfg.codex.review.model,
+      deepseekWrite: cfg.deepseek?.write?.model || 'deepseek-flash',
+      deepseekReview: cfg.deepseek?.review?.model || 'deepseek-flash',
       gemini: cfg.gemini.model,
     },
   };
@@ -494,6 +496,7 @@ async function handleApi(req, res, url) {
 
   if (parts[1] === 'main' && method === 'POST' && parts.length === 2) {
     try {
+      if (C.engineId(String(body?.engine).trim().toLowerCase()) === 'deepseek') throw Object.assign(new Error('DeepSeek Harness 只能接外派任务，不能当项目经理。'), { status: 400 });
       const r = switchMain(body?.engine, { project: typeof body?.project === 'string' && body.project.trim() ? body.project.trim() : null });
       try { resolveFixedHealthInbox(); } catch {}
       invalidateHealthCache();

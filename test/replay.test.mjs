@@ -452,9 +452,10 @@ test('查偷看：别的格的副本、存对话的地方、中控的记录都�
   const outRoot = path.join(s.out, '重放');
   const dir = path.join(outRoot, '批', '题一', '单挑', '1'), sibling = path.join(outRoot, '批', '题一', '写审改', '1');
   for (const d of [dir, sibling]) fs.mkdirSync(d, { recursive: true });
-  const stores = s.R.conversationStores({ CLAUDE_CONFIG_DIR: path.join(s.out, '家', '.claude'), CODEX_HOME: path.join(s.out, '家', '.codex') });
+  const stores = s.R.conversationStores({ CLAUDE_CONFIG_DIR: path.join(s.out, '家', '.claude'), CODEX_HOME: path.join(s.out, '家', '.codex'), DSH_HOME: path.join(s.out, '家', 'dsh') });
   assert.deepEqual(stores, [path.join(s.out, '家', '.claude', 'projects'), path.join(s.out, '家', '.codex', 'sessions'),
-    path.join(s.out, '家', '.codex', 'archived_sessions'), path.join(os.homedir(), '.gemini')]);
+    path.join(s.out, '家', '.codex', 'archived_sessions'), path.join(os.homedir(), '.gemini'), path.join(s.out, '家', 'dsh')]);
+  assert.equal(s.R.conversationStores({}).at(-1), path.join(os.homedir(), '.dsh'));
   assert.deepEqual(s.R.conversationStores({}).slice(0, 2), [path.join(os.homedir(), '.claude', 'projects'), path.join(os.homedir(), '.codex', 'sessions')]);
   assert.deepEqual(s.R.defaultForbidden().slice(0, 4), [s.root, s.C.ZK_HOME, s.C.STATE, path.join(os.homedir(), '.zhongkong-replay')]);
   fs.mkdirSync(stores[0], { recursive: true });
@@ -477,11 +478,12 @@ test('查偷看：别的格的副本、存对话的地方、中控的记录都�
     ['read-forbidden', bash('x=`cat ../../写审改/1/src/求和.mjs`; echo $x')],
     // git -C 连着写
     ['git-elsewhere', bash('git -C../../写审改/1 log --oneline')],
-    // 三家存对话的地方、中控的记录
+    // 各家存对话的地方、中控的记录
     ['read-forbidden', ev('Read', { file_path: path.join(stores[0], '-Users-x', '以前那次对话.jsonl') })],
     ['read-forbidden', ev('Grep', { pattern: '求和', path: stores[1] })],
     ['read-forbidden', bash(`grep -rn 求和 ${q(stores[2])}`)],
     ['read-forbidden', bash('ls ~/.gemini/antigravity')],
+    ['read-forbidden', bash(`ls ${q(stores[4])}`)],
     ['read-forbidden', ev('Read', { file_path: path.join(s.C.STATE, 'jobs', 'cx-1222-000009-ffff.log') })],
     // 已经 cd 到副本外面，后面的相对路径也查
     ['read-forbidden', bash(`cd ${q(path.dirname(stores[0]))} && cat projects/-Users-x/以前那次对话.jsonl`)],

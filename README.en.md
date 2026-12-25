@@ -255,6 +255,7 @@ You’ll need:
 - A Mac, or a Windows 10 1809 (Build 17763) / Windows 11 PC (Windows support is currently in **beta**, runs natively without WSL).
 - The [Claude desktop app](https://claude.com/download) and a Claude subscription. Claude Code plays the project manager.
 - Codex (sign in with ChatGPT) is recommended. Antigravity (sign in with Google) works too, but read “Could my account get suspended?” in the FAQ below first. You can start without them: later, click “成员” (Members) at the top right, then “安装” (Install) next to either one, and it switches on once you’ve signed in.
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`, DeepSeek’s own coding tool) works too. It’s pay-as-you-go, so it stays off until you open the “团队” (Team) page, click “打开” (Turn on) and give it a role. It takes jobs; it can’t be the project manager.
 
 ### Mac
 

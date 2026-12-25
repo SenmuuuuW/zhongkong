@@ -8,6 +8,8 @@
   const MOODS = { 轻松: 'easy', 平稳: 'calm', 忙碌: 'busy', 心疼: 'ouch' };
   // 图表里三家工具的顺序和配色固定（配色在 report.css 的 --rp-claude 等变量里，深浅色各一组）
   const ENGS = Object.entries(ENGINE_NAME);
+  // DeepSeek Harness 要用户自己打开：这几天没用过它，图例和提示里就不提
+  const engsIn = (rows) => ENGS.filter(([k]) => k !== 'deepseek' || rows.some((b) => b[k] > 0));
   const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   const K = {
     daily: { prev: '前一天', next: '后一天', cmp: '前一天', word: '当日', emptyMain: '还没有日报', emptySub: '每天早上会自动整理前一天的用量，明早再来看。' },
@@ -37,8 +39,8 @@
     // 旧报表里的工具名也要补空格，保留当时的原文。
     return text
       .replace(/(?<![A-Za-z0-9_.\-:])[1-9]\d{4,}(?![A-Za-z0-9_.\-:%％年月日点万亿])(?!\s+[万亿%％])/g, (m) => fmt(Number(m)))
-      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|Antigravity|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
-      .replace(/(?<![A-Za-z])(Claude Code|Codex|Antigravity|Claude|Gemini)([\u4e00-\u9fff])/g, '$1 $2')
+      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|Antigravity|DeepSeek Harness|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
+      .replace(/(?<![A-Za-z])(Claude Code|Codex|Antigravity|DeepSeek Harness|Claude|Gemini)([\u4e00-\u9fff])/g, '$1 $2')
       .replace(/([\u4e00-\u9fff])(\d)/g, '$1 $2')
       .replace(/(\d[%％]?)([\u4e00-\u9fff])/g, '$1 $2');
   }
@@ -213,7 +215,7 @@
       const b = rows[i];
       const d = new Date(b.t);
       const head = kind === 'daily' ? `${pad(d.getHours())}:00–${pad(d.getHours() + 1)}:00` : `${md(b.t)} ${WEEK[d.getDay()]}`;
-      placeTip(tip, [h('div', { class: 't', text: head }), ENGS.map(([k, name]) => tipRow(k, name, fmt(b[k] || 0))), h('div', { class: 'row sum' }, h('i'), h('span', { text: '合计' }), h('b', { text: fmt(tot[i]) }))], padL + band * i + band / 2, bw / 2 + 4, Math.min(y(tot[i]), padT + plotH - 60) - 8, W, H);
+      placeTip(tip, [h('div', { class: 't', text: head }), engsIn(rows).map(([k, name]) => tipRow(k, name, fmt(b[k] || 0))), h('div', { class: 'row sum' }, h('i'), h('span', { text: '合计' }), h('b', { text: fmt(tot[i]) }))], padL + band * i + band / 2, bw / 2 + 4, Math.min(y(tot[i]), padT + plotH - 60) - 8, W, H);
     }
     // 命中区是整条竖带（比柱子宽、连着横轴），不用对准柱子
     rows.forEach((_, i) => {
@@ -585,7 +587,7 @@
     const any = (r.series || []).some((b) => ENGS.some(([k]) => b[k] > 0));
     return card(
       r.kind === 'daily' ? '各时段用量' : '每天用量',
-      any ? legend(ENGS.map(([k, name]) => [k, name])) : null,
+      any ? legend(engsIn(r.series || []).map(([k, name]) => [k, name])) : null,
       any ? chartHost((host, w) => drawColumns(host, w, r)) : h('p', { class: 'rp-none', text: r.kind === 'daily' ? '这一天没有各时段用量记录' : '这 7 天没有每天用量记录' }),
       caption(r, 'by_time'),
     );

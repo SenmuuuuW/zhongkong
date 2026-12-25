@@ -1,6 +1,6 @@
 'use strict';
 // 「阵型」页的树：选一种阵型，丝就重新编成它的样子（形状在 ygg-shape.js，编的人是 ygg-scene.js 的 knit）。
-//   看：从下往上就是先后，谁上场写在那一截丝旁边。根还是三家 AI，丝从谁家的根长上来，就是谁在做。
+//   看：从下往上就是先后，谁上场写在那一截丝旁边。根还是那几家 AI，丝从谁家的根长上来，就是谁在做。
 //   亮：平时不发光。台上有一局在走，光才从根往上走，走到哪一步就亮到哪；等你点头停在那个口子上，亮金色；没做成的发红。
 //   叶子：一片是用它走完的一局。没用过的就没有叶子。单挑那棵长的是你以前派过的每一件活，返工过的是黄叶（数在 track.js）。
 //   换：底下一排小图，点哪个长哪个。
@@ -8,7 +8,7 @@
 (() => {
   const home = window.yggHome, scene = window.yggScene, shape = window.yggShape;
   if (!home?.ok || !shape) return;
-  const { el, button, ENGS } = home.parts, { num, words, stepsOf, clonesOf } = window.runsView;
+  const { el, button, ENGS, rootsN } = home.parts, { num, words, stepsOf, clonesOf } = window.runsView;
   const root = document.documentElement, app = document.querySelector('.app'), roomy = matchMedia('(min-width: 1040px)');
   const layer = el('div'); layer.id = 'yggForm';
   const say = el('h1', 'yg-say'), sub = el('p'), more = el('div', 'yf-more'), own = el('section', 'yf-own'), head = el('header', 'yg-head', say, sub, more), tags = el('div', 'yg-tags'), dock = el('nav', 'yf-dock');
@@ -95,14 +95,14 @@
     const { plan, run, name, cast } = v, of = run?.plan?.length ? { steps: run.plan.filter(Boolean), stops: plan?.stops || {} } : plan;
     if (!of?.steps?.length) return false;
     const items = Math.max(0, ...cast.map((c) => num(c.item))), clones = run ? Math.max(0, ...stepsOf(run).map((s) => clonesOf(s).length)) : 0, lanes = of.steps.find((s) => s.do === 'race')?.seats || [], won = run ? lanes.findIndex((s) => cast.some((c) => c.do === 'race' && c.seat === s && c.picked)) : -1;
-    const past = run ? null : track(), leaves = past ? past.past.length : Math.min(120, v.done), k = JSON.stringify([name, run?.id, of, items, clones, won, leaves, past && [past.project, past.redone, past.past[0]?.id], cast.map((c) => [c.seat, c.eng])]);
+    const past = run ? null : track(), leaves = past ? past.past.length : Math.min(120, v.done), k = JSON.stringify([rootsN(), name, run?.id, of, items, clones, won, leaves, past && [past.project, past.redone, past.past[0]?.id], cast.map((c) => [c.seat, c.eng])]);
     if (k !== key) {
       key = k; lit = ''; sh = shape.of(of, { items, clones: Math.max(clones, 3), won: Math.max(0, won) });
       const boss = sh.groups.find((g) => g.main && !g.lost) || sh.groups[0];
       for (const g of sh.groups) { g.eng = engOf(g.seat); g.airy = sh.bands.some((b) => b.kind === 'cage') && g.main ? 0.62 : 0; g.jobs = Array.from({ length: g.main ? 14 : 7 }, (_, i) => ({ id: `lit:${g.id}:${i}`, eng: g.eng, quiet: true })); }
       if (past) boss.jobs.push(...past.past.map((p, i) => ({ id: `past:${p.id}`, eng: boss.eng, leaf: true, dry: !!p.redone, set: window.trackView.sizes.indexOf(p.size), tone: 1 - 0.62 * (i / Math.max(1, leaves)), past: p }))); // 新的亮一点，老的沉下去
       else boss.jobs.push(...Array.from({ length: leaves }, (_, i) => ({ id: `leaf:${i}`, eng: boss.eng, leaf: true, tone: 0.45 + 0.5 * (i / Math.max(1, leaves)) })));
-      tree = kept.get(k); if (tree) { sh = tree.sh; for (const s of tree.strands) tree.info[s.i * 4 + 3] = 1.05; } else { tree = scene.knit(sh.groups, { name: `f:${name}`, hold: true }); tree.sh = sh; kept.set(k, tree); if (kept.size > 14) kept.delete(kept.keys().next().value); }
+      tree = kept.get(k); if (tree) { sh = tree.sh; for (const s of tree.strands) tree.info[s.i * 4 + 3] = 1.05; } else { tree = scene.knit(sh.groups, { name: `f:${name}`, roots: rootsN(), hold: true }); tree.sh = sh; kept.set(k, tree); if (kept.size > 14) kept.delete(kept.keys().next().value); }
       labels = []; layer.classList.remove('in');
     }
     return true;
@@ -167,7 +167,7 @@
       list.forEach((q, i) => { q.y = Math.min(q.y, i ? list[i - 1].y - q.t.h - 10 : floor - q.t.h); });
       for (let i = list.length - 1, roof = 60; i >= 0; i -= 1) { const q = list[i]; q.x = Math.min(wide - q.t.w - 10, Math.max(12, q.x)); if (q.x < hw && q.y < hh) roof = Math.max(roof, hh); q.y = Math.max(q.y, roof); roof = q.y + q.t.h + 8; q.t.style.transform = `translate(${q.x.toFixed(1)}px,${q.y.toFixed(1)}px)`; }
     }
-    roots.forEach((t, i) => { size(t); const p = scene.project(tree.feet[i]); t.style.transform = `translate(${Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)).toFixed(1)}px,${Math.min(floor - t.h, p[1] - b.top + 2).toFixed(1)}px)`; });
+    roots.forEach((t, i) => { t.hidden = !tree.feet[i]; if (t.hidden) return; size(t); const p = scene.project(tree.feet[i]); t.style.transform = `translate(${Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)).toFixed(1)}px,${Math.min(floor - t.h, p[1] - b.top + 2).toFixed(1)}px)`; });
   };
   roots = ENGS.map((k) => { const t = el('div', 'yg-tag yg-root', el('b', '', ENGINE_NAME[k])); t.onpointerenter = () => { if (scene.tree === tree) scene.focus({ kind: 'root', eng: ENGS.indexOf(k) }); }; t.onpointerleave = () => point(null); return t; });
 
