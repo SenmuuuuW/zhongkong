@@ -168,7 +168,7 @@
     const see = button(`btn small ${must ? 'primary' : ''}`, '看改动', async () => { const t = await showDiff(job); if (t) { did[run.id] = { ...did[run.id], seen: t, err: '' }; paint(); window.yggProject?.sync(true); } });
     const take = button(`btn small ${must ? '' : 'primary'}`, d.busy === 'adopt' ? '正在收…' : '收下', () => reap(run, 'adopt')); take.disabled = must || !!d.busy; if (must) take.title = '先看一眼改动';
     const drop = button('btn small', d.busy === 'discard' ? '正在清…' : '不要', async () => { if (await confirmDlg('不要这一局的改动？', `${w.title}\n改动会丢掉，找不回来，任务还在。`, '不要了', true)) reap(run, 'discard'); }); drop.disabled = !!d.busy;
-    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop), run.canMatch ? views.formations.doubt({ vs: { from: run.id }, project: run.project, taskId: run.taskId, title: w.title }) : null);
+    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop), run.canMatch || job.odds ? views.formations.doubt({ vs: run.canMatch ? { from: run.id } : null, odds: job.odds, project: run.project, taskId: run.taskId, title: w.title }) : null);
   }
   async function reap(run, kind) {
     if (did[run.id]?.busy) return; const seen = did[run.id]?.seen; did[run.id] = { seen, busy: kind }; paint(); window.yggProject?.sync(true);

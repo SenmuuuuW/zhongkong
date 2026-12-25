@@ -109,8 +109,13 @@ window.formationOpen = (host) => {
       const ask = !told && total > 0 && passed === total ? '自动验收过了。收之前，这几处还要你看一眼：' : '收之前，这几处要你看一眼：';
       const drop = dropText(run);
       // 做好的单挑：不放心就补一份来比，这份不用重做
-      const doubt = enabled && run.canMatch && host.compare
-        ? { say: `这份不用重做，再补一份来比。${host.soloSaid(run.project)}`, btn: { key: 'compare', text: '再来一份比比', off: !!busy, go: () => host.compare(run) } }
+      const can = enabled && run.canMatch && host.compare;
+      const past = window.trackView?.say(job?.odds); // 同样大小的活以前怎么样，有数就先说它
+      const doubt = can || past
+        ? {
+          call: past?.call || '', head: past?.head || '不放心？', say: past?.text || `这份不用重做，再补一份来比。${host.soloSaid(run.project)}`,
+          btn: can ? { key: 'compare', text: past?.call === 'take' ? '还是想比比' : '再来一份比比', off: !!busy, go: () => host.compare(run) } : null,
+        }
         : null;
       return {
         id, job: job?.id, error, list, mark: must ? 'warn' : 'ok', more: drop && `收下以后，${drop}。`, doubt,
@@ -149,7 +154,7 @@ window.formationOpen = (host) => {
       v.beside ? h('div', { class: 'fm-acts-row' }, btns, say) : say,
       v.list?.length ? h('ul', { class: 'run-look' }, v.list.map((x) => h('li', { text: x }))) : null,
       !v.beside && btns.length ? h('div', { class: 'fm-acts-row' }, btns) : null,
-      v.doubt ? h('div', { class: 'fm-doubt' }, h('p', {}, h('b', { text: '不放心？' }), v.doubt.say), btnEl(v.doubt.btn)) : null,
+      v.doubt ? h('div', { class: 'fm-doubt' }, h('p', {}, h('b', { class: v.doubt.call ? `tk-call ${v.doubt.call}` : null, text: v.doubt.head }), v.doubt.say), v.doubt.btn ? btnEl(v.doubt.btn) : null) : null,
       v.more ? h('p', { text: v.more }) : null,
       v.error ? h('p', { class: 'form-error', role: 'alert', text: v.error }) : null,
     ];

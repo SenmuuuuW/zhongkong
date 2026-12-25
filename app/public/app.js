@@ -2452,7 +2452,7 @@ function prettyLog(raw) {
 // 做完的写代码的活：不放心，能再补一份来比。能不能比在 /api/state 的那份单子上（vs），单张读回来的没有
 function jobDoubt(id) {
   const j = S.jobs.find((x) => x.id === id);
-  return j?.vs ? views.formations?.doubt({ vs: j.vs, project: j.project, taskId: j.taskId, title: jobTask(j)?.title || j.title }) : null;
+  return j?.vs || j?.odds ? views.formations?.doubt({ vs: j.vs, odds: j.odds, project: j.project, taskId: j.taskId, title: jobTask(j)?.title || j.title }) : null;
 }
 async function renderJobDetail() {
   const id = openJobId;

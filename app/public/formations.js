@@ -65,6 +65,7 @@
           seats: d.seats || {},
           runs: d.runs.filter((r) => r?.id),
           totals: d.totals || {},
+          tracks: (Array.isArray(d.tracks) ? d.tracks : []).filter((t) => t?.project && t.total > 0 && Array.isArray(t.sizes) && Array.isArray(t.past)),
         };
         keepHard(d.formations);
         if (waiting === due) waiting = null; // 开好以后才去读的，有没有它都不用再等
@@ -289,7 +290,7 @@
     }
     drawList(sheet ? null : run);
     drawScore();
-    window.yggForm?.update({ box, name, plan, run, sheet, cast: sheet ? [] : castOf(plan, run), done: num(d.totals[name]?.done), formations: d.formations, totals: d.totals, versus: match?.tally?.(name) || null, exam: window.formationRecord?.view()?.batch || null });
+    window.yggForm?.update({ box, name, plan, run, sheet, cast: sheet ? [] : castOf(plan, run), done: num(d.totals[name]?.done), formations: d.formations, totals: d.totals, tracks: d.tracks, versus: match?.tally?.(name) || null, exam: window.formationRecord?.view()?.batch || null });
   }
 
   // 还没读到、没读到

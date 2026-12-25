@@ -953,16 +953,20 @@ window.formationMatch = (host) => {
     choose(id);
   }
   // 做完的活下面那一句：单子详情、任务面板、树上的卡片共用。能不能比是后台说的：vs 是 { from } 能拿来比，{ match, on } 已经拿去比了
-  function doubt({ vs, ...work }) {
-    if (!vs) return null;
-    const row = (say, text, go) => h('div', { class: 'fm-doubt' }, h('p', {}, say), h('button', { class: 'btn small', type: 'button', 'data-fold': `doubt:${vs.from || vs.match}`, text, onclick: go }));
+  // odds 是后台翻老账得来的：同样大小的活以前怎么样。有话说就说它，没有才问一句「不放心？」
+  function doubt({ vs, odds, ...work }) {
+    const told = vs?.match ? null : window.trackView?.say(odds);
+    if (!vs && !told) return null;
+    const row = (say, text, go, cls = 'btn small') => h('div', { class: 'fm-doubt' }, h('p', {}, say), text ? h('button', { class: cls, type: 'button', 'data-fold': `doubt:${vs.from || vs.match}`, text, onclick: go }) : null);
+    const lead = told && [h('b', { class: `tk-call ${told.call}`, text: told.head }), told.text];
+    if (!vs) return row(lead);
     if (vs.match) return row(vs.on ? '正在补另一份来比，比完再收。' : '比完了，去成绩单上收赢的那份。', '看成绩单', () => see(vs.match));
-    return row([h('b', { text: '不放心？' }), `这份不用重做，再补一份来比。${soloSaid(work.project)}`], '再来一份比比', async () => {
+    return row(lead || [h('b', { text: '不放心？' }), `这份不用重做，再补一份来比。${soloSaid(work.project)}`], told?.call === 'take' ? '还是想比比' : '再来一份比比', async () => {
       const bad = await host.ready();
       if (bad) return toast(bad, true);
       from = '';
       openFrom(workOf({ vs, ...work }));
-    });
+    }, told?.call === 'take' ? 'link' : undefined);
   }
 
   $('fmMatchBtn').addEventListener('click', () => open());
