@@ -394,14 +394,14 @@ test('模型列表：停用的那家只看版本号、不查名单，沿用上�
   fs.writeFileSync(agy + '.models', 'gemini-5-argon-high\tGemini 5 Argon (High)\n');
   const off = await M.ensureFreshModels({ force: true });
   assert.equal(asked(), 1);
-  assert.deepEqual([off.gemini, off.versions.gemini, off.errors, off.skipped], [before.gemini, '1.5.21', {}, ['gemini']]);
+  assert.deepEqual([off.gemini, off.versions.gemini, off.errors, off.skipped], [before.gemini, '1.5.21', {}, ['deepseek', 'gemini']]);
   assert.equal(M.isModelListCurrent(off, 'gemini', f.C.loadConfig()), false, '这次没查，不能当成最新的');
   assert.deepEqual(await M.ensureFreshModels(), off, '停用期间不反复查另外两家');
 
   T.engineOn('gemini');
   const on = await M.ensureFreshModels();
   assert.equal(asked(), 2);
-  assert.deepEqual([on.gemini.map((m) => m.id), on.skipped], [['gemini-5-argon-high'], undefined]);
+  assert.deepEqual([on.gemini.map((m) => m.id), on.skipped], [['gemini-5-argon-high'], ['deepseek']]);
   assert.deepEqual(f.C.readJSON(file), on);
 });
 

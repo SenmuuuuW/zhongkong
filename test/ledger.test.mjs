@@ -134,19 +134,19 @@ test('归属三档、点名平分余数给第一件、整轮无任务记 none、
   assert.deepEqual(ledger.tasks.t1, {
     total: 85, cached: 5,
     parts: { main: 60, first: 25, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 60, codex: 25, gemini: 0 },
+    engines: { claude: 60, codex: 25, gemini: 0, deepseek: 0 },
     inferred: 40, jobs: 1, unmetered: 0, running: 0,
   });
   assert.deepEqual(ledger.tasks.t2, {
     total: 12, cached: 0,
     parts: { main: 12, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 12, codex: 0, gemini: 0 },
+    engines: { claude: 12, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 7, jobs: 0, unmetered: 0, running: 0,
   });
   assert.deepEqual(ledger.tasks.t3, {
     total: 10, cached: 0,
     parts: { main: 10, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 10, codex: 0, gemini: 0 },
+    engines: { claude: 10, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 5, jobs: 0, unmetered: 0, running: 0,
   });
 
@@ -230,13 +230,13 @@ test('分两次 sync 与一次 sync 结果完全一致（含中文按字节定�
   assert.deepEqual(two.L.readTaskLedger('甲').tasks.t1, {
     total: 21, cached: 0,
     parts: { main: 21, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 21, codex: 0, gemini: 0 },
+    engines: { claude: 21, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 3, jobs: 0, unmetered: 0, running: 0,
   });
   assert.deepEqual(two.L.readTaskLedger('甲').tasks.t2, {
     total: 11, cached: 0,
     parts: { main: 11, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 11, codex: 0, gemini: 0 },
+    engines: { claude: 11, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 2, jobs: 0, unmetered: 0, running: 0,
   });
 
@@ -337,7 +337,7 @@ test('五段判断、jobMetering 续接去重、Codex 扣缓存、无计量与�
     total: 139,
     cached: 69,
     parts: { main: 0, first: 35, review: 40, redo: 32, failed: 32 },
-    engines: { claude: 12, codex: 107, gemini: 20 },
+    engines: { claude: 12, codex: 107, gemini: 20, deepseek: 0 },
     inferred: 0,
     jobs: 7,
     unmetered: 1,
@@ -620,13 +620,13 @@ test('同一条消息的两行之间夹 tool_result 的 user 记录，正好在�
   assert.deepEqual(two.L.readTaskLedger('甲').tasks.t1, {
     total: 17, cached: 0,
     parts: { main: 17, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 17, codex: 0, gemini: 0 },
+    engines: { claude: 17, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 2, jobs: 0, unmetered: 0, running: 0,
   });
   assert.deepEqual(two.L.readTaskLedger('甲').tasks.t2, {
     total: 11, cached: 0,
     parts: { main: 11, first: 0, review: 0, redo: 0, failed: 0 },
-    engines: { claude: 11, codex: 0, gemini: 0 },
+    engines: { claude: 11, codex: 0, gemini: 0, deepseek: 0 },
     inferred: 2, jobs: 0, unmetered: 0, running: 0,
   });
 });

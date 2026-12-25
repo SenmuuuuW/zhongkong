@@ -5,7 +5,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { api, fixture, until, writeCommand } from './fixture.mjs';
+import { OPTIONAL_OFF, api, fixture, until, writeCommand } from './fixture.mjs';
 import { openUrl, resolveCommand } from '../lib/platform.mjs';
 
 const keys = ['claude', 'codex', 'gemini'];
@@ -114,7 +114,7 @@ test('三家没装、没登录时只停用两家，检查后恢复原职位，�
     assert.equal(check.steps.claude, false);
     assert.doesNotMatch(C.readText(file) + JSON.stringify(check), secret);
     for (const key of keys) assert.ok(check.engines[key].fix.command);
-    assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'gemini']);
+    assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'deepseek', 'gemini']);
     for (const key of ['codex', 'gemini']) assert.equal(C.enginesOff()[key].auto, state);
     assert.ok(C.loadRoles().every((r) => r.engine === 'claude'));
     // 自动停用不往「团队方案」里存东西，侧边栏照实写缺什么
@@ -128,7 +128,7 @@ test('三家没装、没登录时只停用两家，检查后恢复原职位，�
     await S.checkSetup();
     set();
     assert.deepEqual(states(await S.checkSetup()), all('ready'));
-    assert.deepEqual(C.enginesOff(), {});
+    assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
     assert.deepEqual(C.loadRoles(), before);
     assert.ok(!(await request('/api/state')).body.health.some((p) => p.id === 'setup'));
   }
@@ -186,7 +186,7 @@ test('有成功外派记录的不自动停用，归档动态里的成功记录�
   fs.renameSync(C.EVENTS, C.EVENTS + '.old');
   set({ codex: 'missing', gemini: 'signed-out' });
   assert.deepEqual(states(await S.checkSetup()), ['ready', 'missing', 'signed-out']);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
 });
 
 test('手动停用不自动开，手动启用后不再自动关，重启和轮换记录后也记得', async (t) => {
@@ -206,11 +206,11 @@ test('手动停用不自动开，手动启用后不再自动关，重启和轮�
   assert.equal(on.code, 200);
   fs.renameSync(C.EVENTS, path.join(C.STATE, 'events-202611121200.jsonl'));
   zk(['setup', '--check']);
-  assert.deepEqual(Object.keys(C.enginesOff()), ['gemini']);
+  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['deepseek', 'gemini']);
   zk(['engine', 'on', 'gemini']);
   set({ codex: 'signed-out', gemini: 'missing' });
   await S.checkSetup();
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
 });
 
 test('停用着的不查登没登录：账号被停用的、手动停用的只看版本号，明明登录着也不会自动启用；点启用换回来、收起待处理，之后照常查', async (t) => {
@@ -250,7 +250,7 @@ test('停用着的不查登没登录：账号被停用的、手动停用的只�
 
   const request = await api(f);
   for (const engine of ['gemini', 'codex']) assert.equal((await request('/api/engines/on', 'POST', { engine })).code, 200);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   assert.deepEqual(C.loadRoles(), before);
   assert.equal(told(), 0);
   assert.equal(S.setupCheckDue(later), true);
@@ -268,7 +268,7 @@ test('没登录又停用着的：手动停用的照常查，登录好了认得�
   C.saveJob({ id: 'gm-old', kind: 'gemini', status: 'done', started: '2022-01-01' });
   set({ codex: 'signed-out', gemini: 'signed-out' });
   assert.deepEqual(states(await S.checkSetup()), ['ready', 'signed-out', 'signed-out']);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   T.engineOff('gemini');
   T.suspendEngine('codex', { reason: '说账号被停用了', said: 'account_deactivated', appeal: null }, { notify() {} });
   const off = C.enginesOff();
@@ -305,10 +305,10 @@ test('只有 Claude Code：命令行检查、系统检查只提示、写代码�
   const request = await api(f);
   const st = (await request('/api/state')).body;
   assert.ok(st.roles.filter((r) => r.mode === 'write').every((r) => r.engine === 'claude'));
-  assert.deepEqual(Object.keys(st.enginesOff).sort(), ['codex', 'gemini']);
+  assert.deepEqual(Object.keys(st.enginesOff).sort(), ['codex', 'deepseek', 'gemini']);
   assert.ok(!st.health.some((p) => p.id === 'setup'));
   const checks = (await request('/api/history/health')).body.checks;
-  const check = checks.find((c) => c.title === '三家能不能用');
+  const check = checks.find((c) => c.title === '各家能不能用');
   assert.equal(check.ok, true);
   assert.match(check.detail, /chatgpt\.com\/codex\/install\.(?:sh|ps1).*antigravity\.google/);
   assert.equal(checks.find((c) => c.key === 'unassigned').ok, true);
@@ -542,7 +542,7 @@ test('自动停用原因随检查更新：missing → signed-out 不改职位、
 
   set({ codex: 'ready' });
   await S.checkSetup();
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   assert.deepEqual(C.loadRoles(), before);
 
   // 手动停用（无 auto）或已启用的，更新自动停用原因时不动

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
+import { OPTIONAL_OFF, codexReviewAndResearch, api, fixture, until, writeCommand } from './fixture.mjs';
 
 // 这台机器上真实的 Codex 会话记录不能影响测试
 process.env.CODEX_HOME = path.join(os.tmpdir(), `zk-test-no-codex-${process.pid}`);
@@ -100,12 +100,12 @@ test('停用 Codex：按干活方式换到别家，项目经理兼任的不动�
   const dry = T.engineOff('codex', { dryRun: true });
   assert.deepEqual(dry.changed.map((c) => c.id).sort(), ['backend', 'cfo', 'checker', 'writer2']);
   assert.equal(C.rolesVersion(), version);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   assert.equal(fs.existsSync(T.PLANS_FILE), false);
   const dryOut = f.zk(['engine', 'off', 'codex', '--dry-run']);
   assert.match(dryOut, /停用 Codex 会换这些职位/);
   assert.match(dryOut, /后端大师：Codex · .+ \/ xhigh → Claude Code · Opus 5\.5 \/ xhigh/);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
 
   // 真停用（走命令行）
   const out = f.zk(['engine', 'off', 'codex']);
@@ -388,7 +388,7 @@ test('启用：没手动改过的换回原来的，改过的和删掉的跳过�
   for (const id of ['backend', 'reviewer', 'cfo']) assert.deepEqual(pick(role(C, id)), pick(original.find((x) => x.id === id)), id);
   assert.equal(role(C, 'backend').onLow, 'claude', '「额度快用完时」补回来了');
   assert.equal(role(C, 'checker').engine, 'gemini', '手动改过的不动');
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   assert.equal(P.pauseState('codex').paused, false);
   const backup = T.listPlans()[0];
   assert.deepEqual([backup.name, backup.auto, backup.id], ['启用 Codex 之前', 'before-apply', r.plan]);
@@ -402,7 +402,7 @@ test('启用：没手动改过的换回原来的，改过的和删掉的跳过�
   assert.match(out, /已启用 Codex。职位保持现在的分工。/);
   assert.doesNotMatch(out, /自动存成了/);
   assert.equal(role(C, 'backend').engine, 'claude');
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   assert.equal(T.listPlans().length, plansBefore);
   T.engineOff('codex');
   assert.equal(T.engineOn('codex', { restore: false }).backup, null);
@@ -433,7 +433,7 @@ test('连着停用两家再启用：两次换人连成一条，不管先启用�
     else assert.deepEqual([role(C, 'sage').engine, role(C, 'backend').engine], ['claude', 'gemini']);
     T.engineOn(order[1]);
     assert.deepEqual(snapshot(), original, order.join(' → '));
-    assert.deepEqual(C.enginesOff(), {});
+    assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
   }
 
   // 换回的设置用的那家还停着：按换人规则换到开着的家，记进那家的停用记录，以后启用它时再换回
@@ -501,7 +501,7 @@ test('账号被停用：停用这一家、换掉它的职位、放一条待处�
   // 用户点「启用」
   assert.deepEqual(T.engineOn('gemini').restored.map((c) => c.id), ids);
   assert.deepEqual(snapshot(), original);
-  assert.deepEqual([C.enginesOff(), C.listInbox()], [{}, []]);
+  assert.deepEqual([C.enginesOff(), C.listInbox()], [OPTIONAL_OFF, []]);
   // 启用以后又失败：再停用、再放一条、再通知一次
   assert.equal(suspend().off, true);
   assert.equal(notices.length, 2);
@@ -543,7 +543,7 @@ test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它�
   const claude = { reason: SUSPENDED.reason, said: "Your account is on hold and can't use Claude Code.", appeal: 'https://claude.ai/restricted' };
   const now = Date.now();
   const r = T.suspendEngine('claude', claude, { job: 'cc-1', now, notify });
-  assert.deepEqual([r.off, r.changed, C.enginesOff()], [false, [], {}]);
+  assert.deepEqual([r.off, r.changed, C.enginesOff()], [false, [], OPTIONAL_OFF]);
   const { at, ...cool } = R.cooldowns().claude;
   assert.ok(at > 0);
   assert.deepEqual(cool, { until: now + 10 * HOUR, reason: '说账号被停用了', job: 'cc-1', suspended: true });
@@ -563,7 +563,7 @@ test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它�
   T.engineOff('codex');
   T.engineOff('claude');
   const last = T.suspendEngine('gemini', { ...SUSPENDED, appeal: null }, { job: 'gm-1', notify });
-  assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex'], true]);
+  assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex', 'deepseek'], true]);
   assert.deepEqual(last.item.detail.split('\n'), [
     `它的原话：${SUSPENDED.said}`,
     '别家都停用着，只剩它开着，Yggdrasil 没法停用它。现在派的活多半做不成，先在「团队」页启用一家别的，之后 10 小时里的活会换给那家做。',
@@ -620,7 +620,7 @@ test('启用时写停用记录和收待处理是在同一把锁里做完的，�
   assert.deepEqual(writes.map(([what]) => what), ['停用记录', '待处理']);
   assert.ok(writes[0][1], '写停用记录时没拿这把锁');
   assert.equal(writes[1][1], writes[0][1], '中间放开过');
-  assert.deepEqual([C.enginesOff(), C.listInbox()], [{}, []]);
+  assert.deepEqual([C.enginesOff(), C.listInbox()], [OPTIONAL_OFF, []]);
 });
 
 test('不能全停、不能换到停用的工具、项目经理不能换；need-mode、给了干活方式、版本对不上', async (t) => {
@@ -628,7 +628,7 @@ test('不能全停、不能换到停用的工具、项目经理不能换；need-
   const { C } = f;
   const { T } = await load(f);
 
-  assert.throws(() => T.engineOff('openai'), /请指定 claude、codex 或 gemini/);
+  assert.throws(() => T.engineOff('openai'), /请指定 claude、codex、deepseek 或 gemini/);
   T.engineOff('codex');
   assert.throws(() => T.engineOff('codex'), /Codex 已经停用了/);
   T.engineOff('gemini');
@@ -637,7 +637,7 @@ test('不能全停、不能换到停用的工具、项目经理不能换；need-
   assert.deepEqual(pick(role(C, 'copywriter')), { engine: 'claude', mode: 'copy', model: OPUS, effort: 'high' });
   assert.throws(() => T.engineOff('claude'), (e) => e.status === 400 && e.message === '至少要留一家工具开着');
   assert.throws(() => T.engineOff('claude', { dryRun: true }), /至少要留一家工具开着/);
-  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'gemini']);
+  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'deepseek', 'gemini']);
 
   // 换到停用的工具
   assert.throws(() => T.assignRole('ideas', { engine: 'gemini' }), /Antigravity 停用中，先启用再换/);
@@ -845,7 +845,7 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
 
   const s0 = await request('/api/state');
   assert.equal(s0.code, 200);
-  assert.deepEqual([s0.body.enginesOff, s0.body.teamPlans], [{}, []]);
+  assert.deepEqual([s0.body.enginesOff, s0.body.teamPlans], [OPTIONAL_OFF, []]);
 
   // dry-run：只有 ok、engine、changed，不写
   const v0 = C.rolesVersion();
@@ -856,7 +856,7 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
   assert.deepEqual(backend, { id: 'backend', name: '后端大师',
     from: { engine: 'codex', mode: 'write', model: 'gpt-6.3-astra', effort: 'xhigh' }, to: { engine: 'claude', mode: 'write', model: OPUS, effort: 'xhigh' } });
   assert.equal(C.rolesVersion(), v0);
-  assert.deepEqual(C.enginesOff(), {});
+  assert.deepEqual(C.enginesOff(), OPTIONAL_OFF);
 
   // 真停用
   const off = await request('/api/engines/off', 'POST', { engine: 'codex' });
@@ -875,7 +875,7 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
   const last = await request('/api/engines/off', 'POST', { engine: 'claude' });
   assert.deepEqual([last.code, last.body.error], [400, '至少要留一家工具开着']);
   const s1 = await request('/api/state');
-  assert.deepEqual(Object.keys(s1.body.enginesOff).sort(), ['codex', 'gemini']);
+  assert.deepEqual(Object.keys(s1.body.enginesOff).sort(), ['codex', 'deepseek', 'gemini']);
   assert.equal(s1.body.pauses.codex.window, 'off');
   assert.ok(s1.body.teamPlans.every((p) => 'id' in p && 'name' in p && 'at' in p && 'auto' in p && 'assign' in p));
 
@@ -886,7 +886,7 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
   assert.deepEqual(on.body.skipped, []);
   assert.equal(on.body.backup.name, '启用 Antigravity 之前');
   assert.equal(on.body.teamPlans[0].id, on.body.backup.id);
-  assert.deepEqual(Object.keys(on.body.enginesOff), ['codex']);
+  assert.deepEqual(Object.keys(on.body.enginesOff).sort(), ['codex', 'deepseek']);
   assert.equal((await request('/api/engines/on', 'POST', { engine: 'gemini' })).code, 400);
   // 解除暂停不等于启用
   const resume = await request('/api/pause/resume', 'POST', { engine: 'codex' });

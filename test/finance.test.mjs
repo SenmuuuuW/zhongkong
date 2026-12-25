@@ -106,7 +106,7 @@ test('四种来源跨小时和跨期对账，历史编号、白花、两家额�
   const hours = [[26, 0, 0], [20, 34, 21], [27, 0, 15], [6, 10, 0], [16, 0, 0], [8, 0, 0], [0, 28, 13], [0, 9, 0]];
   assert.deepEqual(r.series, Array.from({ length: 24 }, (_, h) => {
     const [claude, codex, gemini] = hours[h] || [0, 0, 0];
-    return { t: at(2, h), claude, codex, gemini };
+    return { t: at(2, h), claude, codex, gemini, deepseek: 0 };
   }));
   const roles = [['pm', '项目经理', 'claude', 63], ['后端', '后端', 'codex', 44], ['meeting', '紧急会议', null, 41],
     ['文案', '文案', 'gemini', 36], ['顾问', '顾问', 'claude', 30], ['subtask', '子任务', 'claude', 10], ['审查', '审查', 'codex', 9]];
@@ -548,7 +548,7 @@ test('仅剩累计快照的续接任务扣去原会话，普通停止不算白�
     job(f, 'new-' + kind, kind, null, kind, at(2, 8), at(2, 9), { parent, sessionId, resumeSession: sessionId, status: 'stopped' }, usage(40));
   }
   const r = f.computeReport('daily', at(2));
-  assert.deepEqual(r.series[8], { t: at(2, 8), claude: 0, codex: 10, gemini: 10 });
+  assert.deepEqual(r.series[8], { t: at(2, 8), claude: 0, codex: 10, gemini: 10, deepseek: 0 });
   assert.deepEqual([r.numbers.total, r.numbers.calls, r.numbers.cached, r.numbers.wasteCount, r.numbers.prevTotal], [20, 2, 0, 0, 69]);
 });
 
@@ -698,11 +698,11 @@ test('紧急会议按每次发言结束的时间归到各自那天，跨午夜�
   meeting('mt-0602-090000-bbbb', { started: iso(at(2, 9)), ended: iso(at(2, 10)), project: null, seats: [
     { engine: 'gemini', calls: 2, usage: { input: 10, cached: 3, output: 4 } }] }); // 旧会议只有席位累计
   const first = f.computeReport('daily', at(1)), second = f.computeReport('daily', at(2));
-  assert.deepEqual([first.numbers.total, first.numbers.calls, first.series[23]], [19, 1, { t: at(1, 23), claude: 0, codex: 19, gemini: 0 }]);
+  assert.deepEqual([first.numbers.total, first.numbers.calls, first.series[23]], [19, 1, { t: at(1, 23), claude: 0, codex: 19, gemini: 0, deepseek: 0 }]);
   assert.deepEqual(first.byRole, [{ id: 'meeting', name: '紧急会议', engine: 'codex', total: 19 }]);
   const n = second.numbers;
   assert.deepEqual([n.total, n.calls, n.cached, n.prevTotal], [45, 5, 38, 19]);
-  assert.deepEqual([second.series[0], second.series[9]], [{ t: at(2), claude: 11, codex: 20, gemini: 0 }, { t: at(2, 9), claude: 0, codex: 0, gemini: 14 }]);
+  assert.deepEqual([second.series[0], second.series[9]], [{ t: at(2), claude: 11, codex: 20, gemini: 0, deepseek: 0 }, { t: at(2, 9), claude: 0, codex: 0, gemini: 14, deepseek: 0 }]);
   assert.deepEqual(second.byRole, [{ id: 'meeting', name: '紧急会议', engine: null, total: 45 }]);
   assert.deepEqual(second.byProject, [{ name: '甲', total: 31 }, { name: null, total: 14 }]);
 });
@@ -775,18 +775,18 @@ test('额度重置时间统一换算毫秒、按 5 分钟去重并筛到本期�
   assert.deepEqual(r7.quota.codex.longResets, [at(6, 8)]);
 });
 
-test('顶班与原单合计到同一职位，三家用量和总数仍按实际调用对账', async (t) => {
+test('顶班与原单合计到同一职位，各家用量和总数仍按实际调用对账', async (t) => {
   const f = await setup(t);
-  const rows = [['codex', 6], ['gemini', 4], ['claude', 3]];
+  const rows = [['codex', 6], ['gemini', 4], ['claude', 3], ['deepseek', 2]];
   for (const [engine, input] of rows) {
     job(f, 'job-' + engine, engine, '甲', 'backend', at(2, 1), at(2, 2),
       { mode: 'write', usage: { input, output: 1 }, ...(engine === 'codex' ? {} : { coveringFor: 'codex' }) });
   }
   const r = f.computeReport('daily', at(2));
-  assert.deepEqual(r.byRole, [{ id: 'backend', name: 'backend', engine: null, total: 16 }]);
-  assert.equal(r.numbers.total, 16);
+  assert.deepEqual(r.byRole, [{ id: 'backend', name: 'backend', engine: null, total: 19 }]);
+  assert.equal(r.numbers.total, 19);
   // 只有整单用量、没有逐步日志时，计入开始所在的小时。
-  assert.deepEqual(r.series[1], { t: at(2, 1), codex: 7, gemini: 5, claude: 4 });
+  assert.deepEqual(r.series[1], { t: at(2, 1), codex: 7, gemini: 5, claude: 4, deepseek: 3 });
 });
 
 test('日报和最近 7 天补写：旧调度器只重派失败阶段，重复请求、两个后台不会重复派或发布', async (t) => {
@@ -1104,9 +1104,9 @@ test('给模型的输入用本机可读时间并附全期合计，提示词提�
   const dIn = f.modelInput(daily);
   assert.equal(dIn.from, fmtDT(daily.from));
   assert.equal(dIn.to, fmtDT(daily.to));
-  assert.deepEqual(dIn.series.total, { claude: 15, codex: 40, gemini: 0 });
+  assert.deepEqual(dIn.series.total, { claude: 15, codex: 40, gemini: 0, deepseek: 0 });
   assert.equal(dIn.series.rows.length, 24);
-  assert.deepEqual(Object.keys(dIn.series.rows[23]).sort(), ['claude', 'codex', 'gemini', 'time']);
+  assert.deepEqual(Object.keys(dIn.series.rows[23]).sort(), ['claude', 'codex', 'deepseek', 'gemini', 'time']);
   assert.equal(dIn.series.rows[23].time, '23:00');
   assert.equal(dIn.series.rows[23].codex, 40);
   assert.equal(dIn.quota.claude.samples[0].time, fmtHM(at(2, 1, 10)));
@@ -1132,7 +1132,7 @@ test('给模型的输入用本机可读时间并附全期合计，提示词提�
 
   for (const r of [recent, weekly]) {
     const mIn = f.modelInput(r);
-    assert.deepEqual(mIn.series.total, { claude: 15, codex: 40, gemini: 25 });
+    assert.deepEqual(mIn.series.total, { claude: 15, codex: 40, gemini: 25, deepseek: 0 });
     assert.equal(mIn.series.rows.length, 7);
     assert.equal(mIn.series.rows[0].time, fmtDay(at(2)));
     assert.equal(mIn.series.rows[1].time, fmtDay(at(3)));
