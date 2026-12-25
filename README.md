@@ -14,7 +14,7 @@
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-74-b8963f?style=flat-square&labelColor=16221f" alt="version 74"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-75-b8963f?style=flat-square&labelColor=16221f" alt="version 75"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
 
@@ -141,6 +141,8 @@
 选中一种阵型，右边最上面先说「在你这里」：你自己跑出来的，做对几件、花了单挑的几倍。没跑过就写「还没跑过」。别人测出来的平均值，不等于你这个项目的答案。
 
 **老账会说话。** 「单挑」那棵树上，每片叶子都是你以前派过的一件活：绿的一次就成，黄的返工过。下一件活交回来时，它会告诉你同样大小的活以前怎么样，是看一眼就能收，还是该多看一眼。派活时碰到老返工的文件，还会把上次为什么返工先告诉写的人。全从你自己的记录里数，不花额度。
+
+<img src="docs/track-record.webp" alt="「单挑」那棵树：每片叶子是一件派过的活，绿的一次就成，黄的返工过；右边写着每种大小返工几件，老返工的文件点开看上次为什么" width="100%">
 
 阵型默认是关的，在「设置 → 额度」打开「派一次活，自己走完」。循环要先让项目经理登记测试命令、打开自动验收；蜂群、探路目前只有 Claude Code 带得了。每局默认最多花 300 万 token，到了就停，写好的留着。
 
