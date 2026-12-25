@@ -8,6 +8,7 @@ param(
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 Initialize-ZkConsole
+$env:DEEPSEEK_API_KEY = $null
 
 $zkHome = Get-ZkHome
 $stateDir = Join-Path $zkHome 'state'

@@ -7,6 +7,7 @@ param(
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 Initialize-ZkConsole
+$env:DEEPSEEK_API_KEY = $null
 Update-ZkProcessPath
 
 $zkHome = Get-ZkHome
