@@ -93,6 +93,7 @@ dialog.fm-dlg.vs-dlg { width: min(680px, 94vw); }
 .vs-first { display: grid; gap: 6px; margin-bottom: 16px; font-size: 13.5px; line-height: 1.7; color: var(--ink2); }
 .vs-first p { margin: 0; overflow-wrap: anywhere; }
 .vs-first b { font-weight: 600; color: var(--ink); }
+.vs-other { margin: 0 0 16px; font-size: 13.5px; }
 .vs-card b { font-size: 17px; font-weight: 650; line-height: 1.4; color: var(--ink); }
 .vs-card small { font-size: 12px; color: var(--ink3); }
 .vs-card small.fm-blocked { margin: 0; color: var(--st-review); }

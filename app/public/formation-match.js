@@ -8,7 +8,7 @@
 // 谁赢了、那两句话怎么说，都是后台算好的（/api/matches 的 verdict），这里不自己判。任务名、裁判的话、原因都是别处写来的字，一律当纯文字放。
 
 // host 是 formations.js 给的：put 没变就不重画，render 重画这一页，reload 马上重读，data 阵型页手上的数据，find 在这一页的几块里找一个（有树时它们在右边的面板里），show 把单独一局放上台；
-// wire、openJob、jobOf 是「开打」弹窗那一套；attach 打开「挂一套外面的」，没有就不放那一片
+// ready 等这一页的数据读到（从别的页面过来时可能还没读过）；wire、openJob、jobOf 是「开打」弹窗那一套；attach 打开「挂一套外面的」，没有就不放那一片
 window.formationMatch = (host) => {
   const { num, words, markEl } = window.runsView;
   const SOLO = '单挑'; // 有它的时候它总在左边（a），别的都跟它比
@@ -454,8 +454,16 @@ window.formationMatch = (host) => {
   host.wire(dlg, () => back(from));
 
   const solo = () => (planNamed(SOLO) ? SOLO : plans()[0]?.name || '');
-  // 做好了、还没收的单挑，新的在前
-  const ready = () => (host.data()?.runs || []).filter((r) => r.canMatch);
+  // 做好了、还没收的，新的在前：走完的单挑，还有平时派的活（后台给单子写了 vs）。已经补记成一局的只算一次
+  function ready() {
+    const runs = (host.data()?.runs || []).filter((r) => r.canMatch);
+    const jobs = (S.jobs || []).filter((j) => j.vs?.from && !runs.some((r) => r.id === j.vs.from));
+    const when = (x) => String(x.ended || x.started);
+    return [...runs, ...jobs.map((j) => ({ ...workOf({ vs: j.vs, project: j.project, taskId: j.taskId, title: jobTask(j)?.title || j.title }), started: j.started, ended: j.ended }))]
+      .sort((a, b) => when(b).localeCompare(when(a)));
+  }
+  // 单子上知道的，拼成弹窗要的那几样。花了多少等草稿读回来再写
+  const workOf = ({ vs, project, taskId, title }) => ({ id: vs.from, formation: SOLO, project, taskId, taskTitle: title });
   // 没说拿谁来比：写审改，没有它、开不了它，就用第一种能开的
   function rival() {
     const can = plans().filter((f) => f.name !== solo() && !words(f.blocked));
@@ -475,7 +483,7 @@ window.formationMatch = (host) => {
     }
     from = opener;
     const [run] = ready();
-    if (run) openFrom(run, want);
+    if (run) openFrom(run, want, true);
     else if (planNamed(SOLO)) openFirst(want);
     else openBoth(want);
   }
@@ -489,9 +497,12 @@ window.formationMatch = (host) => {
       id: 'vsDlg', top, path: '/api/matches', go: ['开始比', '正在开…'], quit: '先不比了？', told: '比上了。',
       // 这件任务已经在跑：可能是一场，也可能是单独一局
       show(id) {
-        if (!/^match-/.test(id)) return host.show(id);
+        if (!/^match-/.test(id)) {
+          if (page !== 'formations') showPage('formations');
+          return host.show(id);
+        }
         from = '.vs-say';
-        choose(id);
+        see(id);
       },
       drawn(x) {
         now = x;
@@ -530,9 +541,12 @@ window.formationMatch = (host) => {
       },
     });
   }
-  // 拿做好的那一份来比：任务、派活单、起点、写的人都照它，只补另一份
-  function openFrom(run, name = '') {
+  // 拿做好的那一份来比：任务、派活单、起点、写的人都照它，只补另一份。
+  // free 是从「比一比」点进来的，没说是哪件：能换一份，也能不拿它们，先单挑一件别的
+  let free = false;
+  function openFrom(run, name = '', any = false) {
     base = run;
+    free = any;
     const want = name || wish.get(run.id) || '';
     pair = [words(run.formation), want && want !== run.formation ? want : rival()];
     slot = 1;
@@ -607,11 +621,11 @@ window.formationMatch = (host) => {
         : [h('b', { text: '跟谁比？' }), h('span', { text: '点下面的一种，它就站到这边。' })],
     );
     // 手上不止一份做好的：挑哪一份
-    const mine = base ? ready() : [];
+    const mine = base && free ? ready() : [];
     const others = mine.length > 1 ? mine.map((r) => [r.id, `${firstLine(words(r.taskTitle) || '没挂任务', 40)}（${words(r.project)}）`]) : [];
     const doneEl = (x) => h('div', { class: 'vs-card is-done', role: 'group', 'aria-label': `${x.name}，${x.ran}` },
       h('b', { text: x.name }), h('span', { text: x.line }), h('small', {}, markEl('ok'), h('span', { text: x.ran })));
-    host.put(top, [cards, rest, slot, busy, base?.id, others], () => [
+    host.put(top, [cards, rest, slot, busy, base?.id, others, !!base && free], () => [
       others.length
         ? h('label', { class: 'field' }, h('span', { text: '拿哪一份来比' }), h('select', { 'data-fold': 'vs:base', disabled: busy, onchange: (e) => rebase(e.currentTarget.value) },
           others.map(([id, text]) => h('option', { value: id, text, selected: id === base.id }))))
@@ -624,6 +638,7 @@ window.formationMatch = (host) => {
           title: x.blocked || x.line || null, onclick: () => pick(x.name),
         }, x.name, x.out ? h('small', { text: '外置' }) : null)),
         host.attach ? h('button', { class: 'vs-chip is-add', type: 'button', 'data-fold': 'vs:attach', disabled: busy, text: '＋ 挂一套外面的 harness', onclick: () => host.attach() }) : null),
+      base && free ? h('p', { class: 'vs-other' }, h('button', { class: 'link', type: 'button', 'data-fold': 'vs:first', disabled: busy, text: '想做别的活？先单挑一份', onclick: () => job.swap(() => openFirst(pair[1])) })) : null,
     ]);
 
     const { draft, max, self } = now;
@@ -924,9 +939,31 @@ window.formationMatch = (host) => {
     return `这个项目比过 ${played} 场${enough ? `，${enough} 场单挑就够了` : ''}${better ? `，${better} 场别的做得更好` : ''}。`;
   }
 
+  // ---------- 别的页面上的那一句 ----------
+  // 到「阵型」页看这一场的成绩单。单子的详情开着会盖住它，先收起来
+  function see(id) {
+    if (page !== 'formations') {
+      closeJob();
+      showPage('formations');
+    }
+    choose(id);
+  }
+  // 做完的活下面那一句：单子详情、任务面板、树上的卡片共用。能不能比是后台说的：vs 是 { from } 能拿来比，{ match, on } 已经拿去比了
+  function doubt({ vs, ...work }) {
+    if (!vs) return null;
+    const row = (say, text, go) => h('div', { class: 'fm-doubt' }, h('p', {}, say), h('button', { class: 'btn small', type: 'button', 'data-fold': `doubt:${vs.from || vs.match}`, text, onclick: go }));
+    if (vs.match) return row(vs.on ? '正在补另一份来比，比完再收。' : '比完了，去成绩单上收赢的那份。', '看成绩单', () => see(vs.match));
+    return row([h('b', { text: '不放心？' }), `这份不用重做，再补一份来比。${soloSaid(work.project)}`], '再来一份比比', async () => {
+      const bad = await host.ready();
+      if (bad) return toast(bad, true);
+      from = '';
+      openFrom(workOf({ vs, ...work }));
+    });
+  }
+
   $('fmMatchBtn').addEventListener('click', () => open());
   return {
-    load, enter, leave, draw, mix, rowOf, rowEl, against, tally, open, soloSaid,
+    load, enter, leave, draw, mix, rowOf, rowEl, against, tally, open, soloSaid, doubt, see,
     compare(run) {
       from = fold('act:compare');
       openFrom(run);

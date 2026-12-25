@@ -520,6 +520,48 @@ test('不止一份做好的单挑：能换着挑；收过的、别的阵型没�
   assert.ok(h.text('.vs-card.is-done', h.dlg).includes('导出成表格'));
 });
 
+// 平时派的活没有局：能不能比，后台写在单子的 vs 上
+const JOB = { id: 'cx-9', kind: 'codex', mode: 'write', status: 'done', project: PROJECT, taskId: 't5', title: '导出成表格', started: '2026-12-24T08:01:00.000Z', ended: '2026-12-24T08:05:00.000Z', outcome: null };
+
+test('平时派的活做完了：「比一比」直接拿最新做好的那份来比，单挑局和普通的单都能换着挑；想做别的，也能先单挑', async () => {
+  const h = pageHarness({ runs: [SOLO_RUN] });
+  h.run(`S.jobs = ${JSON.stringify([{ ...JOB, vs: { from: 'cx-9' } }, { ...JOB, id: 'cx-8', vs: { from: 'run-solo' } }, { ...JOB, id: 'cx-7' }])}`);
+  h.state.draft = { ...FROM, from: 'cx-9' };
+  await h.open();
+  h.$('fmMatchBtn').fire('click');
+  await settle();
+  assert.deepEqual([h.text('h3', h.dlg), h.gets('/api/matches/draft')], ['再来一份比比', [fromAt('cx-9', '写审改')]]);
+  assert.equal(h.text('.vs-card.is-done', h.dlg), '单挑导出成表格已经做好了，花了3.5万');
+  const options = h.dlg.querySelector('select').children.map((o) => o.getAttribute('value'));
+  assert.deepEqual(options, ['cx-9', 'run-solo'], '补记成一局的只算一次，不能比的不列');
+
+  await h.press('想做别的活？先单挑一份', h.dlg);
+  assert.equal(h.text('h3', h.dlg), '先单挑一份');
+});
+
+test('别的页面上那一句：能比的点了就开弹窗，开好了到「阵型」页看；在比的、比完的带去成绩单；不能比的不出现', async () => {
+  const h = pageHarness();
+  const work = { project: PROJECT, taskId: 't5', title: '导出成表格' };
+  const doubt = (vs) => h.run(`views.formations.doubt(${JSON.stringify({ ...work, vs })})`);
+  assert.equal(doubt(undefined), null);
+  assert.equal(h.tight(doubt({ match: ID, on: true })), '正在补另一份来比，比完再收。看成绩单');
+  assert.equal(h.tight(doubt({ match: ID, on: false })), '比完了，去成绩单上收赢的那份。看成绩单');
+
+  h.state.draft = { ...FROM, from: 'cx-9' };
+  const el = doubt({ from: 'cx-9' });
+  assert.equal(h.tight(el), '不放心？这份不用重做，再补一份来比。再来一份比比');
+  el.querySelector('button').fire('click');
+  await settle();
+  assert.deepEqual([h.dlg.open, h.run('page'), h.gets('/api/formations').length], [true, 'overview', 1], '没进过「阵型」页，先把有哪些阵型读回来');
+  assert.equal(h.all('select', h.dlg).length + h.all('.vs-other', h.dlg).length, 0, '点的就是这一件，不用再挑');
+
+  h.reply('/api/matches', okJson({ id: ID, notes: [], enabled: true, matches: [{ ...LIVE, reused: 'a' }], record: [] }));
+  await h.press('开始比', h.dlg);
+  await settle();
+  assert.deepEqual(h.posts(), [['/api/matches', { from: 'cx-9', b: '写审改', maxTokens: 3000000 }]]);
+  assert.deepEqual([h.dlg.open, h.run('page'), h.text('.vs-say')], [false, 'formations', '正在比']);
+});
+
 test('补的那份停掉了、没开成：做好的单挑还给它自己，去它那里收，不在这里收', async () => {
   const stopped = match({ status: 'stopped', reason: '你停的。', verdict: null, reused: 'a', sides: [side('a', '单挑', { runId: 'run-solo' }), side('b', '写审改', { state: 'stopped' })] });
   const h = pageHarness({ matches: [{ ...stopped, status: 'running', reason: '', ended: null }], runs: [SOLO_RUN] });

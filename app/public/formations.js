@@ -89,6 +89,15 @@
     c.key = null;
     load(true);
   }
+  // 从别的页面开弹窗：还没读过这一页的数据，先读一次。返回没读到的原因，读到了是空的
+  async function ready() {
+    if (!c.data) {
+      partsFailures.delete(KEY);
+      load(true);
+      await c.reading;
+    }
+    return c.data ? '' : c.error || SERVER_ERROR_TEXT;
+  }
   function retry() {
     partsFailures.delete(KEY);
     c.error = '';
@@ -579,7 +588,7 @@
     } : {}),
   });
   const match = window.formationMatch?.({
-    put, render, reload, show, data: () => c.data,
+    put, render, reload, show, ready, data: () => c.data,
     find: (sel) => Object.values(box || {}).map((el) => el?.querySelector?.(sel)).find(Boolean) || null,
     wire: acts.wire, openJob: acts.openJob, jobOf: acts.jobOf, attach: window.formationAdd ? () => adder.open(true) : null,
   });
@@ -616,6 +625,9 @@
       showPage('formations');
       show(id);
     },
+    // 做完的活下面那一句「不放心？」，别的页面拿去放；没装上「比一比」、不能比的是 null
+    doubt: (work) => match?.doubt(work) ?? null,
+    see: (id) => match?.see(id),
     // 从任务面板、项目页的树过来，台上直接是这一局
     show(run) {
       showPage('formations');

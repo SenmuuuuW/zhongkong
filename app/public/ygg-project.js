@@ -124,7 +124,7 @@
     say.textContent = ask1 ? `${ask1} 件事等你` : own ? `${own} 件事要你来做` : doing ? `${doing} 件活在做` : run.length ? `${run.length} 个 AI 在干活` : fresh ? '还没长出枝条' : p.state === 'working' ? `${pmName()}在忙` : left ? '现在很安静' : '都做完了'; say.disabled = !W.length;
     sub.textContent = W.length ? (W.length > 1 ? `先看：${W[0].title}` : W[0].title) : fresh ? '跟项目经理说第一句，或者在下面写一句。' : left ? `做完 ${done} 件，还有 ${left} 件。` : `一共 ${done} 件。`;
     const chat = views.now.bits.neverStarted(p) ? window.onboarding?.renderTalkBlock?.(p, { where: 'now' }) : null; if (chat ? talk.dataset.p !== p.name : talk.parentNode) { talk.dataset.p = chat ? p.name : ''; talk.replaceChildren(...(chat ? [chat] : [])); if (chat) head.append(talk); else talk.remove(); }
-    const s = JSON.stringify([picked, formation, busy, err, W.map((q) => [q.key, q.title, q.it?.detail]), T.tasks, js.slice(0, 80).map((j) => [j.id, j.status, j.outcome, j.checks?.length]), S.usage, S.enginesOff, S.formations, MON.events.length, projectSessions(p).map((x) => [x.state, x.action?.text]), p.state]);
+    const s = JSON.stringify([picked, formation, busy, err, W.map((q) => [q.key, q.title, q.it?.detail]), T.tasks, js.slice(0, 80).map((j) => [j.id, j.status, j.outcome, j.vs, j.checks?.length]), S.usage, S.enginesOff, S.formations, MON.events.length, projectSessions(p).map((x) => [x.state, x.action?.text]), p.state]);
     if ((force || s !== sig) && !(panel.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) && !replyComposing(panel)) { sig = s; draw(p, W); } else refreshTails(panel);
   }
 
@@ -167,6 +167,7 @@
     return [back, top(t.title, `${t.who === 'user' ? '你' : r?.name || whoLabel(t.who)} · ${st === 'run' ? '正在做' : mine.some((w) => w.run) ? '做完了，等你收' : text.replace(/^[^·]*· /, '')}`, r ? avatar(r) : null, close),
       mine.length ? part('等你', mine.map((w) => card(w, p))) : null,
       go.length ? part('正在做', go.map((j) => el('div', 'yg-now', line(jobWorkerName(j), j.status === 'queued' ? queueText(j) : jobKindBase(j), 'is-running', dur(j.started), () => openJob(j.id)), stopBtn(j)))) : null,
+      mine.some((w) => w.run) ? null : views.formations.doubt(taskDoubt(t) || {}),
       t.desc && t.desc !== t.title ? el('p', 'yg-detail yg-desc', t.desc) : null, t.note ? el('p', 'yg-detail', t.note) : null,
       start(t, p), steps ? part('经过', processView(t)) : null,
       el('div', 'yg-acts', button('link', '在任务图里改', () => { choose(null); showView('flow'); views.flow?.focus?.(t.id); }))];
