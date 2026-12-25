@@ -37,7 +37,7 @@
     // 旧报表里的工具名也要补空格，保留当时的原文。
     return text
       .replace(/(?<![A-Za-z0-9_.\-:])[1-9]\d{4,}(?![A-Za-z0-9_.\-:%％年月日点万亿])(?!\s+[万亿%％])/g, (m) => fmt(Number(m)))
-      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|Antigravity|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
+      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|DeepSeek|Antigravity|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
       .replace(/(?<![A-Za-z])(Claude Code|Codex|Antigravity|Claude|Gemini)([\u4e00-\u9fff])/g, '$1 $2')
       .replace(/([\u4e00-\u9fff])(\d)/g, '$1 $2')
       .replace(/(\d[%％]?)([\u4e00-\u9fff])/g, '$1 $2');
@@ -246,6 +246,9 @@
       mk('claude', q.claude, isShort ? 'five' : 'seven', isShort ? 'fiveResets' : 'sevenResets', isShort ? '5 小时' : '7 天'),
       mk('codex', q.codex, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.codex?.shortLabel || '5 小时' : q.codex?.longLabel || '7 天'),
     ];
+    if (q.deepseek?.samples?.length) {
+      out.push(mk('deepseek', q.deepseek, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.deepseek?.shortLabel || '5 小时' : q.deepseek?.longLabel || '7 天'));
+    }
     if (q.gemini?.samples?.length) {
       out.push(mk('gemini', q.gemini, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.gemini?.shortLabel || '5 小时' : q.gemini?.longLabel || '7 天'));
     }

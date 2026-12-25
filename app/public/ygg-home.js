@@ -7,7 +7,7 @@
 //   换：把一根枝的名字拖到另一条根上，就换那家来做。
 // 动手的规矩都在后台和原来的弹窗里，这里只管接到树上。别处写来的字一律当纯文字放。
 (() => {
-  const ENGS = ['claude', 'codex', 'gemini'];
+  const ENGS = ['claude', 'codex', 'deepseek', 'gemini'];
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.flat().filter((k) => k != null && k !== false && k !== '')); return e; };
   const button = (cls, text, go) => { const b = el('button', cls, text); b.type = 'button'; if (go) b.onclick = go; return b; };
   const root = document.documentElement, app = document.querySelector('.app'), scene = window.yggScene;

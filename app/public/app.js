@@ -14,7 +14,7 @@ const TRASH = IS_WIN ? '回收站' : '废纸篓';
 const FILE_MANAGER = IS_WIN ? '文件资源管理器' : '访达';
 const isTrash = (where) => where === '废纸篓' || where === '回收站';
 
-let S = { projects: [], jobs: [], inbox: [], archived: [], roles: [], avatarLibrary: [], usage: {}, models: {}, enginesOff: {}, teamPlans: [], pauses: {}, health: [], formations: [] };
+let S = { projects: [], jobs: [], inbox: [], archived: [], roles: [], avatarLibrary: [], usage: {}, models: {}, engines: {}, enginesOff: {}, teamPlans: [], pauses: {}, health: [], formations: [] };
 let T = { project: null, type: null, tasks: [] }; // 当前项目的任务图
 let current = localStorage.getItem('zk.project') || null;
 let page = 'overview'; // overview | project | roles | formations | history | decisions | report | meeting
@@ -296,13 +296,20 @@ function shortPath(p) {
 }
 
 // ---------- 职位和头像 ----------
-const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity' };
-const engineOrder = Object.keys(ENGINE_NAME);
+let ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek', gemini: 'Antigravity' };
+let engineOrder = Object.keys(ENGINE_NAME);
 const byEngine = (a, b) => engineOrder.indexOf(a) - engineOrder.indexOf(b);
 // 紧急会议：默认 5 席已经代表了的职位（模型按会议设置跑）、不参会的职位（小时工、秘书）。会议室和团队页共用，和 lib/meeting.mjs 的席位一致
 const MEETING_COVERED = new Set(['designer', 'editor', 'backend', 'ideas', 'reviewer', 'checker', 'pm']);
 const MEETING_NO_JOIN = new Set(['temp', 'secretary']);
-const ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', gemini: 'var(--gemini)' };
+let ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', deepseek: 'var(--deepseek)', gemini: 'var(--gemini)' };
+function syncEngineMeta() {
+  const entries = Object.entries(S.engines || {});
+  if (!entries.length) return;
+  ENGINE_NAME = Object.fromEntries(entries.map(([id, v]) => [id, v?.label || id]));
+  engineOrder = Object.keys(ENGINE_NAME);
+  ENGINE_COLOR = Object.fromEntries(engineOrder.map((id) => [id, id === 'deepseek' ? 'var(--deepseek)' : `var(--${id})`]));
+}
 const roleById = (id) => S.roles.find((r) => r.id === id) || null;
 const mainRole = () => S.roles.find((r) => r.main) || S.roles[0] || null;
 // 当前项目经理用哪家；没有 S.main 时沿用旧行为（Claude 桌面软件）
@@ -437,6 +444,7 @@ function whoAvatar(who, cls = '') {
 async function refresh() {
   try {
     S = await api('/api/state');
+    syncEngineMeta();
   } catch (e) {
     // 中控刚重启过、页面上有没保存的字（顶上已经挂了「点这里刷新」）：页面原样留着，不改成「未连接」
     if (e?.stale !== 'hold') showOffline();
@@ -1492,7 +1500,7 @@ function renderEngines() {
     return `${d.getMonth() + 1}月${d.getDate()}日恢复`;
   };
   // age：这个数是什么时候查的、算新还是旧；how：多久更新一次。判断和说法都在 quota-age.js，侧边栏也用它
-  const specs = ['claude', 'codex', 'gemini'].map((engine) => {
+  const specs = engineOrder.map((engine) => {
     const raw = u[engine];
     const usage = raw && { ...raw, short: fresh(raw.short), long: fresh(raw.long) };
     const has = [usage?.short, usage?.long].some((w) => w && (w.reset || w.used != null));
@@ -1588,7 +1596,7 @@ function renderEngines() {
     const unavailText = !lack && act?.kind === 'unavailable' ? act.reason : '';
     // 没装、没登录的只说缺什么；接上了但没查到过的，写怎么才会有（读取失败的写原因）
     const lackText = lack ? `还${lack.label}` : unavailText;
-    if (!hasData) lines.push(h('div', { class: 'eq none', text: lackText || raw?.error || how, title: raw?.error ? how : '' }));
+    if (!hasData) lines.push(h('div', { class: 'eq none', text: raw?.billing || lackText || raw?.error || how, title: raw?.error ? how : '' }));
     // 什么时候查的：固定在名字下面单独一行，三家对齐，有没有「换过去」按钮都一样
     const time =
       hasData || !lackText
@@ -2342,7 +2350,7 @@ function toolText(tool, input) {
 }
 const errText = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map((x) => x?.text || '').join(' ') : v?.message || '');
 const LOG_ERR_FALLBACK = '执行出错（可切到「原始日志」查看详情）';
-// 简洁视图：Claude Code（stream-json）、Codex（item.*）、Antigravity（step_update）三家的记录写成同一种中文说法；不认识的事件不显示
+// 简洁视图：Claude Code、Codex、DeepSeek Harness 和 Antigravity 的记录写成同一种中文说法；不认识的事件不显示
 function prettyLog(raw) {
   const out = [];
   const tools = new Map(); // Claude Code 的工具调用号 → 这一步的说法（出错时用）
@@ -2423,6 +2431,38 @@ function prettyLog(raw) {
     if (type === 'result') {
       const secs = o.duration_ms ? `，${Math.round(o.duration_ms / 1000)} 秒` : '';
       out.push(['meta', `结束：${o.is_error || (o.subtype && o.subtype !== 'success') ? '出错' : '已完成'}${secs}`]);
+      say = null;
+      continue;
+    }
+    // DeepSeek Harness：headless --json 的 session/status/thinking/text/tool/final 事件
+    if (type === 'thinking') {
+      // DeepSeek 的思考文本不放进简洁视图，避免把内部推理当成最终回答。
+      say = null;
+      continue;
+    }
+    if (type === 'text') {
+      if (typeof o.text === 'string') talk(o.text);
+      continue;
+    }
+    if (type === 'final') {
+      // final 事件会重复一次完整答案。用它校正流式 text，避免简洁视图显示两遍。
+      if (typeof o.text === 'string') {
+        if (say) say[1] = o.text;
+        else out.push((say = ['say', o.text]));
+      }
+      continue;
+    }
+    if (type === 'tool_call') {
+      out.push(['cmd', toolText(o.tool || '工具', o.input)]);
+      say = null;
+      continue;
+    }
+    if (type === 'tool_result') {
+      if (o.status === 'error' || o.error) out.push(['err', `${toolText(o.tool || '工具', o.input)}（出错）`]);
+      say = null;
+      continue;
+    }
+    if (type === 'session' || type === 'status') {
       say = null;
       continue;
     }
