@@ -208,7 +208,7 @@ test('任务这期间被对话 B 用 --take 接走：对话 A 派的那一单额
 });
 
 test('写代码的单记下起点版本；接替和手动续接都带着原单的起点、局号、位置、第几步和封住的记号，普通的单没有局号这几项', async (t) => {
-  const { C, home, zk, project, git, settled, config } = await setup(t);
+  const { C, home, zk, project, git, settled, config, claudeCalls } = await setup(t);
   const go = path.join(home, 'go');
   const codex = path.join(home, 'fake-codex-wait.mjs');
   writeCommand(codex, FAKE_CODEX.replace("const args = process.argv.slice(2);",
@@ -224,12 +224,17 @@ test('写代码的单记下起点版本；接替和手动续接都带着原单�
   assert.notEqual(git('rev-parse', 'HEAD').trim(), start);
   const play = { start, run: 'run-1222-150000-ab12', seat: 'writer', step: 1, sealed: true };
   const { run, seat, step, sealed } = play;
-  C.updateJob(id, { run, seat, step, sealed });
+  const hints = [{ file: 'lib/a.js', total: 4, redone: 3, why: [{ text: '路径前面的空格不能随便去掉。', job: 'cx-old', at: C.now() }] }];
+  C.updateJob(id, { run, seat, step, sealed, hints });
   fs.writeFileSync(go, '');
   assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
   const sub = await settled(C.getJob(id).substitutedBy);
   const manual = await settled(zk(['claude', 'resume', sub.id, '再补一句']).match(/工单号：(\S+)/)[1]);
   assert.deepEqual([sub.substituteFor, manual.parent], [id, sub.id]);
+  assert.deepEqual(sub.hints, hints);
+  assert.equal(claudeCalls()[0].prompt.split(hints[0].why[0].text).length, 2);
+  assert.ok(!('hints' in manual));
+  assert.doesNotMatch(claudeCalls()[1].prompt, /以前在这几个文件上被打回过/);
   for (const j of [C.getJob(id), sub, manual]) {
     assert.deepEqual({ start: j.start, run: j.run, seat: j.seat, step: j.step, sealed: j.sealed }, play, j.id);
   }

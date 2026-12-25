@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { oddsOf, trackRecords } from '../lib/track.mjs';
+import { oddsOf, trackRecords, warningsFor } from '../lib/track.mjs';
 
 const changes = (n) => Array.from({ length: n }, (_, i) => ' M lib/' + i + '.js');
 const when = (n) => new Date(Date.UTC(2026, 11, 1) + 60000 * n).toISOString();
@@ -108,7 +108,7 @@ test('改名取新路径，去引号，老单的八进制中文和同名文件�
   const paths = ['R  "a -> b.md" -> "lib/文 件.js"', ' M "lib/\\346\\226\\207 件.js"', '?? "lib/文 件.js"', 'D  "lib/文 件.js"'];
   const jobs = paths.flatMap((c, i) => [job(i, { changes: [c, c, 'R  a.js -> "旧说明.md"'] }), follow(i + 4, i)]);
   const [r] = trackRecords(jobs);
-  assert.deepEqual(r.spots, [{ file: 'lib/文 件.js', total: 4, redone: 4 }]);
+  assert.deepEqual(r.spots, [{ file: 'lib/文 件.js', total: 4, redone: 4, why: [] }]);
   assert.ok(r.past.every((p) => p.files === 1));
 });
 
@@ -152,6 +152,103 @@ function history(total, redone, paths = () => changes(1)) {
   return jobs;
 }
 
+test('有提醒的件数看链首，换人、重派不重复计，头一张没做完也认', () => {
+  const hints = [{ file: 'lib/0.js' }];
+  const [r] = trackRecords([job(1, { status: 'failed', hints }), job(2, { substituteFor: 'j1' }), follow(3, 2),
+    job(4, { hints }), adopted(5, { parent: 'j4', followRound: 0, hints }), adopted(6), follow(7, 6, { hints }),
+    adopted(8, { hints: [] }), job(9, { hints })]);
+  assert.deepEqual(r.hinted, { total: 2, redone: 1 });
+});
+
+test('从同项目的返工要求按行摘原话，位置清单、命令、代码块、标题和太短的正文不要', () => {
+  const jobs = history(4, 4, () => [' M lib/meeting.mjs']);
+  const text = '旧的对话已经退出，页面还会一直显示正在开会。';
+  jobs[1].task = [
+    '- lib/meeting.mjs:412、415、911，lib/run-page.mjs:390，lib/core.mjs:2286、2293，lib/global-hooks.mjs:74',
+    ...['node', 'npm', 'npx', 'git', 'zk'].map((cmd, i) => i % 2
+      ? '- ' + cmd + ' run lib/meeting.mjs 碰过的文件都要一起改'
+      : '1. `' + cmd + ' lib/meeting.mjs --check --no-problems`'),
+    '  ```js', '1. 【必须修】lib/meeting.mjs:10 代码块里的要求不能当成原因。', '  ```',
+    '~~~', '1. lib/meeting.mjs 这里是代码里面的说明文字。', '~~~',
+    ...['怎么修', '为什么', '测试'].map((s) => '- **' + s + '**：lib/meeting.mjs 这里有一条很长的解释。'),
+    '下面是 lib/meeting.mjs 改动时必须一起改的所有位置：',
+    '【必须修】lib/meeting.mjs:22 改下 lib/another-long-file.mjs:23',
+  ].join('\r\n');
+  jobs.at(-1).task = '1.【查过】**lib/meeting.mjs**:33 ' + text;
+  const extra = 'lib/meeting.mjs:32 这句来自其他单子，不应该用在提醒中。';
+  jobs.push(follow(10, 2, { followRound: 0, task: extra }), follow(11, 2, { fromProject: '乙', task: extra }),
+    follow(12, 2, { mode: 'review', task: extra }), job(13, { repo: '/b' }), follow(14, 13, { repo: '/b', task: extra }));
+  const [r] = trackRecords(jobs);
+  assert.deepEqual(r.spots[0].why, [{ text, job: 'j7', at: when(7) }]);
+});
+
+test('按文件选每张单最重要、最靠前的一句，再按重要性和新旧去重；长句在分号处截断', () => {
+  const jobs = history(6, 6, () => [' M lib/zk-check.mjs']);
+  const a = '在 PowerShell 里运行时，「--」传不到 Node。';
+  const b = '没有按用户给的顺序跑验收命令；';
+  const c = '文件名里有空格的时候没有把输出保存好。';
+  const line = (s) => 'zk-check.mjs:14 ' + s;
+  const tasks = [
+    [line(c), 'A1. ' + line(b), '2. **bin/zk-check.ps1、lib/zk-check.mjs:21；其他.yml:180-181** ' + a, '3.【必须修】' + line(c)].join('\n'),
+    '1.【必须修】`lib/zk-check.mjs` ' + b + '没跑完'.repeat(40),
+    '- ' + line(c) + '\nA1. ' + line(a),
+    '- ' + line(a) + '\nA2. 【推测，没实跑】' + line(c),
+    'A1. ' + line(c),
+    line('绝对路径加引号后文件夹名就对不上了。'),
+  ];
+  jobs.filter((j) => j.parent).forEach((j, i) => { j.task = tasks[i]; });
+  const records = trackRecords(jobs.reverse());
+  const why = [{ text: b, job: 'j7', at: when(7) }, { text: a, job: 'j6', at: when(6) },
+    { text: c, job: 'j10', at: when(10) }];
+  assert.deepEqual(records[0].spots[0].why, why);
+  assert.deepEqual(warningsFor('修改 zk-check.mjs', '/a', records),
+    [{ file: 'lib/zk-check.mjs', total: 6, redone: 6, why: why.slice(0, 2) }]);
+});
+
+test('同名文件只认完整路径，连字符、点号和相邻字母数字不算匹配，Windows 不分大小写和斜杠', () => {
+  const jobs = history(4, 3, () => [' M LIB\\Global-Hook.mjs']);
+  jobs[1].changes = [' M old/global-hook.MJS'];
+  const text = '顶部不能静态导入 ./platform.mjs，否则文件缺失时会报错。';
+  jobs[1].task = '【必须修】global-hook.mjs 这里只写了文件名不能算进来。\n- `lib\\global-hook.MJS` ' + text;
+  jobs[3].task = 'old/global-hook.mjs 另一个文件的要求不能算进来。';
+  const records = trackRecords(jobs.map((j) => ({ ...j, repo: 'C:\\Work\\app' })));
+  const repo = 'c:/WORK/App/.zk-worktrees/foo';
+  const spot = { file: 'LIB/Global-Hook.mjs', total: 4, redone: 3, why: [{ text, job: 'j4', at: when(4) }] };
+  assert.deepEqual(records[0].spots, [spot]);
+  for (const p of ['lib/global-hook.mjs', 'C:\\work\\app\\LIB\\GLOBAL-HOOK.MJS', '.\\lib\\Global-hook.mjs']) {
+    assert.deepEqual(warningsFor('请改 ' + p, repo, records), [spot], p);
+  }
+  for (const p of ['global-hook.mjs', 'old/global-hook.mjs', 'lib/global-hooks.mjs', 'mylib/global-hook.mjs']) {
+    assert.deepEqual(warningsFor(p, repo, records), [], p);
+  }
+  const single = trackRecords(jobs.map((j) => ({ ...j, changes: [' M lib/global-hook.mjs'] })));
+  for (const p of ['global-hooks.mjs', '.global-hook.mjs', '-global-hook.mjs', '1global-hook.mjs', 'Aglobal-hook.mjs',
+    '_global-hook.mjs', 'global-hook.mjs1', 'global-hook.mjs-x', 'global-hook.mjs_', 'global-hook.mjsx']) {
+    assert.deepEqual(warningsFor(p, '/a', single), [], p);
+  }
+  assert.equal(warningsFor('改global-hook.mjs。', '/a', single).length, 1);
+  assert.deepEqual(warningsFor('改global-hook.mjs。', '/b', single), []);
+});
+
+test('中文文件名里有空格，位置和行号仍不算正文', () => {
+  const jobs = history(4, 4, () => [' M "lib/文 件.js"']);
+  const text = '这里没有排除掉修改过的测试文件。';
+  jobs[1].task = '1. `lib/文 件.js:22`：' + text;
+  jobs[3].task = '1. **文 件.js:35** 改一下 lib/文 件.js:13';
+  assert.deepEqual(trackRecords(jobs)[0].spots[0].why, [{ text, job: 'j4', at: when(4) }]);
+});
+
+test('提醒用完整索引，按返工比例取三个有原因的文件，截断后含省略号不超过 120 个字', () => {
+  const jobs = history(6, 5, (i) => [...changes(5), ' M low.js', ...(i < 5 ? [' M z.js'] : []), ...(i < 3 ? [' M few.js'] : [])]);
+  jobs[1].task = 'lib/0.js、lib/1.js、lib/2.js、low.js、z.js、few.js：' + '𠮷'.repeat(121);
+  const records = trackRecords(jobs);
+  assert.ok(!records[0].spots.some((s) => s.file === 'low.js'));
+  const warn = (s) => warningsFor(s, '/a', records);
+  assert.deepEqual(warn('low.js lib/4.js few.js').map((v) => v.file), ['low.js']);
+  assert.deepEqual(warn('low.js lib/2.js lib/1.js lib/0.js z.js').map((v) => v.file), ['z.js', 'lib/0.js', 'lib/1.js']);
+  assert.equal(warn('z.js')[0].why[0].text, '𠮷'.repeat(119) + '…');
+});
+
 test('文件至少碰过 4 次且返工比例至少七成五，先比比例再比次数', () => {
   const jobs = history(6, 4, (i) => [
     ' M 常改.js', ...(i < 3 ? [' M 太少.js'] : []), ...(i < 4 ? [' M 全部.js'] : []),
@@ -159,7 +256,7 @@ test('文件至少碰过 4 次且返工比例至少七成五，先比比例再�
   ]);
   const [r] = trackRecords(jobs);
   assert.deepEqual(r.spots, [
-    { file: '全部.js', total: 4, redone: 4 }, { file: '八成.js', total: 5, redone: 4 },
+    { file: '全部.js', total: 4, redone: 4, why: [] }, { file: '八成.js', total: 5, redone: 4, why: [] },
   ]);
 });
 
@@ -187,7 +284,7 @@ test('同档扣掉当前这一件，返工前后用第一次的文件，次数�
   const last = follow(21, 20, { changes: changes(7) });
   const jobs = [...history(3, 3), adopted(15, { changes: changes(7) }), first, last];
   const records = trackRecords(jobs);
-  assert.deepEqual(records[0].spots, [{ file: 'lib/0.js', total: 5, redone: 4 }]);
+  assert.deepEqual(records[0].spots, [{ file: 'lib/0.js', total: 5, redone: 4, why: [] }]);
   const expected = { files: 1, size: 'small', total: 3, redone: 3, call: null, spot: { file: 'lib/0.js', total: 4, redone: 3 } };
   assert.deepEqual(oddsOf(first, records, jobs), expected);
   assert.deepEqual(oddsOf(last, records, jobs), expected);
