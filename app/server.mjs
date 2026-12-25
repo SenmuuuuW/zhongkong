@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ensureToolPaths, execFile, insidePath, killChild, openPath, parsePickFolderResult, platformName, powershellArgs, powershellCommand, realPath, samePath, spawn, spawnSync, userHome } from '../lib/platform.mjs';
+import { ensureToolPaths, execFile, insidePath, killChild, openPath, parsePickFolderResult, pathKey, platformName, powershellArgs, powershellCommand, realPath, samePath, spawn, spawnSync, userHome } from '../lib/platform.mjs';
 import { fileURLToPath } from 'node:url';
 import * as C from '../lib/core.mjs';
 import { jobTitle, projectEventStates, projectFeed, projectSessionList, projectSessionStates } from '../lib/feed.mjs';
@@ -40,6 +40,7 @@ import { checksProject, checksView, formationsApi, nestedText, packsApi, runsApi
 import { NoShieldError, switchSelf } from '../lib/check-switch.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
 import { pageRecord } from '../lib/formation-record.mjs';
+import { oddsOf, trackRecords } from '../lib/track.mjs';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(APP, 'public');
@@ -149,6 +150,28 @@ function dropDeadRetry(j) {
   return rest;
 }
 
+// 状态页只发最近 200 张，老账要用全部。两处接口共用上一次的统计。
+let trackCache;
+function cachedTracks(jobs) {
+  const key = jobs.map((j) => `${j.id}:${j.status}:${j.outcome}:${j.ended}`).join('|');
+  if (trackCache?.key !== key) trackCache = { key, records: trackRecords(jobs) };
+  return trackCache.records;
+}
+
+function jobsWithOdds(jobs, allJobs) {
+  const tracks = cachedTracks(allJobs);
+  const seen = new Set();
+  return jobs.map((job) => {
+    if (job.mode !== 'write' || !job.worktree) return job;
+    const key = pathKey(job.worktree);
+    if (seen.has(key)) return job;
+    seen.add(key); // 最新一张还在做，前一张也不提醒
+    if (job.status !== 'done' || job.outcome) return job;
+    const odds = oddsOf(job, tracks, allJobs);
+    return odds ? { ...job, odds } : job;
+  });
+}
+
 function snapshotState() {
   const usage = engineUsage();
   cfg = C.loadConfig();
@@ -160,7 +183,8 @@ function snapshotState() {
     const sid = C.cleanSession(r?.session);
     if (sid && r.project) sessionProjects.set(sid, r.project);
   }
-  const jobs = C.listJobs(200).map((j) => {
+  const allJobs = C.listJobs(Infinity);
+  const jobs = allJobs.slice(0, 200).map((j) => {
     const out = dropDeadRetry(j);
     if (j.source === 'finance' || j.source === 'task-plan') {
       if (!Object.hasOwn(out, 'fromProject')) return out;
@@ -201,11 +225,12 @@ function snapshotState() {
   const pauses = allPauseStates({ usage, cfg, now: nowMs });
   const main = mainState({ now: nowMs, usage, cfg, roles: rolesSnap.roles, off, setup: setup.engines, cool, pauses });
   const health = cachedHealthCheck({ nowMs, rolesSnap, off, jobs, usage, cfg, setupEngines: setup.engines });
+  const visible = jobsWithOdds(cfg.formations?.enabled === true ? jobsWithVs(jobs) : jobs, allJobs);
   return {
     now: Date.now(),
     projects,
     // 技能证据和调用统计只在历史接口取，避免随状态轮询重复传输。
-    jobs: (cfg.formations?.enabled === true ? jobsWithVs(jobs) : jobs).map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
+    jobs: visible.map(({ assignedSkills, actualModel, usage, toolCount, errorCount, firstError, skills, context, checks, ...j }) =>
       ({ ...j, ...(Array.isArray(checks) ? { checks: checks.map(({ tail, ...check }) => check) } : {}), title: jobTitle(j.task), task: j.task?.length > 4000 ? j.task.slice(0, 4000) + '…' : j.task })),
     // canReply：主控问的、没有按钮的，页面上画回复框（等批准、上下文快满、自查这些提醒不画）
     inbox: inbox.map((i) => ({ ...i, canReply: C.canReplyInbox(i) })),
@@ -661,7 +686,8 @@ async function handleApi(req, res, url) {
   // 「阵型」页：有哪些阵型、现在派活会是谁上场、读不懂的文件、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
     const jobs = C.readJobs();
-    return send(res, 200, withOutcome(pageFormations(jobs), jobs));
+    const tracks = cachedTracks(jobs).map(({ repo, ...track }) => track);
+    return send(res, 200, { ...withOutcome(pageFormations(jobs), jobs), tracks });
   }
 
   // 「阵型」页的成绩单：拿旧活考过的最近 10 批

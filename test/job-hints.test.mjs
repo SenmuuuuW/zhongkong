@@ -1,4 +1,4 @@
-// 交回末尾的「接下来」提示（只在命令行 zk wait / zk result 打印），和外派任务里的主控命令限制
+// 交回末尾的「接下来」提示、项目老账（状态和 zk wait），和外派任务里的主控命令限制
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -290,4 +290,74 @@ test('轮数匹配会话号、续接会话号或同一工作树，空值和无�
   assert.equal(C.maxFollowRound({ sessionId: '另一个', resumeSession: '新' }, jobs), 2);
   assert.equal(C.maxFollowRound({ worktree: '/甲' }, jobs), 3);
   assert.equal(C.maxFollowRound({}, jobs), 0);
+});
+
+// 直接放好写代码的历史和待收的那份，不启动模型。
+function saveWrite({ C, project }, n, extra = {}) {
+  const id = 'cx-track-' + n;
+  const started = new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString();
+  const worktree = path.join(project, C.WORKTREE_DIR, id);
+  return C.saveJob({ id, kind: 'codex', model: 'test', mode: 'write', project: '甲', repo: project, worktree,
+    status: 'done', task: '修导入', started, ended: started, changes: [' M lib/a.js', ' M lib/b.js'], ...extra });
+}
+
+test('/api/state 只给副本最新的待收任务加 odds，开关关着也算完整历史；/api/formations 给老账但不带仓库路径', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  for (let i = 0; i < 5; i++) saveWrite(f, i, { outcome: 'adopted' });
+  // 这 5 件全挤到状态页以外。
+  for (let i = 5; i < 205; i++) saveWrite(f, i, { mode: 'read' });
+  const first = saveWrite(f, 205);
+  const last = saveWrite(f, 206, { worktree: first.worktree, parent: first.id, followRound: 1, changes: [] });
+  saveWrite(f, 207, { outcome: 'discarded' });
+  saveWrite(f, 208, { outcome: 'adopted', changes: [' M README.md', ' M a.js', ' M b.js', ' M c.js'] });
+  saveWrite(f, 209, { fromProject: '乙' });
+  const request = await api(f);
+  const state = async () => (await request('/api/state')).body;
+  const pending = (s) => s.jobs.filter((j) => 'odds' in j).map((j) => [j.id, j.odds]);
+  const before = await state();
+  assert.deepEqual(before.formations, []);
+  assert.equal(before.jobs.length, 200);
+  assert.deepEqual(pending(before), [[last.id, { files: 2, size: 'small', total: 5, redone: 0, call: 'take', spot: null }]]);
+  assert.doesNotMatch(JSON.stringify(before), /"(past|spots|tracks)":/);
+  assert.ok(!('odds' in C.getJob(last.id)));
+  const { tracks } = (await request('/api/formations')).body;
+  assert.equal(tracks.length, 1);
+  assert.deepEqual(Object.keys(tracks[0]).sort(), ['past', 'project', 'redone', 'sizes', 'spots', 'total']);
+  assert.deepEqual([tracks[0].total, tracks[0].redone, tracks[0].past.length], [7, 1, 7]);
+  f.config({ formations: { enabled: true } });
+  assert.deepEqual(pending(await state()), pending(before));
+  C.updateJob('cx-track-0', { outcome: 'discarded' });
+  assert.deepEqual(pending(await state()), [[last.id, { files: 2, size: 'small', total: 4, redone: 0, call: null, spot: null }]]);
+  const running = saveWrite(f, 210, { worktree: last.worktree, parent: last.id, status: 'running', ended: null });
+  assert.deepEqual(pending(await state()), []);
+  C.updateJob(running.id, { status: 'done', ended: C.now() });
+  assert.equal(pending(await state())[0][0], running.id);
+});
+
+test('zk wait 在「接下来」之前报一次成功或返工的件数，样本少或已收不报，不写进结果', async (t) => {
+  const f = await fixture(t);
+  const { C, zk } = f;
+  const current = saveWrite(f, 300);
+  fs.writeFileSync(C.jobResult(current.id), '写好了');
+  const wait = () => zk(['wait', current.id]);
+  for (let i = 0; i < 4; i++) saveWrite(f, i, { outcome: 'adopted' });
+  assert.doesNotMatch(wait(), /老账/);
+  for (let i = 4; i < 25; i++) {
+    const first = saveWrite(f, i, { outcome: 'adopted' });
+    if (i < 7) saveWrite(f, i + 25, { parent: first.id, worktree: first.worktree, followRound: 1, outcome: 'adopted' });
+  }
+  assert.match(wait(), /写好了\n\n老账：这次改了 2 个代码文件。这个项目里这么小的活 25 件，22 件一次就成。看一眼改动就能收，不用再加审。\n接下来：/);
+  const changes = [' M lib/platform.mjs', ...Array.from({ length: 7 }, (_, i) => ' M lib/' + i + '.js')];
+  C.updateJob(current.id, { changes });
+  for (let i = 0; i < 77; i++) {
+    const touched = i < 9 ? changes : changes.slice(1);
+    const first = saveWrite(f, 100 + i, { changes: touched, outcome: 'adopted' });
+    if (i < 39) saveWrite(f, 200 + i, { parent: first.id, worktree: first.worktree, followRound: 1, outcome: 'adopted' });
+  }
+  assert.match(wait(), /老账：这次改了 8 个代码文件。这个项目里这么大的活 77 件，39 件返工过。收之前多看一眼。lib\/platform\.mjs 以前碰过 9 次，9 次都返工过。\n接下来：/);
+  assert.equal(C.readText(C.jobResult(current.id)), '写好了');
+  assert.doesNotMatch(zk(['result', current.id]), /老账/);
+  C.updateJob(current.id, { outcome: 'adopted' });
+  assert.doesNotMatch(wait(), /老账/);
 });
