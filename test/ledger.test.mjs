@@ -718,6 +718,7 @@ test('命令里认局号：zk run --task 归到任务，局号换成那一局所
   assert.deepEqual([...f.L.runTargets(f.C.readJobs().reverse())], [[run, target]]);
 
   const ctx = { sessionProject: '甲', hasTask: (p, id) => p === '甲' && id === 't3', knownRuns };
+  assert.deepEqual(f.L.extractCommandRefs('zk match --from cx-0602-090000-ab12 写审改', ctx), [{ job: 'cx-0602-090000-ab12' }]);
   for (const command of [
     'zk run 单挑 . - --task t3',
     'zk run 单挑 . - --task=t3',

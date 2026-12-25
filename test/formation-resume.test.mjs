@@ -173,6 +173,7 @@ test('认推进器的命令行：Mac 没引号、Windows 有引号都认，别�
     'node  "C:\\zk\\bin\\..\\lib\\zk.mjs" run 写审改 . -',
     'node /a/lib/zk.mjs match 单挑 写审改 . -',
     'node /a/lib/zk.mjs match --from run-0101-000000-ffff 写审改',
+    'node /a/lib/zk.mjs match --from cx-0101-000000-ffff 写审改',
   ]) assert.equal(R.walksRun(line, id), true, line);
   for (const line of [
     `node /a/lib/zk.mjs _formation ${id}0`, 'node /a/lib/zk.mjs _formation run-0101-000000-abce', `node /a/lib/zk.mjs run show ${id}`, `node /a/lib/zk.mjs run  stop ${id}`, 'node /a/lib/zk.mjs run on', 'node /a/lib/zk.mjs match stop match-0101-000000-abcd',

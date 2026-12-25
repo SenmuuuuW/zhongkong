@@ -240,6 +240,116 @@ const SLOW = `if (fs.existsSync(require('node:path').join(__dirname, 'slow'))) {
 const slow = (f) => fs.writeFileSync(path.join(f.home, 'slow'), '');
 const NEEDS_B = "if (!require('fs').existsSync('b.txt')) process.exit(1)";
 
+function ordinary(f) {
+  const id = f.zk(['codex', 'write', f.project, '做个小功能', '--task', 't1'], undefined, { ZK_SESSION: 'pm-1' }).match(/工单号：(\S+)/)[1];
+  f.zk(['wait', id]);
+  const job = f.C.getJob(id);
+  assert.equal(job.status, 'done');
+  assert.equal(job.run, undefined);
+  return job;
+}
+
+test('普通单补一份：没派出就撤掉补记，派出以后停掉保留单挑，原副本照旧能收', async (t) => {
+  const f = await setup(t, { codex: SLOW });
+  const job = ordinary(f);
+  const tree = f.C.checkTree(job.worktree);
+  inside(t, f);
+  const M = await f.mod('match');
+  const { getFormation } = await f.mod('formation-file');
+  const from = await M.readFrom(job.id);
+  const { sides, same, no } = M.lineUpFrom(from, getFormation('写审改'));
+  assert.equal(no, '');
+  sides[1].cast.writer = { ...sides[1].cast.writer, role: { id: '没有的职位' } };
+  const open = () => M.openMatch({ from, sides, same, project: '甲', taskId: 't1', title: job.task, session: null, repo: job.repo,
+    dir: job.repo, task: job.task, files: [], checks: [], maxTokens: 3000000, base: job.start });
+  await assert.rejects(open(), /没有的职位/);
+  assert.deepEqual([f.R.readRuns(), f.R.readMatches(), f.C.readJobs(), f.C.checkTree(job.worktree)], [[], [], [job], tree]);
+
+  // 查完到拿到锁之间有人收下了，不能再补记。
+  f.C.updateJob(job.id, { outcome: 'adopted' });
+  await assert.rejects(open(), /没有开场。.*已经收下/);
+  assert.deepEqual([f.R.readRuns(), f.R.readMatches()], [[], []]);
+  // 写了单子还没写局就断了：用原单号还能再开。
+  f.C.updateJob(job.id, { outcome: undefined, run: f.C.newId('run'), seat: 'writer', step: 1 });
+  slow(f);
+  const id = more(f, job);
+  assert.ok(await until(() => f.calls().length === 2));
+  const [a, b] = f.R.getMatch(id).sides;
+  const run = f.R.getRun(a.runId);
+  assert.deepEqual(f.C.getJob(job.id), { ...job, run: run.id, seat: 'writer', step: 1 });
+  assert.deepEqual([run.formation, run.status, run.settled, run.pid, run.session, run.match, run.steps[0].tree],
+    ['单挑', 'done', true, undefined, job.session, id, tree]);
+  assert.deepEqual(f.R.rivalRuns(f.C.readJobs().find((j) => j.run === b.runId)), [run.id]);
+  for (const args of [['adopt', job.id, '先收'], ['discard', job.id], ['codex', 'resume', job.id, '改一下']]) {
+    assert.match(f.fails(args), /这一场还没比完/);
+  }
+  assert.match(f.fails(['match', '--from', job.id, '写审改']), /这一局正在比/);
+  // 补的单已派出，开场进程没来得及清掉 opening。后台按开好了处理，不能撤掉补记。
+  f.C.writeJSON(f.R.matchFile(id), { ...f.R.getMatch(id), opening: { pid: DEAD, t: Date.now(), added: true } });
+  f.tick();
+  assert.equal(f.R.getMatch(id).opening, null);
+  f.zk(['match', 'stop', id]);
+  f.zk(['wait', id]);
+  assert.equal(f.R.getMatch(id).status, 'stopped');
+  const { match, ...kept } = run;
+  assert.deepEqual(f.R.getRun(run.id), kept);
+  assert.equal(f.C.checkTree(job.worktree), tree);
+  f.check(job.id, '看过了');
+  f.zk(['adopt', job.id, '收单挑']);
+  assert.equal(fs.readFileSync(path.join(f.project, 'b.txt'), 'utf8'), '写好了');
+});
+
+test('普通单补记完还没开另一局就断了，后台撤掉这次补记，原单还能返工和放弃', async (t) => {
+  const f = await setup(t);
+  const job = ordinary(f);
+  const tree = f.C.checkTree(job.worktree);
+  const M = await f.mod('match');
+  const id = f.C.newId('match');
+  const from = await M.readFrom(job.id);
+  const run = f.R.createRun({ ...from, match: id });
+  f.C.updateJob(job.id, { run: run.id, seat: 'writer', step: 1 });
+  fs.mkdirSync(path.dirname(f.R.matchFile(id)), { recursive: true });
+  f.C.writeJSON(f.R.matchFile(id), { id, status: 'running', repo: job.repo, opening: { pid: DEAD, t: Date.now(), added: true },
+    sides: [{ key: 'a', reused: true, runId: run.id }, { key: 'b', runId: f.C.newId('run') }] });
+  f.tick();
+  assert.deepEqual([f.R.readRuns(), f.R.readMatches(), f.C.readJobs(), f.C.checkTree(job.worktree)], [[], [], [job], tree]);
+  const next = f.zk(['codex', 'resume', job.id, '再改一下']).match(/工单号：(\S+)/)[1];
+  f.zk(['wait', next]);
+  assert.equal(f.C.getJob(next).run, undefined);
+  assert.equal(f.C.getJob(next).status, 'done');
+  f.zk(['discard', job.id]);
+  assert.equal(f.C.getJob(next).outcome, 'discarded');
+});
+
+test('普通单不能比的原因逐项说清，普通单和真单挑都核对副本的起点', async (t) => {
+  const f = await setup(t);
+  const job = ordinary(f);
+  const no = (id, why) => {
+    const said = f.fails(['match', '--from', id, '写审改']);
+    assert.match(said, /没有开场。/);
+    assert.match(said, why);
+  };
+  no(f.C.newId('cx'), /没有这张单/);
+  for (const [patch, why] of [
+    [{ mode: 'read', worktree: undefined }, /不是写代码/], [{ status: 'running' }, /还没做完/], [{ status: 'queued' }, /还在排队/],
+    [{ status: 'failed', retrying: true, netRetryAt: Date.now(), pid: process.pid }, /等重试/], [{ status: 'failed' }, /没做成/],
+    [{ status: 'lost' }, /中断/], [{ status: 'stopped' }, /停掉/], [{ outcome: 'adopted' }, /已经收下/], [{ outcome: 'discarded' }, /已经不要/],
+    [{ worktree: path.join(f.root, '不在了') }, /副本已经不在/], [{ start: undefined }, /没记下/],
+    [{ targetProject: '乙' }, /别的项目/], [{ fromProject: '乙' }, /别的项目/],
+  ]) {
+    f.C.saveJob({ ...job, ...patch });
+    no(job.id, why);
+  }
+  f.C.saveJob(job);
+  assert.deepEqual([f.R.readRuns(), f.R.readMatches()], [[], []]);
+  const run = solo(f);
+  for (const source of [job, run]) {
+    f.git(source.worktree, 'commit', '--allow-empty', '-qm', '别的改动');
+    no(source.id, /两份的起点对不上/);
+  }
+  assert.deepEqual([f.R.readRuns(), f.R.readMatches(), f.C.getJob(job.id)], [[run], [], job]);
+});
+
 test('先单挑再补一份：单挑那一局直接当一边，不重派；起点、派活单、写的人都照它的，后来改的职位表、合进来的提交不算', async (t) => {
   const f = await setup(t, { look: JUDGE() });
   judge(f, judgeText(0, 0));
