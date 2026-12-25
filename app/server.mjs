@@ -654,12 +654,14 @@ async function handleApi(req, res, url) {
 
   // 任务面板里看一局怎么跑：这件任务最近 10 局
   if (method === 'GET' && parts[1] === 'runs' && parts.length === 2) {
-    return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
+    const jobs = C.readJobs();
+    return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'), jobs), jobs));
   }
 
   // 「阵型」页：有哪些阵型、现在派活会是谁上场、读不懂的文件、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
-    return send(res, 200, withOutcome(pageFormations()));
+    const jobs = C.readJobs();
+    return send(res, 200, withOutcome(pageFormations(jobs), jobs));
   }
 
   // 「阵型」页的成绩单：拿旧活考过的最近 10 批
