@@ -255,6 +255,7 @@
 - 一台 Mac，或者 Windows 10 1809（Build 17763）/ Windows 11 电脑（Windows 版目前为**测试版**，原生运行，不用 WSL）。
 - [Claude 桌面软件](https://claude.com/download)和一个 Claude 订阅，项目经理由 Claude Code 担任。
 - 推荐再配上 Codex（用 ChatGPT 账号登录）。Antigravity（用 Google 账号登录）也能接，接之前先看下面常见问题里的「用 Yggdrasil 会不会被封号？」。没有也能先用，以后点右上角的「成员」，在「额度」那栏点「安装」就行，装好登录后自动启用。
+- 也接了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DeepSeek 自己出的写代码工具，命令叫 `dsh`）。它按用量收费，所以默认关着：装好以后去「团队」页点「打开」，再把某个职位换给它。只干活，不当项目经理。
 
 ### Mac
 
