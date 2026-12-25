@@ -39,8 +39,9 @@
   // 指着一片叶子时写什么：树上和右边那排共用
   const note = (p) => [p.redone ? `返工 ${p.redone} 次` : '一次就成', n(p.files) ? `改了 ${p.files} 个代码文件` : '没动代码', day(p.at)].filter(Boolean).join(' · ');
 
+  const inline = (t) => String(t || '').split('`').map((s, i) => (i % 2 ? h('code', { text: s }) : s)); // 反引号里的是代码
   // 上次为什么返工，一条一行，点了去看那张返工单。原话是后台从返工要求里摘的
-  const whyEl = (why, open) => h('ul', { class: 'tk-why' }, why.map((w) => h('li', {}, h('button', { type: 'button', title: '看那次的返工要求', onclick: () => open?.({ id: w.job }) }, h('span', { text: w.text }), h('time', { text: day(w.at) })))));
+  const whyEl = (why, open) => h('ul', { class: 'tk-why' }, why.map((w) => h('li', {}, h('button', { type: 'button', title: '看那次的返工要求', onclick: () => open?.({ id: w.job }) }, h('span', {}, inline(w.text)), h('time', { text: day(w.at) })))));
   // 老返工的一个文件：摘得到原因的能展开
   function spotEl(s, project, open) {
     const name = [h('code', { text: near(s.file), title: s.file }), h('span', { text: `碰过 ${s.total} 次，返工 ${s.redone}` })];
