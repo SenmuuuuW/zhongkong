@@ -561,7 +561,7 @@
         ? [h('div', { class: 'ts-sec-h', text: `不会换回的（${skipped.length}）` }), h('ul', { class: 'ts-skipped' }, skipped.map(skippedRow))]
         : null,
       !restored.length && !skipped.length
-        ? h('p', { class: 'ts-note', text: `启用后派活、接力、顶班会重新使用 ${engName}，没有需要换回的职位。` })
+        ? h('p', { class: 'ts-note', text: engine === 'deepseek' ? '启用后又能把职位换给它，或者派活时点名。它花的是你自己的 DeepSeek 额度，不会自己顶上来。' : `启用后派活、接力、顶班会重新使用 ${engName}，没有需要换回的职位。` })
         : null,
       h('div', { class: 'ts-acts' }, cancelBtn, onlyBtn, restoreBtn),
     );

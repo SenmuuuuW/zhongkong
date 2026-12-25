@@ -276,6 +276,7 @@ function guessModelName(m) {
   if (parts[0] === 'claude') return words.join(' ');
   if (parts[0] === 'gpt') return /^\d/.test(words[0]) ? [`GPT-${words[0]}`, ...words.slice(1)].join(' ') : `GPT ${words.join(' ')}`;
   if (parts[0] === 'gemini') return `${capWord(parts[0])} ${words.join(' ')}`;
+  if (parts[0] === 'deepseek') return `DeepSeek ${words.map(capWord).join(' ')}`;
   return '';
 }
 // GPT 的型号照型号推出来的名字（上面第 2 条）；不是 GPT 的、推不出来的给空字符串。
