@@ -496,6 +496,7 @@ async function handleApi(req, res, url) {
 
   if (parts[1] === 'main' && method === 'POST' && parts.length === 2) {
     try {
+      if (C.engineId(String(body?.engine).trim().toLowerCase()) === 'deepseek') throw Object.assign(new Error('DeepSeek Harness 只能接外派任务，不能当项目经理。'), { status: 400 });
       const r = switchMain(body?.engine, { project: typeof body?.project === 'string' && body.project.trim() ? body.project.trim() : null });
       try { resolveFixedHealthInbox(); } catch {}
       invalidateHealthCache();
@@ -1198,16 +1199,11 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     try {
       const G = await import('../lib/global-hooks.mjs');
       if (G.isWorktreeHome(C.ZK_HOME)) return;
-      // 主控改用 Codex、DeepSeek Harness 或 Antigravity 时，不安装 Claude Code 的全局钩子。
-      // 这样电脑上没有 Claude Code 也不会被中控调用。
-      const currentCfg = C.loadConfig();
-      const res = G.syncGlobalHooks({ enabled: currentCfg.globalHooks?.enabled !== false && C.mainEngine() === 'claude' });
+      const res = G.syncGlobalHooks({ enabled: C.loadConfig().globalHooks?.enabled !== false });
       if (res.warning) console.error('全局钩子：' + res.warning);
       G.pruneAutolinked();
       // 升级时项目经理可能已经换过，当前这家的 hooks.json 也要补上新事件。
       const engine = C.mainEngine();
-      // DeepSeek Harness 使用自己的 .dsh 配置和 headless 入口，不读取 Codex hooks.json。
-      // 只为真正支持这份 hooks 格式的客户端补钩子，避免后台重启时把 DeepSeek 写进 Codex。
       if (engine === 'codex' || engine === 'gemini') {
         const { installAgentHooks } = await import('../lib/agent-hooks.mjs');
         const agent = installAgentHooks(engine);
@@ -1288,10 +1284,6 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
   let codexUnsupported = false;
   let codexRunningJobs = new Set();
   function codexTick(force = false) {
-    // DeepSeek 等 API provider 没有 ChatGPT 订阅额度接口，跳过 app-server
-    // 的 rateLimits/read，避免把 API provider 误报成 Codex 登录或额度故障。
-    const codexCfg = C.loadConfig().codex || {};
-    if (codexCfg.provider && codexCfg.apiKeyEnv) return;
     let ended = false;
     try {
       const running = new Set(C.listJobs(200).filter((j) => j.kind === 'codex' && j.status === 'running').map((j) => j.id));

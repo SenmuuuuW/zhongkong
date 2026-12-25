@@ -4,7 +4,7 @@ import { modelInput } from '../lib/finance-text.mjs';
 
 const report = (kind) => ({
   kind, id: 'x', from: +new Date(2026, 0, 2, 9, 5), to: +new Date(2026, 0, 2, 18, 0),
-  series: [{ t: +new Date(2026, 0, 2, 14, 30), claude: 1, codex: 2, gemini: 0 }],
+  series: [{ t: +new Date(2026, 0, 2, 14, 30), claude: 1, codex: 2, gemini: 0, deepseek: 3 }],
   quota: {}, byRole: [], byProject: [], top: [], wasteItems: [], numbers: {},
 });
 
@@ -18,7 +18,7 @@ test('modelInput 多日报表把时段写成 MM-DD 周X', () => {
   assert.match(out.series.rows[0].time, /^01-02 周/);
 });
 
-test('modelInput series.total 汇总三家全期用量', () => {
+test('modelInput series.total 汇总各家全期用量', () => {
   const out = modelInput(report('daily'));
-  assert.deepEqual(out.series.total, { claude: 1, codex: 2, gemini: 0 });
+  assert.deepEqual(out.series.total, { claude: 1, codex: 2, gemini: 0, deepseek: 3 });
 });

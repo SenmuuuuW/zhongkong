@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { platformName } from '../lib/platform.mjs';
-import { codexReviewAndResearch, fakeGit, fixture, until, writeCommand } from './fixture.mjs';
+import { OPTIONAL_OFF, codexReviewAndResearch, fakeGit, fixture, until, writeCommand } from './fixture.mjs';
 
 // 假的 Codex：写代码时先在副本里留一个半成品，然后报额度用完退出
 const FAKE_CODEX = [
@@ -426,7 +426,7 @@ test('Codex 的标准错误里有那句话、最后是额度用完：照额度�
   assert.equal((await settled(orig.substitutedBy)).kind, 'claude');
   assert.ok(C.readText(C.jobLog(id)).includes(REJECTED));
   assert.deepEqual([orig.quota.reason, orig.quota.suspended, R.cooldowns().codex.reason], ['套餐额度用完了', undefined, '套餐额度用完了']);
-  assert.deepEqual([C.enginesOff(), C.listInbox(true)], [{}, []]);
+  assert.deepEqual([C.enginesOff(), C.listInbox(true)], [OPTIONAL_OFF, []]);
 });
 
 test('写代码的单报账号被停用：停用这一家、换掉它的职位、放一条待处理，在同一个副本里换人接着做；第二张一起失败也照常换人，不报错、不重试', async (t) => {
@@ -509,7 +509,7 @@ test('账号被停用的是项目经理在用的工具：停用不了，先冷�
   assert.ok(await until(() => C.getJob(id)?.substitutedBy, 8000), '没换人');
   const sub = await settled(C.getJob(id).substitutedBy);
   assert.deepEqual([sub.kind, sub.coveringFor, sub.status], ['claude', 'gemini', 'done']);
-  assert.deepEqual([C.enginesOff(), C.findRole('partner').engine], [{}, 'gemini'], '没停用，职位也没换');
+  assert.deepEqual([C.enginesOff(), C.findRole('partner').engine], [OPTIONAL_OFF, 'gemini'], '没停用，职位也没换');
   const cool = R.cooldowns().gemini;
   assert.deepEqual([cool.reason, cool.suspended, cool.job], ['说账号被停用了', true, id]);
   assert.ok(Math.abs(cool.until - Date.now() - 10 * 3600000) < 60000);
@@ -539,5 +539,5 @@ test('账号被停用的是项目经理在用的工具：停用不了，先冷�
   C.writeJSON(path.join(C.STATE, 'cooldown.json'), { gemini: { ...R.cooldowns().gemini, until: Date.now() - 1 } });
   writeCommand(path.join(home, 'fake-agy.mjs'), "console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: '做好了' } }));");
   const last = await settled(idOf(zk(['gemini', 'write', project, '第四件事'])));
-  assert.deepEqual([last.kind, last.status, C.listInbox(), C.enginesOff()], ['gemini', 'done', [], {}]);
+  assert.deepEqual([last.kind, last.status, C.listInbox(), C.enginesOff()], ['gemini', 'done', [], OPTIONAL_OFF]);
 });

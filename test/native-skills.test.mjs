@@ -154,9 +154,9 @@ test('扫到三家各自、当前项目与中控技能库，跳过 .backups、ma
   assert.equal(byName.get('cx-sys').scope, 'system');
   assert.equal(byName.get('gm-sys').scope, 'system');
   assert.equal(byName.get('shared-x').scope, 'shared');
-  assert.deepEqual(byName.get('shared-x').engines, { claude: null, codex: 'active', gemini: 'active' });
+  assert.deepEqual(byName.get('shared-x').engines, { claude: null, codex: 'active', deepseek: null, gemini: 'active' });
   assert.equal(byName.get('zk-one').scope, 'zk');
-  assert.deepEqual(byName.get('zk-one').engines, { claude: null, codex: null, gemini: null });
+  assert.deepEqual(byName.get('zk-one').engines, { claude: null, codex: null, deepseek: null, gemini: null });
 
   // 不该扫到的
   for (const name of ['offplug:skip', 'from-market', 'cx-bak', 'cx-vendor', 'gm-desk', 'gm-scratch']) {
@@ -196,7 +196,7 @@ test('符号链接去重：同一个真实文件夹只算一个，engines 三家
   const matches = report.skills.filter((s) => s.name === 'combo');
   assert.equal(matches.length, 1, '同一个真实文件夹只算一个技能');
   assert.equal(matches[0].real, realFile);
-  assert.deepEqual(matches[0].engines, { claude: 'active', codex: 'active', gemini: 'active' });
+  assert.deepEqual(matches[0].engines, { claude: 'active', codex: 'active', deepseek: null, gemini: 'active' });
   assert.ok(matches[0].links.includes(path.join(claudeDir, 'skills', 'combo', 'SKILL.md')));
   assert.equal(report.conflicts.length, 0);
   assert.equal(report.sameName.length, 0);
@@ -758,6 +758,9 @@ test('zk skills 命令行：--help、按来源分组、--role、--engine 与末�
   assert.match(help, /--project/);
   assert.match(help, /--role/);
   assert.match(help, /--engine/);
+  const dsh = f.zk(['skills', '--engine', 'dsh'], undefined, env);
+  assert.match(dsh, /DeepSeek Harness.*zk skills --role/);
+  assert.doesNotMatch(dsh, /cli-cx/);
 
   const all = f.zk(['skills', '--project', '甲'], undefined, env);
   assert.match(all, /Claude Code/);
@@ -863,6 +866,6 @@ test('Windows 路径纯函数：目录拼接、无 /etc/codex/skills、插件防
     roles: [],
   });
   assert.equal(merged.skills.length, 1);
-  assert.deepEqual(merged.skills[0].engines, { claude: 'active', codex: 'active', gemini: null });
+  assert.deepEqual(merged.skills[0].engines, { claude: 'active', codex: 'active', deepseek: null, gemini: null });
   assert.equal(merged.conflicts.length, 0);
 });
