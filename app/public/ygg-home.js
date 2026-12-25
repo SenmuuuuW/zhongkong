@@ -9,7 +9,7 @@
 (() => {
   const ENGS = ['claude', 'codex', 'gemini', 'deepseek'];
   // 平时三条根；打开了 DeepSeek Harness、或者用它做过活，才长出第四条
-  const rootsN = () => (S.enginesOff?.deepseek && !(S.roles || []).some((r) => r.engine === 'deepseek') && !(S.jobs || []).some((j) => j.kind === 'deepseek') ? 3 : 4);
+  const rootsN = () => ((neverOn('deepseek') || S.enginesOff?.deepseek) && !(S.roles || []).some((r) => r.engine === 'deepseek') && !(S.jobs || []).some((j) => j.kind === 'deepseek') ? 3 : 4);
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.flat().filter((k) => k != null && k !== false && k !== '')); return e; };
   const button = (cls, text, go) => { const b = el('button', cls, text); b.type = 'button'; if (go) b.onclick = go; return b; };
   const root = document.documentElement, app = document.querySelector('.app'), scene = window.yggScene;

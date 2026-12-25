@@ -299,7 +299,8 @@ function shortPath(p) {
 const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', deepseek: 'DeepSeek Harness' };
 const engineOrder = Object.keys(ENGINE_NAME);
 // 从没打开过的那家（DeepSeek Harness 按量付费，要用户自己打开）：平时哪儿都不提，只在「团队」页顶上有一处能打开
-const neverOn = (e) => S.enginesOff?.[e]?.why === 'optional';
+// 后台还是旧的、不认得它时（更新了还没重开）也一样
+const neverOn = (e) => e === 'deepseek' && (!S.engines?.[e] || S.enginesOff?.[e]?.why === 'optional');
 const shownEngines = () => engineOrder.filter((e) => !neverOn(e));
 const byEngine = (a, b) => engineOrder.indexOf(a) - engineOrder.indexOf(b);
 // 紧急会议：默认 5 席已经代表了的职位（模型按会议设置跑）、不参会的职位（小时工、秘书）。会议室和团队页共用，和 lib/meeting.mjs 的席位一致
