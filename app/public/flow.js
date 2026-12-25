@@ -155,6 +155,9 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   const flashing = (id) => !!f.flash && Date.now() < f.flash.until && f.flash.ids.has(id);
   const shortTitle = (id) => `「${firstLine(f.L.byId.get(id)?.title || id, 10)}」`;
   const tasksUrl = (project, sub = '') => `/api/projects/${enc(project)}/tasks${sub}`;
+  // 「怎么做」每一种的说明。能选哪几种看 S.formations，这里没写到的只显示名字
+  const HOW = { 单挑: '一个 AI 从头做到尾', 写审改: '写完有人审，有必须改的改一次', 循环: '验收没过就换个新对话接着改，最多 4 轮', 蜂群: '主将带着几个分身，拆成几块同时写' };
+
   // 提示条：能多放一会儿、可以带一个按钮（撤销）
   function noteToast(text, act, ms = 7000) {
     const el = h('div', { class: 'toast wide' }, h('span', { text }));
@@ -1466,13 +1469,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   }
   // 任务有变化时面板能不能整块重画：改了还没保存的（字、负责人、状态、等待的任务）不冲掉；
   // 焦点停在折叠按钮或某个人的分工上不算在改，照常刷新，keepFold 会按 data-fold 把焦点放回去
-  // 图纸等点头时补的那一句是给那一局的（runs.js 自己留着），不算任务改过；正在打的时候也先不整块重画
-  const inAsk = (el) => !!el?.closest?.('.run-ask');
-  for (const type of ['input', 'change']) {
-    panel.addEventListener(type, (e) => {
-      if (!inAsk(e.target)) f.dirty = true;
-    });
-  }
+  panel.addEventListener('input', () => (f.dirty = true));
+  panel.addEventListener('change', () => (f.dirty = true));
   panel.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     const t = e.target;
@@ -1484,7 +1482,6 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
   function canRedraw() {
     if (!f.sel) return true;
     const a = document.activeElement;
-    if (a?.tagName === 'INPUT' && inAsk(a)) return false;
     return !f.dirty && (!panel.contains(a) || !!a.dataset?.fold);
   }
   function renderPanel(force) {
@@ -1551,16 +1548,8 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
         ),
       );
     drawSt();
-    // 怎么做：只有写代码的活、还没完成时能选。按钮不重建，只换选中的样子，键盘焦点留在原处。
-    // 名字后面写它治什么难处（runs.js 从阵型名单里读，读到了再补上），读不到就只有名字
-    const hardEls = ['', ...hows].map(() => h('span'));
-    const drawHard = () => ['', ...hows].forEach((key, i) => {
-      hardEls[i].textContent = (key && window.runsView?.hardOf(key)) || '';
-      hardEls[i].hidden = !hardEls[i].textContent;
-    });
-    drawHard();
-    if (hows.length) window.runsView?.needHard(drawHard);
-    const howBtns = ['', ...hows].map((key, i) =>
+    // 怎么做：只有写代码的活、还没完成时能选。按钮不重建，只换选中的样子，键盘焦点留在原处
+    const howBtns = ['', ...hows].map((key) =>
       h(
         'button',
         {
@@ -1572,7 +1561,7 @@ function doneColumns(done, { at = (t) => t.statusSince || t.updated || t.created
           },
         },
         h('b', { text: key || `${pmName()}定` }),
-        hardEls[i],
+        HOW[key] ? h('span', { text: HOW[key] }) : null,
       ),
     );
     const howField = h('div', { class: 'field' }, h('span', { text: '怎么做' }), h('div', { class: 'how-pick', role: 'group', 'aria-label': '怎么做' }, howBtns));

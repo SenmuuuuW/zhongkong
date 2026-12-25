@@ -6,15 +6,15 @@
 
 # Yggdrasil
 
-**One AI, or a whole formation? Settle it on your own work.**
+**Say one sentence. Watch three AIs get to work on one tree.**
 
-It runs on your own computer (Mac, with Windows in beta). Nine formations put Claude Code, Codex and Antigravity to work in different ways.<br>Two formations do the same job, you get one scorecard, and you keep the winner.
+It runs on your own computer (Mac, with Windows in beta). You talk to one project manager in the Claude desktop app.<br>It splits up the work, hands it to Claude Code, Codex and Antigravity, and checks the results for you.
 
 <sub>Formerly ZhongKong (中控), renamed in version 67.</sub>
 
 [简体中文](README.md) | English
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-74-b8963f?style=flat-square&labelColor=16221f" alt="version 74"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
 [Quick start](#quick-start) · [Six ideas](#six-ideas) · [Meet the team](#meet-the-team) · [How it works](#how-it-works) · [FAQ](#faq) · [Docs](#docs)
 
@@ -28,26 +28,9 @@ It runs on your own computer (Mac, with Windows in beta). Nine formations put Cl
 
 ## What it is
 
-Are several AIs better than one? Sometimes. Sometimes you just pay a few times more. Leaderboards can’t tell you which, because someone else’s average isn’t the answer for your project.
+Use several AIs at once and you end up as their messenger: copy here, paste there, remember who got how far and whose quota is nearly gone.
 
-**Yggdrasil lets you find out on your own work.**
-
-- **Pick a formation.** Start with what makes the job hard, then choose how to tackle it: one writes and another reviews, two AIs race, or one draws a plan and waits for your nod. There are nine. Click once and it runs to the end.
-- **Compare two.** Two formations start from the same point and do the same job. The same AI writes the code on both sides; only the formation differs. The judge doesn’t know which is which. The scorecard shows who got it right, who missed something and what each one cost. Keep the winner, and the job is done too.
-- **Bring in outside ones.** Paste the GitHub address of a full harness and it competes as a formation. A formation someone else wrote is a single file you drop in.
-
-Compare a few and each project builds its own record: which jobs one AI can handle, and which are worth a formation.
-
-<table><tr>
-<td width="50%"><img src="docs/score-solo.webp" alt="Scorecard: one AI was enough for this job. Both sides got it right; write-review-fix cost 2.3 times as much and added nothing" width="100%"></td>
-<td width="50%"><img src="docs/score-harness.webp" alt="Scorecard: careful was worth the money. It cost 1.5 times as much as one AI, but one AI missed a real bug and careful didn’t" width="100%"></td>
-</tr></table>
-
-Both scorecards are real, one match each, on a small bookkeeping project we use for testing. On the left, importing a bank statement: both sides got it right, so the extra money bought nothing. On the right, exporting the ledger to a spreadsheet: one AI alone wrote code that could overwrite the ledger itself, and the side carrying an outside harness blocked it. (careful is a tiny example we wrote, with just two skills.)
-
-## Day to day
-
-You talk to the project manager, who splits up the work, assigns it and checks what comes back. The back-end engineer, the reviewer, the copywriter and the rest do their parts. It works for software, research and writing.
+**Yggdrasil takes that job off you.** You talk to the project manager. The back-end engineer, the reviewer, the copywriter and the rest do their parts, and the project manager checks what comes back. It works for software, research and writing.
 
 Open the overview and you’ll see a moving tree. That’s your control panel. It stays dark until someone starts working, then a light travels from the root to the tip of their branch.
 
@@ -62,21 +45,19 @@ Open the overview and you’ll see a moving tree. That’s your control panel. I
 
 <sub>To start work straight from the tree, first turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). It’s off by default. Coding roles start right away. Jobs for other roles go onto the task map first; tell the project manager and it sends them out.</sub>
 
-Compared with juggling windows yourself:
+We don’t try to control every AI. We let each one do what it’s good at. Compared with juggling windows yourself:
 
 | | A few AI windows | With Yggdrasil |
 | --- | --- | --- |
-| **How many AIs to use** | Go by feel, open a few more | See what makes the job hard, pick a formation, get a one-page receipt at the end |
 | **Handing out work** | Copy, paste, repeat | Say it once; the project manager splits and assigns it |
+| **How many AIs to use** | Go by feel, open a few more | See what makes the job hard, pick a formation, get a one-page receipt at the end |
 | **Checking progress** | Ask in every window | One page shows who is on what, and how far along |
 | **Quota runs out** | Wait, or start over with another AI | If another AI is free, a stand-in continues in the same copy of the code |
 | **Changing code** | AIs overwrite each other’s edits | Each works in its own copy, merged only once it passes |
 | **Your decisions** | Buried in chat | On one page; when there are options, one click answers |
 | **Looking back** | Scroll through chats | One log shows who did what, another shows decisions and why |
 
-Open a project and you get its own tree. Finished work is on the left, one leaf per job. What’s in progress is in the middle, and what comes next is on the right.
-
-<img src="docs/project.webp" alt="The project page is the project’s own tree: finished work on the left, one leaf per job; work in progress in the middle, with light running to the tip; what comes next on the right" width="100%">
+<img src="docs/project.webp" alt="Project page: what the project manager is doing, how far each job has got, and what is waiting on you" width="100%">
 
 ## A day with it
 
@@ -94,27 +75,14 @@ By evening the changes are checked, reviewed and merged. You can look up who did
 
 ### 1. If one AI can finish it, don’t send two
 
-More AIs isn’t always better. It depends on what makes the job hard. Find the line that sounds like you, pick that formation (阵型), click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
+More AIs isn’t always better. It depends on what makes the job hard. Yggdrasil has four ready-made formations (阵型): pick a task, pick a formation, click “开打” (Start), and it runs to the end and hands you a one-page receipt. Look through the changes, then click “收下” (Accept) or “不要” (Discard).
 
-| What’s hard | Formation | How it works |
+| Formation | How it works | Use it for |
 | --- | --- | --- |
-| Nothing, just do it | **Solo** (单挑) | One AI does it from start to finish. Start here |
-| It always stops a little short | **Self-check** (自查) | One AI does it, then checks its own work from the top before handing it in |
-| Big project, something might get missed | **Scouts** (探路) | A few clones look around first, then one AI makes the changes |
-| Big job that splits cleanly | **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once |
-| You haven’t figured it out yet | **Blueprint** (图纸) | It draws up what will be built, and nothing starts until you say yes |
-| Fix after fix, still wrong | **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept |
-| A long list that could drift | **One by one** (逐件) | Split into pieces; each is reviewed before the next one starts |
-| You can’t afford to get it wrong | **Write-review-fix** (写审改) | One writes, one reviews, then one round of fixes; writer and reviewer can be different AIs |
-| Not sure which way is right | **Race** (赛马) | Two AIs each do the whole job. Whoever passes more checks wins; a judge breaks ties |
-
-Every formation says what not to use it for, and what evidence it has. We haven’t properly compared Scouts, Blueprint or One by one yet, so the page says exactly that: “没比过” (not compared).
-
-**Each formation grows its own tree.** Pick one on the Formations page and the tree weaves itself into that shape. Swarm splits into three strands and joins up again, Loop coils its way up, and Blueprint weaves an empty cage that narrows to a neck where it waits for your yes. The tree stays dark until something is really running. Then the light climbs it, and where the light has got to is where the job has got to.
-
-<img src="docs/formations-nine.webp" alt="Nine formations, each with its own tree" width="100%">
-
-**A formation is one file**: who’s in it, how they work together, and when to stop. Write your own or take someone else’s, click “加一个阵型” (Add a formation) on the Formations page, and it’s ready to use. If a line is wrong, that line gets marked and you’re told how to fix it. The format and how to submit one are in [投稿阵型.md](投稿阵型.md) (in Chinese).
+| **Solo** (单挑) | One AI does it from start to finish | Jobs that aren’t hard. Start here |
+| **Write-review-fix** (写审改) | One writes, one reviews, then one round of fixes; writer and reviewer can be different AIs | Jobs you can’t afford to get wrong |
+| **Loop** (循环) | Runs your project’s own tests after each round; if they fail, a fresh chat picks it up. Up to 4 rounds, and the best one is kept | Jobs where tests can tell right from wrong |
+| **Swarm** (蜂群) | A lead splits the job and hands the pieces to its own clones, all writing at once | Jobs that split into unrelated pieces |
 
 <img src="docs/formation-loop.webp" alt="Loop: it keeps fixing until the tests pass. One bar per round, and the best one is kept" width="100%">
 
@@ -122,25 +90,11 @@ We asked a swarm to add sign-in, sign-up and password-reset pages to a small web
 
 <img src="docs/formation-swarm.webp" alt="Swarm: one lead and three clones, each writing its own piece" width="100%">
 
-We gave Blueprint one line for a small bookkeeping project: “I want to stay under 3,000 a month, warn me when I’m close.” Instead of writing code, it drew up a plan and asked: rent alone is 3,200 this month, does that count? We added “leave rent out”, and only then did it start.
-
-<img src="docs/formation-blueprint.webp" alt="The Formations page: the blueprint is ready, and the light on the tree has stopped at the neck, waiting for your yes" width="100%">
-
-We raced two AIs on reading amounts of money written every which way in Chinese. Both passed the tests. The judge picked the first one, because it could also read everyday forms like “五毛钱” (fifty cents) and “100元整” (100 yuan even), and the other couldn’t.
-
 We compared formations once on five of our own past jobs. Solo got all five right. Adding a reviewer cost about 1.5 times as much and turned up nothing that had to be fixed. That’s only five jobs, and the AIs were shown the tests up front, so don’t treat it as the final word.
 
-**Go solo first. Compare only when you have doubts.** Normally one AI does the job once, and you pay for it once. If the result doesn’t convince you, click “再来一份比比” (Get another one to compare). The version you already have counts as one side and isn’t redone; you only pay for one more version from another formation, plus one judge, and you see an estimate before you start. Both sides start from the same commit with the same brief and the same model. The scorecard says exactly what would go wrong and what each side cost, and you look at the changes before keeping one. Every result is kept, so next time you first see how past comparisons in this project turned out, and often you won’t need another.
+The Formations page keeps count of how many runs each formation has finished and what they cost on average. Someone else’s average isn’t the answer for your project.
 
-<img src="docs/solo-first.webp" alt="A solo job is done: look at the changes and keep it, or click “再来一份比比” to get another one to compare" width="100%">
-
-**Outside harnesses can compete too.** Paste a GitHub address and you get a formation with the same name, with Claude Code doing the writing. We take only its skills, subagents and command notes. None of its scripts run, and nothing gets installed into your own Claude Code. Turn on “让它自己跑测试” (Let it run the tests) and it can run the tests you’ve registered while it writes. Other commands and anything online are still skipped, so you aren’t seeing everything it can do. We ran superpowers against a single AI twice on the same job, and the two sides came out equally good both times. In the second match it could run tests: it ran them 4 times and cost 1.7 times as much. That’s one small job, so don’t treat it as a verdict. Send us your own scorecard.
-
-**Running tests is off by default.** It can only run the commands you’ve registered, at most 10 times per job, and we still check the result ourselves afterwards. On a Mac, the code it wrote runs in a sandbox: it can’t change files outside its own copy, read your keys or go online. Windows has no such sandbox, and you’re told so before you turn it on.
-
-Pick a formation and the first thing on the right is how it has done here, on your own work: how many jobs it got right and what it cost compared with Solo. If you haven’t run it, it says so. Someone else’s average isn’t the answer for your project.
-
-Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm or send scouts for now. Each run stops at 3 million tokens by default, and finished work is kept.
+Formations are off by default. Turn on “派一次活，自己走完” (Assign once, runs itself) under Settings → Quota (设置 → 额度). Loop needs the project manager to register your test command and turn on automatic checks first. Only Claude Code can lead a swarm for now. Each run stops at 3 million tokens by default, and finished work is kept.
 
 ### 2. You hire a role, not a model
 
@@ -405,7 +359,7 @@ Jobs that have started keep going. Each one is its own process, so closing the p
 <summary><b>Windows or Linux?</b></summary>
 <br>
 
-Windows 10/11 works natively (no WSL) and is currently in **beta**. On GitHub’s Windows runners, automated tests, the install and start scripts, the packaged app, system notifications, the Recycle Bin, the folder picker and conversation hooks have all passed, and someone has tried it on their own Windows PC without running into problems. A full end-to-end dispatch on a real Windows PC signed in to all three accounts has **not been verified yet**.
+Windows 10/11 works natively (no WSL) and is currently in **beta**. On GitHub’s Windows runners, automated tests, the install and start scripts, the packaged app, system notifications, the Recycle Bin, the folder picker and conversation hooks have all passed. A full end-to-end dispatch on a real Windows PC signed in to all three accounts has **not been verified yet**.
 
 The installer is on [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest): download the file that starts with `ZhongKong-Setup` and double-click it. It is unsigned, so Windows may show a security warning the first time.
 

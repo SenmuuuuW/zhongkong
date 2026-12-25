@@ -2,7 +2,7 @@
 // 切换项目经理用哪家：右栏额度切换入口与徽标、快没额度顶栏提醒、两步切换窗口、命令面板项。
 // 没有 S.main 时整块不出现，页面照旧能用；所有来自后台与文件的文字一律用 textContent（h() 的 text），不拼 innerHTML。
 (() => {
-  const ENGINES = ['claude', 'codex', 'gemini'];
+  const ENGINES = ['claude', 'codex', 'deepseek', 'gemini'];
   const DISMISS_PREFIX = 'zk.mainSwitch.dismiss.';
   const pad2 = (n) => String(n).padStart(2, '0');
 

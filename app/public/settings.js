@@ -585,10 +585,10 @@
           numRow('failover.cooldownMin', '额度用完暂停时长', '报错里没写多久恢复时，默认暂停派给这一家多久（5～600 分钟）。', { min: 5, max: 600 }),
           // 后台还没有这一项时不出现
           typeof getPath(orig, 'formations.enabled') === 'boolean'
-            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好阵型，由${pmName()}来派。`)
+            ? switchRow('formations.enabled', '派一次活，自己走完', `打开后在「阵型」页挑一件任务就能开打：写、审、改、验收自己走完，最后给你一页验收单，收不收你来定。也可以只给任务选好单挑、写审改、循环或蜂群，由${pmName()}来派。`)
             : null,
           typeof getPath(orig, 'formations.clones') === 'number'
-            ? numRow('formations.clones', '蜂群同时带几个分身', '选了蜂群或探路，主将最多同时开几个分身（2～5 个）。带得越多，额度用得越快。', { min: 2, max: 5, unit: '个' })
+            ? numRow('formations.clones', '蜂群同时带几个分身', '选了蜂群，主将最多同时开几个分身一起写（2～5 个）。带得越多，额度用得越快。', { min: 2, max: 5, unit: '个' })
             : null,
         ),
         h(

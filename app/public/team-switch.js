@@ -1,7 +1,7 @@
 'use strict';
 // 职位一键换人：页顶三家工具开关、团队方案菜单、职位卡底部直接换人弹层。
 (() => {
-  const ENGINES = ['claude', 'codex', 'gemini'];
+  const ENGINES = ['claude', 'codex', 'deepseek', 'gemini'];
   const SHORT_MODE_LABEL = {
     self: '项目经理兼任',
     consult: '后台顾问（只读）',

@@ -1,15 +1,12 @@
-# 运行数据和装出来的东西不进版本记录
-state/
-node_modules/
-mac/dist/
-mac/zk-home.json
-mac/bundle/
-/runtime/
-.zk-worktrees/
-.DS_Store
-skills/
-/roles/
-/roles.json
-# 测试在仓库根目录建的临时目录（测试被中途杀掉时可能留下）
-.history-test-*/
-.link-test-*/
+
+backup-*/
+.codex/
+.dsh/
+*.log
+*.jsonl
+*.db
+*.sqlite
+roles.json
+.env
+.env.*
+!.env.example

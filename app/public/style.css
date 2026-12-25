@@ -27,6 +27,7 @@
 
   --claude: #e0742f;
   --codex: #4a5568;
+  --deepseek: #5f7cff;
   --gemini: #6a58d8;
   --user: #0a7cff;
 
@@ -65,6 +66,7 @@
     --accent: #3d9bff;
     --accent-soft: rgba(61, 155, 255, 0.16);
     --codex: #a3adc2;
+    --deepseek: #8ea2ff;
     --gemini: #9c8cff;
     --frozen: #5ec4e8;
     color-scheme: dark;

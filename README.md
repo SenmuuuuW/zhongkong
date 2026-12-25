@@ -2,21 +2,24 @@
 
 <div align="center">
 
-<img src="docs/banner.webp" alt="Yggdrasil：一棵发光的树，根是 Claude Code、Codex、Antigravity" width="100%">
+<img src="docs/banner.webp" alt="Yggdrasil：一棵发光的树，根是 Claude Code、Codex、DeepSeek Harness、Antigravity" width="100%">
 
 # Yggdrasil
 
-**一个 AI 干，还是摆个阵型？拿你自己的活比一比。**
+**说一句话，看多家 AI 在一棵树上开工。**
 
-装在你自己电脑上的软件（Mac；Windows 是测试版）。9 种阵型，让 Claude Code、Codex、Antigravity 按不同的打法配合。<br>两种打法做同一件活，出一张成绩单，你收下赢的那份。
+装在你自己电脑上的软件（Mac；Windows 是测试版）。你在 Claude 桌面软件里只跟项目经理说话，<br>它拆活，派给 Claude Code、Codex、DeepSeek Harness、Antigravity，做完替你验收。
+
+> 本机适配说明
+> 这个 Windows 工作副本已接入 DeepSeek Harness。DeepSeek 使用独立的 `dsh` 命令和 `.dsh` 配置目录，API 凭证由 CC Switch 管理，Codex 继续使用自己的 `.codex` 配置。
 
 <sub>原来叫「中控」，67 版起改名。</sub>
 
 简体中文 | [English](README.en.md)
 
-<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-74-b8963f?style=flat-square&labelColor=16221f" alt="version 74"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
+<a href="接手以来的新功能.md"><img src="https://img.shields.io/badge/version-67-b8963f?style=flat-square&labelColor=16221f" alt="version 67"></a> <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%28beta%29-4d6660?style=flat-square&labelColor=16221f" alt="platform macOS | Windows (beta)"> <a href="开发说明.md"><img src="https://img.shields.io/badge/tests-1000%2B-3f7d62?style=flat-square&labelColor=16221f" alt="1000+ tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-b8963f?style=flat-square&labelColor=16221f" alt="license MIT"></a> <img src="https://img.shields.io/badge/web%20app-0%20npm%20dependencies-3f7d62?style=flat-square&labelColor=16221f&logo=nodedotjs&logoColor=white" alt="web app: 0 npm dependencies"><br><img src="https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code"> <img src="https://img.shields.io/badge/Codex-3b3f5c?style=flat-square" alt="Codex"> <img src="https://img.shields.io/badge/Antigravity-8E75B2?style=flat-square" alt="Antigravity">
 
-[快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [微信群](#微信群) · [更新记录](接手以来的新功能.md)
+[快速开始](#快速开始) · [使用说明](使用说明.md) · [六个想法](#六个想法) · [认识团队](#认识一下这支团队) · [工作原理](#工作原理) · [常见问题](#常见问题) · [更新记录](接手以来的新功能.md)
 
 </div>
 
@@ -28,26 +31,9 @@
 
 ## 它是什么
 
-几个 AI 一起上，就比一个强吗？有时候是，有时候只是多花了几倍的钱。排行榜答不了这个问题：别人的平均值，不等于你这个项目的答案。
+同时用几家 AI 的人，最后多半成了传话筒：这边复制，那边粘贴，还得记着谁做到哪、谁的额度快没了。
 
-**Yggdrasil 让你用自己的活试出来。**
-
-- **挑一种阵型。** 先看活难在哪，再选怎么打：一个写一个审，两个 AI 赛马，先画图纸等你点头……一共 9 种，点一下，它自己走完。
-- **比一比。** 两种阵型从同一个起点做同一件活，写代码的是同一个 AI，只有阵型不同。裁判不知道哪份是谁做的。成绩单上写清谁做对了、谁漏了、花了多少，你收下赢的那份，活也就做完了。
-- **外面的也能上场。** 网上整套的 harness，粘一个 GitHub 地址，就能当一个阵型来比。别人写的阵型，放一个文件进来就能用。
-
-比得多了，每个项目都攒出自己的战绩：什么活一个 AI 就够，什么活值得摆阵。
-
-<table><tr>
-<td width="50%"><img src="docs/score-solo.webp" alt="成绩单：这件活，单挑就够了。两份都做对了，写审改花了 2.3 倍的钱，没多换来什么" width="100%"></td>
-<td width="50%"><img src="docs/score-harness.webp" alt="成绩单：careful 值这个钱。花了单挑 1.5 倍的钱，但单挑漏了 1 处会出错的地方，它没漏" width="100%"></td>
-</tr></table>
-
-这两张是真跑出来的，在一个试验用的记账小项目上，各比了一场。左边那件活是导入银行账单，两份都做对，多花的钱白花了。右边那件是把账本导出成表格：单挑那份会把账本自己盖掉，带着一套外置 harness 做的那份拦住了。（careful 是我们写的小例子，只有两条技能。）
-
-## 平时怎么用
-
-你只跟项目经理说话，拆活、派活、验收都归它。后端大师、审查官、文案高手这些职位各干各的，写软件、做调研、写稿子都行。
+**Yggdrasil 把这份差事接过去。** 你只跟项目经理说话，后端大师、审查官、文案高手这些职位各干各的，干完由它验收。写软件、做调研、写稿子都行。
 
 打开总览，你会看到一棵会动的树，它就是操作台。平时很安静，有人干活，才有一道光从根走到枝头。
 
@@ -62,21 +48,19 @@
 
 <sub>从树上直接开工，要先在「设置 → 额度」打开「派一次活，自己走完」，默认关着。写代码的职位能直接开工；交给其他职位的，会先记到任务图上，跟项目经理说一声就派。</sub>
 
-跟自己开几个窗口比，差在这几处：
+我们不去控制每一个 AI，让每一家做它擅长的。跟自己开几个窗口比，差在这几处：
 
 | | 自己开几个窗口 | 有了 Yggdrasil |
 | --- | --- | --- |
-| **该上几个 AI** | 凭感觉，多开几个试试 | 看活难在哪，挑一种打法，走完给你一页验收单 |
 | **派活** | 来回复制粘贴 | 说一句，项目经理拆好再派 |
+| **该上几个 AI** | 凭感觉，多开几个试试 | 看活难在哪，挑一种打法，走完给你一页验收单 |
 | **看进度** | 一个个点开问 | 一页看清谁在做、做到哪 |
 | **额度用完** | 干等，或者换一家从头讲 | 只要还有别家能接，小时工就在同一份副本里接着写；连项目经理也能点一下换到别家 |
 | **改代码** | 几家改同一份文件，互相盖掉 | 各改各的副本，合格了才合并 |
 | **要你定的事** | 埋在聊天记录里 | 排在同一页，给了选项的点一下就回 |
 | **事后想查** | 翻对话 | 执行记录查谁做的，决定记录查为什么 |
 
-点进一个项目，看到的是它自己的树：左边是做完的，一片叶子一件活；中间是正在做的；右边是接下来的。
-
-<img src="docs/project.webp" alt="项目页是这个项目自己的树：左边是做完的，一片叶子一件活；中间正在做，光走到枝头；右边是接下来的" width="100%">
+<img src="docs/project.webp" alt="项目页：项目经理在做什么、派出去的活到哪一步了、有什么在等你" width="100%">
 
 ## 一天是怎么过的
 
@@ -94,27 +78,14 @@
 
 ### 1. 一个 AI 能干完的活，不上两个
 
-多开几个 AI，不一定更好，得看活难在哪。先找到像你的那一句，再挑阵型：选一种，点「开打」，它自己走完，给你一页验收单。看过改动，再点「收下」或「不要」。
+多开几个 AI，不一定更好，得看活难在哪。Yggdrasil 把四种打法做成现成的「阵型」：挑件任务，选一种，点「开打」，它自己走完，给你一页验收单。看过改动，再点「收下」或「不要」。
 
-| 你的难处 | 阵型 | 怎么打 |
+| 打法 | 怎么打 | 什么活用它 |
 | --- | --- | --- |
-| 不难，直接做 | **单挑** | 一个 AI 从头做到尾。先用它 |
-| 总是差一点就交了 | **自查** | 一个 AI 做完，自己从头查一遍再交 |
-| 项目太大，怕改漏 | **探路** | 先派几个分身分头看清楚，再由一个 AI 动手 |
-| 活太大，拆得开 | **蜂群** | 一个主将把活拆开，交给自己的几个分身同时写 |
-| 自己也没想清楚 | **图纸** | 先画清楚要做成什么，你点头了再动手 |
-| 改来改去老不对 | **循环** | 写完就跑项目自己的测试，没过换个新对话接着改，最多 4 轮，留最好的一轮 |
-| 一长串事，怕做歪 | **逐件** | 拆成几件，做一件审一件，审过了再做下一件 |
-| 错不起 | **写审改** | 一个写，一个审，再改一次；写和审可以是两家 |
-| 说不准哪条路对 | **赛马** | 两个 AI 各做一份，谁过得多收谁的；一样多，请裁判挑 |
-
-每个阵型都写着什么活别用它、凭什么说它有用。探路、图纸、逐件还没正经比过，页面上就写「没比过」。
-
-**每种阵型，树都长得不一样。** 在「阵型」页选一种，那棵树就重新编成它的样子：蜂群分成三股再合拢，循环盘着往上，图纸先编一个空笼子、收进「你点头」那个窄口。平时树是暗的，有活在跑才亮，光走到哪一步，就是做到哪一步。
-
-<img src="docs/formations-nine.webp" alt="九种阵型，树各长成一个样子" width="100%">
-
-**一个阵型就是一个文件**，写清谁上、怎么配合、什么时候停。自己写一个，或者拿别人写的，在「阵型」页点「加一个阵型」放进来，马上能用；哪一行写错了，会标出来，告诉你怎么改。格式和投稿办法看 [投稿阵型](投稿阵型.md)。
+| **单挑** | 一个 AI 从头做到尾 | 不难的活，先用它 |
+| **写审改** | 一个写，一个审，再改一次；写和审可以是两家 | 错不起的活 |
+| **循环** | 写完就跑项目自己的测试，没过换个新对话接着改，最多 4 轮，留最好的一轮 | 测试能判对错的活 |
+| **蜂群** | 一个主将把活拆开，交给自己的几个分身同时写 | 拆得开、互不相干的活 |
 
 <img src="docs/formation-loop.webp" alt="循环：没过就接着改，一轮一根柱子，标着「最好」的会留下" width="100%">
 
@@ -122,31 +93,17 @@
 
 <img src="docs/formation-swarm.webp" alt="蜂群：一个主将带着三个分身，各写一块" width="100%">
 
-我们拿图纸给一个记账小项目加了句「每个月想控制在 3000 块以内，快超了提醒我」。它没急着写，先画出来问：这个月光房租就 3200，算不算进去？补一句「房租不算」，它才动手。
-
-<img src="docs/formation-blueprint.webp" alt="阵型页：图纸画好了，树上的光停在「你点头」那个窄口，等你点头" width="100%">
-
-我们让赛马去读各种写法的金额，像「¥32.5」「一万二」「五毛」。两份都过了测试，裁判挑了第 1 份：它还读得懂「五毛钱」「100元整」，另一份读不懂。
-
 我们拿自己做过的 5 件活比了一次：单挑，5 件全做对；写审改，花费约 1.5 倍，没审出必须修的。只有 5 件，测试也事先给它看了，别当定论。
 
-**先单挑，不放心再比一比。** 平时让一个 AI 做一份，只花一份的额度。做完看着不放心，点「再来一份比比」：做好的那份直接算一边，不用重做，只补另一种阵型的一份，再请一次裁判，开之前会写大概还要花多少。两边从同一个提交开始，拿同一份派活单，写代码的是同一个模型。做完出成绩单，写明哪一处会出错、花了多少，你看过改动再收。比过的都记着，下次先告诉你这个项目以前比出来什么结果，多半就不用再比了。
+每种打法走完几局、平均花了多少，「阵型」页都记着。别人测出来的平均值，不等于你这个项目的答案。
 
-<img src="docs/solo-first.webp" alt="单挑做完了：右边能看改动、收下，不放心就点「再来一份比比」" width="100%">
-
-**外面的 harness 也能拉进来比。** 粘一个 GitHub 地址，它就多出一个同名的阵型，由 Claude Code 带着它写。只拿它的技能、分身和命令说明，自带的脚本一个都不跑，也不会装进你自己的 Claude Code。打开「让它自己跑测试」，它写的时候就能跑你登记过的那几条测试；别的命令、上网的步骤还是会跳过，所以比出来的不是它的全部本事。同一件活，我们拿 superpowers 和单挑比过两场，都是两份一样好。第二场它能自己跑测试了，跑了 4 次，花了 1.7 倍的钱。只是一件小活，别当定论。欢迎把你的成绩单发来。
-
-**让它自己跑测试，默认是关的。** 只能跑你登记过的那几条，一张单最多 10 次，写完我们照样再验一遍。在 Mac 上，它写的代码是关起来跑的：改不了副本外面的文件，读不到你的密钥，上不了网。Windows 上没有这层保护，打开之前会先告诉你。
-
-选中一种阵型，右边最上面先说「在你这里」：你自己跑出来的，做对几件、花了单挑的几倍。没跑过就写「还没跑过」。别人测出来的平均值，不等于你这个项目的答案。
-
-阵型默认是关的，在「设置 → 额度」打开「派一次活，自己走完」。循环要先让项目经理登记测试命令、打开自动验收；蜂群、探路目前只有 Claude Code 带得了。每局默认最多花 300 万 token，到了就停，写好的留着。
+阵型默认是关的，在「设置 → 额度」打开「派一次活，自己走完」。循环要先让项目经理登记测试命令、打开自动验收；蜂群目前只有 Claude Code 带得了。每局默认最多花 300 万 token，到了就停，写好的留着。
 
 ### 2. 你雇的是职位，不是模型
 
 「后端大师」是一份工作，有职责说明，有交活的标准。今天坐这把椅子的是 Codex，明天可以换成 Antigravity 或 Claude Code。哪家状态不好，点一下停用，它名下的外派职位就换到别家；喜欢的一套分工可以存成方案，随时换回来。拿不准的活，还能让几家背靠背各做一份，再对着看。
 
-三家各有自己的样子：橙发的 Claude Code、银发带角的 Codex、蓝紫色猫耳的 Antigravity。换一家坐，员工照跟着换，你一眼就知道现在是谁在干活。
+各家都有自己的样子：橙发的 Claude Code、银发带角的 Codex、蓝紫色猫耳的 Antigravity。换一家坐，员工照跟着换，你一眼就知道现在是谁在干活。
 
 <img src="docs/team.webp" alt="团队页：每个职位一张工牌" width="100%">
 
@@ -405,7 +362,7 @@ Codex 和 Claude Code 没有明说这种本地工具算哪一类（2026-12-21 �
 <summary><b>Windows 和 Linux 能用吗？</b></summary>
 <br>
 
-Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已经在 GitHub 的 Windows 机器上跑通了自动测试、安装和启动脚本、打包好的软件、系统通知、回收站、选文件夹和对话钩子，也有人在自己的 Windows 电脑上试过，没碰到问题。**还没逐项验证**在登录了三家账号的真 Windows 电脑上完整派一次活。
+Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已经在 GitHub 的 Windows 机器上跑通了自动测试、安装和启动脚本、打包好的软件、系统通知、回收站、选文件夹和对话钩子。**还没验证**在登录了三家账号的真 Windows 电脑上完整派一次活。
 
 安装包在 [Releases](https://github.com/SenmuuuuW/zhongkong/releases/latest)：下载 `ZhongKong-Setup` 开头的那个，双击安装。安装包没有签名，第一次打开 Windows 可能会弹安全提醒。
 
@@ -420,14 +377,6 @@ Windows 10/11 可以原生运行（不用 WSL），目前是**测试版**。已�
 先看「设置 → 系统检查」，模型、额度数据、日报和外派失败它都会查，并写清怎么修。其他情况看使用说明里的[出问题时](使用说明.md#出问题时)。
 
 </details>
-
-## 微信群
-
-用着卡住了、想出了新打法，或者只想看看别人怎么用，都可以进来聊。
-
-<img src="docs/wechat-group.png" alt="Yggdrasil 微信群的二维码" width="220">
-
-二维码 2026 年 12 月 30 日前有效。扫不了就[提个 Issue](https://github.com/SenmuuuuW/zhongkong/issues) 说一声，我们换新的。
 
 ## 文档
 

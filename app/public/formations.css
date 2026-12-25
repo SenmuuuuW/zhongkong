@@ -1,4 +1,4 @@
-/* 「阵型」页：选阵型、说明、舞台、最近几局、战绩（formations.js），舞台下面能动手的那一条和「开打」弹窗（formation-open.js），「加一个阵型」弹窗（formation-add.js）。
+/* 「阵型」页：选阵型、舞台、最近几局、战绩（formations.js），舞台下面能动手的那一条和「开打」弹窗（formation-open.js）。
    颜色、圆角都用 style.css 开头的变量，深浅色跟着走；一局的头、原因、小字用 runs.css 的 .run-*，全身像用 .portrait，状态用 .st-chip、.pl-mk、.spin，
    弹窗里挑任务、勾命令、收起来的「更多」用 flow.css 的 .how-pick、.deps、.fold-sect，这里只管排版 */
 .fm-page { container: fm / inline-size; }
@@ -16,40 +16,20 @@
 .fm-state { color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; }
 .fm-tip > span { flex: 1 1 200px; min-width: 0; }
 
-/* 选阵型：一类一行小标题，几类并排放，一类里的卡从上到下。卡上最大的字是「难在哪」，名字是上面的小标签 */
-.fm-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 14px 12px; }
-@container fm (max-width: 880px) { .fm-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container fm (max-width: 480px) { .fm-kinds { grid-template-columns: minmax(0, 1fr); } }
-.fm-kind { display: grid; gap: 6px; min-width: 0; }
-.fm-kind:only-child { grid-column: 1 / -1; }
-.fm-kind > h3 { margin: 0; padding: 0 2px; font-size: 12px; font-weight: 500; color: var(--ink3); }
-.fm-cards { display: grid; gap: 8px; min-width: 0; }
-.fm-kind:only-child > .fm-cards { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
-.fm-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 11px 14px 12px; border: 0; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); text-align: left; font-size: 12.5px; line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+/* 选阵型：能选的在上面，还没开放的在下面收小一点、变淡 */
+/* 能选的有四张：宽的时候一排四张，窄一点两张一排，再窄一张一排，不让最后一张单独掉到下一排 */
+.fm-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container fm (max-width: 880px) { .fm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container fm (max-width: 480px) { .fm-cards { grid-template-columns: minmax(0, 1fr); } }
+.fm-cards.is-later { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); }
+.fm-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 13px; border: 0; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); text-align: left; font-size: 12.5px; line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
 .fm-card:hover { background: var(--hover); }
 .fm-card.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-.fm-card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 20px; }
-.fm-card-h b { font-size: 12.5px; font-weight: 600; color: var(--ink2); }
-.fm-card.on .fm-card-h b { color: var(--accent); }
-.fm-card-h .st-chip { margin-left: auto; padding-left: 7px; }
-.fm-hard { font-size: 18px; font-weight: 650; line-height: 1.35; color: var(--ink); text-wrap: balance; }
-/* 现在开不了的：压暗，仍点得开 */
-.fm-card.is-blocked > :not(.fm-blocked) { opacity: 0.5; }
-.fm-blocked { margin-top: 3px; font-size: 12px; color: var(--st-review); }
-/* 没读懂的阵型文件：哪个文件、第几行、哪里不对 */
-.fm-broken { grid-column: 1 / -1; display: grid; gap: 3px; margin: 0; padding: 0 2px; list-style: none; font-size: 12px; line-height: 1.6; color: var(--ink3); overflow-wrap: anywhere; }
-.fm-broken b { margin-right: 8px; font-weight: 600; color: var(--st-review); }
-
-/* 选中的这个阵型怎么用：三行话，底下一行小字是依据和来自 */
-.fm-info { display: grid; gap: 10px; padding: 0 2px; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
-.fm-why { display: grid; gap: 5px; margin: 0; }
-.fm-why > div { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 0 10px; }
-.fm-why dt { color: var(--ink3); }
-.fm-why dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.fm-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 0; font-size: 12px; line-height: 1.6; color: var(--ink3); overflow-wrap: anywhere; }
-.fm-src { margin-left: 6px; }
-.fm-from > * { min-width: 0; }
-.fm-from .link { font-size: 12px; }
+.fm-card:disabled { padding: 8px 11px; background: var(--sunk); box-shadow: none; font-size: 12px; opacity: 0.65; cursor: default; }
+.fm-card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.fm-card-h b { font-size: 14.5px; font-weight: 650; color: var(--ink); }
+.fm-card:disabled b { font-size: 13px; }
+.fm-card-h .st-chip { padding-left: 7px; }
 
 /* 舞台：这一页最大的一块 */
 .fm-stage { padding: 16px 18px 20px; border-radius: var(--r-panel); background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
@@ -78,17 +58,6 @@
 .fm-step.is-done > .fm-arrow { color: var(--st-done); }
 .fm-step:is(.is-planned, .is-skipped) .fm-fig { opacity: 0.45; filter: grayscale(1); }
 .fm-step:is(.is-planned, .is-skipped) :is(.fm-part, .fm-name) { color: var(--ink2); }
-/* 没按「最好」来的时候说一句 */
-.fm-seat-note { max-width: 100%; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--ink3); text-wrap: balance; overflow-wrap: anywhere; }
-
-/* 中间那道「你」：和旁边的人一样大，是一道虚线圈。等你点头时整圈亮起来，点过头变绿 */
-.fm-gate { --tint: var(--accent); display: grid; place-items: center; }
-.fm-gate > b { display: grid; place-items: center; width: 62%; aspect-ratio: 1; border: 1.5px dashed color-mix(in srgb, var(--tint) 65%, transparent); border-radius: 50%; font-size: calc(var(--fm-w) * 0.24); font-weight: 700; color: var(--tint); }
-.fm-you.is-running .fm-gate > b { border-style: solid; border-width: 2.5px; background: var(--accent-soft); }
-.fm-you.is-running .fm-fig { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent); }
-.fm-you.is-running .fm-st { color: var(--accent); }
-.fm-you.is-done .fm-gate { --tint: var(--st-done); }
-.fm-you.is-done .fm-gate > b { border-style: solid; }
 
 /* 能动手的那一条，紧挨着舞台：一句话加几个按钮，走完了多一份要看的地方 */
 .fm-acts { display: flex; flex-direction: column; gap: 8px; margin-top: -8px; padding: 12px 18px; border-radius: var(--r-panel); box-shadow: inset 0 0 0 1px var(--line2); font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
@@ -98,11 +67,6 @@
 .fm-acts-row, .fm-acts-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .fm-acts-row > .btn { flex: none; }
 .fm-acts-row > .fm-acts-say { flex: 1 1 220px; }
-/* 不放心，再来一份比比：和「收下、不要」隔开一道线，不抢它们 */
-.fm-doubt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); }
-.fm-doubt > p { flex: 1 1 220px; min-width: 0; margin: 0; }
-.fm-doubt b { margin-right: 4px; font-weight: 600; color: var(--ink); }
-.fm-doubt > .btn { flex: none; }
 /* 正在做的那个按钮：点不动，但不像点不了的那么淡 */
 :is(.fm-acts, .fm-dlg) .btn[aria-disabled="true"] { opacity: 0.75; cursor: default; }
 
@@ -138,40 +102,6 @@ dialog.fm-dlg { width: min(560px, 94vw); }
 .fm-more { margin: 10px 0 0; padding: 0; border: 0; }
 .fm-more .deps label { white-space: normal; overflow-wrap: anywhere; }
 .fm-more .field:last-child { margin-bottom: 0; }
-/* 「让它自己跑测试」：开关用设置里的 .st-row、.st-switch（settings.css）。打开前的说明就地展开，电脑上没有保护的用 .warn 的底色 */
-.fm-self { margin-bottom: 12px; }
-.fm-dlg-foot > .fm-self { margin: 0; }
-.fm-self input:disabled { cursor: default; }
-.fm-self input:disabled + .st-track { opacity: 0.5; }
-.fm-self-ask { display: grid; gap: 8px; margin-top: 8px; padding: 12px 14px; border-radius: var(--r-ctl); font-size: 12.5px; line-height: 1.6; outline: none; }
-.fm-self-ask:not(.warn) { background: var(--sunk); color: var(--ink2); }
-.fm-self-ask > b { font-size: 13.5px; font-weight: 650; }
-.fm-self-ask > p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.fm-self-ask > .fm-acts-row { justify-content: flex-end; }
-.fm-self .form-error { overflow-wrap: anywhere; }
-/* 谁上、哪一家，一人一行；没按「最好」来的，底下小字说一句 */
-.fm-seats { display: grid; gap: 4px; margin: 0; padding: 0 2px; list-style: none; font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
-.fm-seats > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
-.fm-seats b { font-weight: 600; color: var(--ink); }
-.fm-seats small { flex-basis: 100%; font-size: 12px; color: var(--ink3); }
-
-/* 「加一个阵型」弹窗 */
-dialog.fm-dlg.fa-dlg { width: min(700px, 94vw); }
-.fa-text { width: 100%; min-height: 220px; padding: 10px 12px; border: 0; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); font: 12.5px/1.65 var(--mono); color: var(--ink); resize: vertical; outline: none; }
-.fa-text:focus, .fa-fix:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.fa-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; margin-bottom: 10px; padding: 18px 12px; font-size: 13px; }
-/* 原文一行一行放，左边是行号；错的那几行标出来，就地能改，底下写怎么改 */
-.fa-lines { max-height: min(54vh, 480px); margin: 0; padding: 8px 0; overflow: auto; border-radius: var(--r-ctl); background: var(--sunk); list-style: none; font: 12.5px/1.65 var(--mono); color: var(--ink); }
-.fa-line { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 0 10px; padding: 0 12px 0 0; }
-.fa-line > i { font-style: normal; text-align: right; color: var(--ink3); user-select: none; }
-.fa-line > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fa-line.is-bad { margin: 5px 0; padding-block: 7px; background: color-mix(in srgb, var(--st-blocked) 10%, transparent); box-shadow: inset 3px 0 0 var(--st-blocked); }
-.fa-line.is-bad > i { padding-top: 5px; font-weight: 700; color: var(--st-blocked); }
-.fa-fix { width: 100%; min-width: 0; padding: 5px 9px; border: 0; border-radius: 7px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line2); font: inherit; color: var(--ink); resize: vertical; outline: none; }
-.fa-line > p, .fa-loose { margin: 4px 0 0; font-family: var(--font); font-size: 12.5px; line-height: 1.55; color: var(--st-blocked); overflow-wrap: anywhere; }
-.fa-line > p { grid-column: 2; }
-.fa-loose { padding: 0 0 8px 18px; }
-.fm-dlg-foot > .dlg-actions > .link:first-child { margin-right: auto; align-self: center; }
 
 @container fm (max-width: 480px) {
   .fm-scroll { padding-left: 12px; padding-right: 12px; }

@@ -7,7 +7,7 @@
 //   换：把一根枝的名字拖到另一条根上，就换那家来做。
 // 动手的规矩都在后台和原来的弹窗里，这里只管接到树上。别处写来的字一律当纯文字放。
 (() => {
-  const ENGS = ['claude', 'codex', 'gemini'];
+  const ENGS = ['claude', 'codex', 'deepseek', 'gemini'];
   const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.flat().filter((k) => k != null && k !== false && k !== '')); return e; };
   const button = (cls, text, go) => { const b = el('button', cls, text); b.type = 'button'; if (go) b.onclick = go; return b; };
   const root = document.documentElement, app = document.querySelector('.app'), scene = window.yggScene;
@@ -18,12 +18,7 @@
   const swapBtns = [['now', '今天'], ['team', '成员']].map(([k, t]) => { const b = button('', t, () => side(root.dataset.side === k ? '' : k)); b.dataset.k = k; swap.append(b); return b; });
   // 其他页：额度和成员那一栏平时收着，要看时点右上角
   const rail = button('yg-rail', '成员', () => { const on = !root.hasAttribute('data-rail'); root.toggleAttribute('data-rail', on); rail.setAttribute('aria-pressed', on); try { localStorage.setItem('zk.ygg.rail', on ? '1' : ''); } catch { /* 存不了就算了 */ } }); rail.title = '看三家的额度、每个人在做什么';
-  // 顶上的提示条（没登录、快没额度）出来时，浮在上面的字往下让这么多
-  const bars = [...document.querySelectorAll('.ob-global-banner')], barH = () => bars.reduce((h, b) => h + (b.offsetHeight ? b.offsetHeight + (parseFloat(getComputedStyle(b).marginBottom) || 0) : 0), 0);
-  const eye = new ResizeObserver(() => root.style.setProperty('--bar', `${barH()}px`)); bars.forEach((b) => eye.observe(b));
   try { root.toggleAttribute('data-rail', localStorage.getItem('zk.ygg.rail') === '1'); } catch { /* 读不到就当收着 */ } rail.setAttribute('aria-pressed', root.hasAttribute('data-rail'));
-  // 外派记录那张单子开着时，Esc 先关它
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('jobDetail').hidden && !document.querySelector('dialog[open]') && !e.isComposing) { e.stopImmediatePropagation(); closeJob(); } }, true);
   home.append(el('div', 'yg-grip'), head, tags, ask); app.append(home, panel, swap, rail);
 
   const ok = scene.start(document.body); root.classList.toggle('no-gl', !ok);
@@ -52,7 +47,7 @@
       limbs = rs.map((r) => { if (!count.has(r.id)) count.set(r.id, n.get(r.id) || 0); return { id: r.id, name: r.name, eng: ENGS.indexOf(r.engine), weight: 7 + Math.pow(count.get(r.id), 0.62), jobs: [], tag: old.get(r.id)?.tag }; });
       const by = new Map(limbs.map((L) => [L.id, L]));
       for (const j of raw.sort((a, b) => Date.parse(a.started) - Date.parse(b.started))) { const L = by.get(roleForJob(j)?.id); if (L) L.jobs.push(add(j, L)); }
-      if (ok) tree = scene.plant(limbs, all, { hold: !!window.yggProject?.here() }); // 正在看项目里的树：先长好放着，回来再换上
+      if (ok) tree = scene.plant(limbs, all);
       nameTags(); const moved = limbs.findIndex((L) => old.has(L.id) && old.get(L.id).eng !== L.eng); if (moved >= 0 && page === 'overview') choose('limb', moved); // 换了工具：把它和新的根一起点亮
       return;
     }
@@ -60,7 +55,7 @@
     for (const j of raw) { // 刚派出去的：在它那根枝上长一根新的
       const o = byId.get(j.id); if (o) { o.raw = j; continue; }
       const hit = by.get(roleForJob(j)?.id); if (!hit) continue;
-      const fresh = add(j, hit[0]); hit[0].jobs.push(fresh); if (ok) scene.sprout(fresh, hit[1], tree);
+      const fresh = add(j, hit[0]); hit[0].jobs.push(fresh); if (ok) scene.sprout(fresh, hit[1]);
     }
     limbs.forEach((L) => { const r = roleById(L.id); if (r && r.name !== L.name) { L.name = r.name; L.tag.firstChild.textContent = r.name; } });
   }
@@ -78,18 +73,14 @@
   async function loadRuns() { // 走完了等你收的。没打开「自己走完」的不问
     if (!S.formations?.length) { runs = []; return; }
     ranAt = Date.now();
-    try { const d = await api('/api/formations'); runs = (d.runs || []).filter((r) => r?.id); keepHard(d.formations); } catch { /* 下次再读 */ }
+    try { runs = ((await api('/api/formations')).runs || []).filter((r) => r?.id); } catch { /* 下次再读 */ }
   }
-  const { isWaiting, askState, keptJob: lastJob, dropText, keepHard } = window.runsView;
-  const nods = () => runs.filter((r) => isWaiting(r) && !askState(r).told); // 图纸画好了，停着等你点头的
+  const lastJob = (run) => (run.steps || []).filter((s) => s?.seat === 'writer' && s.last).map((s) => s.last).at(-1) || null;
   const ripe = () => runs.filter((r) => r.status === 'done' && !r.outcome && lastJob(r) && Date.now() - Date.parse(r.ended || r.started) < 14 * 864e5);
   // 等用户的事，每件落在树上一个地方：走完的落在那根枝，点名某家工具的落在那条根，别的都落在主干
   function waits() {
-    const drawn = (r) => (r.steps || []).filter((s) => s?.last).at(-1)?.last || null, nod = nods(); // 等点头的，落在画图纸的那根枝
-    const out = nod.map((r) => ({ key: `ask:${r.id}`, nod: r, job: drawn(r), title: firstLine(r.taskTitle || titleOf(jobById(drawn(r)) || {}), 40) }));
-    out.push(...ripe().map((r) => ({ key: `run:${r.id}`, run: r, job: lastJob(r), title: `${firstLine(r.taskTitle || titleOf(jobById(lastJob(r)) || {}), 40)}`, kind: 'ripe' })));
-    for (const it of openInbox()) { if (nod.some((r) => String(it.key || '').includes(r.id))) continue; // 同一局等点头，不数两遍
-      const e = ENGS.findIndex((k) => String(it.key || '').startsWith(`suspended:${k}`)); out.push({ key: `in:${it.id}`, it, job: it.jobId || null, eng: e, title: it.title || '待处理事项', kind: 'ask' }); }
+    const out = ripe().map((r) => ({ key: `run:${r.id}`, run: r, job: lastJob(r), title: `${firstLine(r.taskTitle || titleOf(jobById(lastJob(r)) || {}), 40)}`, kind: 'ripe' }));
+    for (const it of openInbox()) { const e = ENGS.findIndex((k) => String(it.key || '').startsWith(`suspended:${k}`)); out.push({ key: `in:${it.id}`, it, job: it.jobId || null, eng: e, title: it.title || '待处理事项', kind: 'ask' }); }
     for (const w of out) { const L = w.job && limbs.findIndex((q) => q.id === (byId.get(w.job)?.role || roleForJob(jobById(w.job) || {})?.id)); w.limb = w.job ? L : -1; w.place = w.limb >= 0 ? `limb:${w.limb}` : w.eng >= 0 ? `root:${w.eng}` : 'trunk:0'; }
     return out;
   }
@@ -124,7 +115,7 @@
       for (const j of go) if (j.raw.status === 'running') lit.set(j.id, 2);
       if (bad && !w.length) lit.set(bad.id, 4);
       for (const q of w) if (q.job) lit.set(q.job, 3);
-      if (w.length) say(L.tag, 'wait', w[0].nod ? '等你点头' : w[0].kind === 'ripe' ? '做完了，等你收' : '等你');
+      if (w.length) say(L.tag, 'wait', w[0].kind === 'ripe' ? '做完了，等你收' : '等你');
       else if (go.length) say(L.tag, 'run', go.length > 1 ? `在做 ${go.length} 件` : `${titleOf(go[0].raw, 14)} · ${dur(go[0].raw.started)}`);
       else if (bad) say(L.tag, 'bad', '有一件没做成'); else say(L.tag, '', '');
     });
@@ -132,7 +123,7 @@
     const pm = mainRole(), top = W.filter((q) => q.place === 'trunk:0'), busy = (S.projects || []).some((p) => p.state === 'working');
     if (pm) trunkTag.firstChild.textContent = pm.name; say(trunkTag, top.length ? 'wait' : busy ? 'run' : '', top.length ? `${top.length} 件事等你` : busy ? '工作中' : '');
     if (hold && byId.has(hold)) lit.set(hold, lit.get(hold) || 1);
-    if (ok) { scene.light(lit, tree); scene.vital(ENGS.map((k) => { const [st] = rootState(k), w = used(k); return st === 'off' ? 0.12 : w ? 0.25 + 0.75 * Math.sqrt(Math.max(0, 1 - w[0].used / 100)) : 1; })); }
+    if (ok) { scene.light(lit); scene.vital(ENGS.map((k) => { const [st] = rootState(k), w = used(k); return st === 'off' ? 0.12 : w ? 0.25 + 0.75 * Math.sqrt(Math.max(0, 1 - w[0].used / 100)) : 1; })); }
     const today = all.filter((j) => new Date(j.t).toDateString() === new Date().toDateString()).length;
     h1.textContent = W.length ? `${W.length} 件事等你` : run.length ? `${run.length} 个 AI 在干活` : runs.some((r) => r.status === 'running') ? '快好了，正在收尾' : '现在很安静'; h1.disabled = !W.length;
     sub.textContent = W.length ? (W.length > 1 ? `先看：${W[0].title}` : W[0].title) : today ? `今天派出去 ${today} 次活。` : all.length ? '今天还没派过活。' : '在下面写一句，派出第一件活。';
@@ -158,17 +149,16 @@
       const acts = [...inboxChoiceButtons(w.it), inboxLinkButton(w.it), inboxResolveButton(w.it)].filter(Boolean);
       return el('article', 'yg-wait', el('b', '', w.title), inboxDetail(w.it, 'yg-detail'), w.it.canReply ? inboxReplyBox(w.it, 'yg') : null, acts.length ? el('div', 'yg-acts', ...acts) : null);
     }
-    if (w.nod) return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', '图纸画好了。你点了头，才接着往下做。'), el('div', 'yg-acts', button('btn small primary', '去看图纸', () => views.formations.show(w.nod))));
-    const { run } = w, left = dropText(run), d = did[run.id] || {}, look = d.look || run.receipt?.look || ['验收单没算出来'], job = jobById(w.job) || { id: w.job, kind: 'claude', role: {} }, must = look.length > 0 && !d.seen;
-    const see = button(`btn small ${must ? 'primary' : ''}`, '看改动', async () => { const t = await showDiff(job); if (t) { did[run.id] = { ...did[run.id], seen: t, err: '' }; paint(); window.yggProject?.sync(true); } });
+    const { run } = w, d = did[run.id] || {}, look = d.look || run.receipt?.look || ['验收单没算出来'], job = jobById(w.job) || { id: w.job, kind: 'claude', role: {} }, must = look.length > 0 && !d.seen;
+    const see = button(`btn small ${must ? 'primary' : ''}`, '看改动', async () => { const t = await showDiff(job); if (t) { did[run.id] = { ...did[run.id], seen: t, err: '' }; paint(); } });
     const take = button(`btn small ${must ? '' : 'primary'}`, d.busy === 'adopt' ? '正在收…' : '收下', () => reap(run, 'adopt')); take.disabled = must || !!d.busy; if (must) take.title = '先看一眼改动';
     const drop = button('btn small', d.busy === 'discard' ? '正在清…' : '不要', async () => { if (await confirmDlg('不要这一局的改动？', `${w.title}\n改动会丢掉，找不回来，任务还在。`, '不要了', true)) reap(run, 'discard'); }); drop.disabled = !!d.busy;
-    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。', left ? `收下以后，${left}。` : null), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop));
+    return el('article', 'yg-wait', el('b', '', w.title), el('p', 'yg-detail', must ? '做完了。先看一眼改动，再决定收不收。' : '改动看过了，没问题就收下，合进项目里。'), d.err ? el('p', 'form-error', d.err) : null, el('div', 'yg-acts', see, take, drop));
   }
   async function reap(run, kind) {
-    if (did[run.id]?.busy) return; const seen = did[run.id]?.seen; did[run.id] = { seen, busy: kind }; paint(); window.yggProject?.sync(true);
+    if (did[run.id]?.busy) return; const seen = did[run.id]?.seen; did[run.id] = { seen, busy: kind }; paint();
     try { const r = await api(`/api/runs/${enc(run.id)}/${kind}`, { method: 'POST', body: kind === 'adopt' && seen ? { seen } : {} }); delete did[run.id]; toast(r.message || (kind === 'adopt' ? '收下了' : '清掉了'), false, 5000); run.outcome = kind === 'adopt' ? 'adopted' : 'discarded'; } catch (e) { did[run.id] = { ...(e.data?.look ? { look: e.data.look } : { seen }), err: e.message }; }
-    await loadRuns(); refresh(); paint(); window.yggProject?.sync(true);
+    await loadRuns(); refresh(); paint();
   }
   function jobLine(o) {
     const j = o.raw, st = jobStatus(j), when = live(j) ? dur(j.started) : ago(j.ended || j.started);
@@ -185,17 +175,14 @@
       past.length ? part('最近做的', past.map(jobLine)) : go.length ? null : el('p', 'yg-none', '还没派过活。在下面写一句，就交给它了。')];
   }
   const stopBtn = (j) => button('btn small', '停下', async (e) => { const b = e.currentTarget; if (!(await confirmDlg('停下这件活？', `${titleOf(j)}\n已经写好的会留着。`, '停下'))) return; b.disabled = true; try { const own = runs.find((r) => r.status === 'running' && (r.steps || []).some((s) => s?.last === j.id || s?.jobId === j.id)); await api(own ? `/api/runs/${enc(own.id)}/stop` : `/api/jobs/${enc(j.id)}/stop`, { method: 'POST' }); toast('已经让它停下'); refresh(); } catch (x) { b.disabled = false; toast(x.message, true); } });
-  function quotaBars(i) {
-    const u = S.usage?.[ENGS[i]];
-    const bar = ([q, name]) => { if (q?.used == null) return null; const b = el('u'); b.style.setProperty('--v', `${Math.min(100, Math.max(1, q.used))}%`); const at = q.resetsAt && new Date(q.resetsAt); return el('div', `yg-bar${q.used >= (S.warnAt || 85) ? ' hot' : ''}`, el('span', '', name), b, el('b', '', `已用 ${Math.round(q.used)}%`), at ? el('time', '', at - Date.now() < 864e5 ? `约 ${at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 恢复` : `${at.getMonth() + 1} 月 ${at.getDate()} 日恢复`) : null); };
-    const box = el('div', `yg-bars c${i}`, bar([u?.short, u?.shortLabel]), bar([u?.long, u?.longLabel])); return box.childNodes.length ? box : null;
-  }
   function rootPanel(i) {
-    const k = ENGS[i], [st, text] = rootState(k), mine = limbs.filter((L) => roleById(L.id)?.engine === k), W = inPlace('root', i), off = !!S.enginesOff?.[k], act = window.mainSwitch?.engineAction?.(k);
+    const k = ENGS[i], u = S.usage?.[k], [st, text] = rootState(k), mine = limbs.filter((L) => roleById(L.id)?.engine === k), W = inPlace('root', i), off = !!S.enginesOff?.[k], act = window.mainSwitch?.engineAction?.(k);
+    const bar = ([q, name]) => { if (q?.used == null) return null; const b = el('u'); b.style.setProperty('--v', `${Math.min(100, Math.max(1, q.used))}%`); const at = q.resetsAt && new Date(q.resetsAt); return el('div', `yg-bar${q.used >= (S.warnAt || 85) ? ' hot' : ''}`, el('span', '', name), b, el('b', '', `已用 ${Math.round(q.used)}%`), at ? el('time', '', at - Date.now() < 864e5 ? `约 ${at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 恢复` : `${at.getMonth() + 1} 月 ${at.getDate()} 日恢复`) : null); };
     const flip = button('btn small', off ? '启用' : '停用', (e) => window.teamSwitch[off ? 'openEnablePop' : 'openDisablePop'](k, e.currentTarget));
     flip.dataset.tsAct = `${off ? 'on' : 'off'}:${k}`;
     const lead = act?.kind === 'switch' ? button('btn small', '让它当项目经理', () => window.mainSwitch.open(k)) : null;
-    return [top(ENGINE_NAME[k], act?.kind === 'current' ? '项目经理用的就是它' : st === 'off' ? text : ''), st !== 'off' ? quotaBars(i) : null,
+    const box = el('div', `yg-bars c${i}`, bar([u?.short, u?.shortLabel]), bar([u?.long, u?.longLabel]));
+    return [top(ENGINE_NAME[k], act?.kind === 'current' ? '项目经理用的就是它' : st === 'off' ? text : ''), box.childNodes.length && st !== 'off' ? box : null,
       W.length ? part('等你', W.map(waitCard)) : null,
       mine.length ? part(`${mine.length} 个职位靠它`, el('div', 'yg-chips', mine.map((L) => { const b = button('', L.name, () => choose('limb', limbs.indexOf(L))); b.onpointerenter = () => point({ kind: 'limb', i: limbs.indexOf(L) }); b.onpointerleave = () => point(null); return b; }))) : el('p', 'yg-none', off ? '停用着，活由别家接着做。' : '现在没有职位用它。把一根枝的名字拖过来，就换它做。'),
       el('div', 'yg-acts', flip, lead)];
@@ -214,7 +201,7 @@
   function point(t) {
     over = t; const f = t || (dragging ? null : picked) || (asking ? { kind: 'limb', i: limbs.findIndex((L) => L.id === who.value) } : null);
     const L = f?.kind === 'limb' ? limbs[f.i] : null;
-    if (ok && scene.tree === tree) scene.focus(!f || f.kind === 'trunk' || (f.kind === 'limb' && !L) ? null : { kind: f.kind, limb: f.i, eng: L ? L.eng : f.i });
+    if (ok) scene.focus(!f || f.kind === 'trunk' || (f.kind === 'limb' && !L) ? null : { kind: f.kind, limb: f.i, eng: L ? L.eng : f.i });
     limbs.forEach((q, i) => q.tag?.classList.toggle('on', !!f && (f.kind === 'limb' ? f.i === i : f.kind === 'root' && q.eng === f.i)));
     rootTags.forEach((q, i) => q.classList.toggle('on', !!f && (f.kind === 'root' ? f.i === i : L?.eng === i))); trunkTag.classList.toggle('on', f?.kind === 'trunk');
     home.classList.toggle('aim', !!f && f.kind !== 'trunk');
@@ -250,7 +237,7 @@
   const who = el('select'), what = el('input'), where = el('select'), send = button('btn primary', '交给它'); send.type = 'submit';
   what.type = 'text'; what.placeholder = '写一句要做什么'; what.maxLength = 4000; what.setAttribute('aria-label', '要做什么'); who.setAttribute('aria-label', '交给谁'); where.setAttribute('aria-label', '哪个项目');
   const note = el('p', 'yg-ask-note'); note.hidden = true; note.setAttribute('role', 'status');
-  ask.append(who, what, where, send, note); ask.lastNote = note;
+  ask.append(who, what, where, send, note);
   let asking = false, sending = false, ways = '';
   const writer = () => roleById(who.value)?.mode === 'write';
   function setWho(id) { if ([...who.options].some((o) => o.value === id)) { who.value = id; syncAsk(); } }
@@ -292,25 +279,23 @@
   const real = showPage; const hint = () => { for (const t of document.querySelectorAll('.card-head .head-title')) { const h = t.querySelector('h1'), q = t.querySelector('.sub'); if (h && q) h.title = q.textContent; } }; // 说明不占地方，停在标题上看
   showPage = function (p) { real(p); hint(); if (p !== 'overview' && picked) { picked = null; panel.hidden = true; } aim(); point(null); };
   addEventListener('resize', () => requestAnimationFrame(aim));
-  const PANES = [['.side', 0.66, 5, 1], ['.main > .card', 0.86, 5, 1], ['#hud', 0.84, 5, 1], ['#meetSide', 0.84, 5, 1], ['.yg-panel', 0.80, 5, 1], ['.yg-ask', 0.58, 4, 0.8], ['.yf-dock', 0.62, 4, 0.8]];
-  scene.panels = () => { const out = []; for (const [q, tint, frost, shade] of PANES) for (const e of document.querySelectorAll(q)) { if (e.hidden || (e.id === 'projectView' && root.hasAttribute('data-tree')) || (e.id === 'formationsView' && root.hasAttribute('data-form'))) continue; const c = getComputedStyle(e); if (c.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; out.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: parseFloat(c.borderTopLeftRadius) || 0, tint, frost, shade }); } return out; };
+  const PANES = [['.side', 0.66, 5, 1], ['.main > .card', 0.86, 5, 1], ['#hud', 0.84, 5, 1], ['#meetSide', 0.84, 5, 1], ['.yg-panel', 0.80, 5, 1], ['.yg-ask', 0.58, 4, 0.8]];
+  scene.panels = () => { const out = []; for (const [q, tint, frost, shade] of PANES) for (const e of document.querySelectorAll(q)) { if (e.hidden) continue; const c = getComputedStyle(e); if (c.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; out.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: parseFloat(c.borderTopLeftRadius) || 0, tint, frost, shade }); } return out; };
   const put = (t, x, y) => { t.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
-  // 一层名字摆到位：枝头、根尖、主干。两棵树（总览、项目）共用
-  function lay({ layer, head, limbs, tree, roots, trunk, ask, right, roof = 12 }) {
-    const b = layer.getBoundingClientRect(), wide = b.width - right, out = [], size = (t) => { if (!t.w) { t.w = t.offsetWidth || 60; t.h = t.offsetHeight || 22; } return t; };
-    limbs.forEach((L) => { if (!L.tag) return; const p = scene.project(L.tip), s = Math.sin(L.ang), t = size(L.tag), off = L.kind === 'day' ? 30 : 14; let x = p[0] - b.left + s * off, y = p[1] - b.top - Math.max(0, Math.cos(L.ang)) * off; x += s < -0.3 ? -t.w : s > 0.3 ? 0 : -t.w / 2; out.push({ t, x: Math.min(wide - t.w - 8, Math.max(8, x)), y: Math.max(roof, y) }); });
+  scene.onFrame = () => {
+    if (page !== 'overview' || !tree) return; const b = home.getBoundingClientRect(), wide = b.width - (picked || root.dataset.side ? 356 : 0), out = [], size = (t) => { if (!t.w) { t.w = t.offsetWidth || 60; t.h = t.offsetHeight || 22; } return t; };
+    limbs.forEach((L) => { const p = scene.project(L.tip), s = Math.sin(L.ang), t = size(L.tag); let x = p[0] - b.left + s * 14, y = p[1] - b.top - Math.max(0, Math.cos(L.ang)) * 14; x += s < -0.3 ? -t.w : s > 0.3 ? 0 : -t.w / 2; out.push({ t, x: Math.min(wide - t.w - 8, Math.max(8, x)), y: Math.max(12, y) }); });
     const hw = head.offsetLeft + head.offsetWidth + 14, hh = head.offsetTop + head.offsetHeight + 18; for (const q of out) if (q.x < hw && q.y < hh) q.y = hh;
     out.sort((a, c) => a.y - c.y); for (let i = 0; i < out.length; i += 1) for (let k = 0; k < i; k += 1) { const a = out[k], c = out[i]; if (c.y - a.y < a.t.h + 3 && a.x < c.x + c.t.w + 10 && c.x < a.x + a.t.w + 10) c.y = a.y + a.t.h + 3; }
     for (const q of out) put(q.t, q.x, q.y - 11);
-    const floor = ask.hidden ? b.height - 20 : ask.offsetTop - 16 - (ask.lastNote?.hidden === false ? ask.lastNote.offsetHeight + 4 : 0);
-    roots.forEach((t, i) => { size(t); const p = scene.project(tree.feet[i]); put(t, Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), Math.min(floor - t.h, p[1] - b.top + 4)); });
-    size(trunk); const c = scene.project([0.30, 0.34, 0]); put(trunk, c[0] - b.left, c[1] - b.top - 10);
-  }
-  scene.onFrame = () => { if (page === 'overview' && tree && scene.tree === tree) lay({ layer: home, head, limbs, tree, roots: rootTags, trunk: trunkTag, ask, right: picked || root.dataset.side ? 356 : 0 }); };
+    const floor = ask.hidden ? b.height - 20 : ask.offsetTop - 16;
+    rootTags.forEach((t, i) => { size(t); const p = scene.project(tree.feet[i]); put(t, Math.min(wide - t.w - 8, Math.max(8, p[0] - b.left - t.w / 2)), Math.min(floor - t.h, p[1] - b.top + 4)); });
+    size(trunkTag); const c = scene.project([0.30, 0.34, 0]); put(trunkTag, c[0] - b.left, c[1] - b.top - 10);
+  };
 
   function sync() { if (!S.roles) return; build(); fillAsk(); if (Date.now() - titled > 60000) loadTitles().then(paint); const hot = runs.some((r) => r.status === 'running'); if (Date.now() - ranAt > (hot ? 3000 : 15000)) loadRuns().then(paint); paint(); }
   const again = refresh; refresh = async function () { const r = await again(); sync(); return r; };
   try { root.dataset.side = localStorage.getItem('zk.ygg.side') || ''; } catch { root.dataset.side = ''; }
   syncSwap(); aim(); sync(); setInterval(() => { if (document.hidden) return; paint(); if (Date.now() - ranAt > 1500 && runs.some((r) => r.status === 'running')) loadRuns().then(paint); }, 1000); // 有局在走就勤着问，一做完灯马上亮
-  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs, tree: () => tree, ok, parts: { el, button, part, top: (name, note, face, close) => el('header', '', face, el('div', '', el('h2', '', name), note ? el('p', '', note) : null), button('yg-x', '收起', close)), waitCard, barH, stopBtn, quotaBars, rootState, titleOf, ripe, nods, runs: () => runs, lay, ask, tell, where, setWho, fillAsk, ENGS, home } };
+  window.yggHome = { choose, side, sync, all: () => all, limbs: () => limbs };
 })();

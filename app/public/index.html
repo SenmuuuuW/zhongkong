@@ -15,7 +15,6 @@
   <link rel="stylesheet" href="/formations.css" />
   <link rel="stylesheet" href="/formation-stage.css" />
   <link rel="stylesheet" href="/formation-record.css" />
-  <link rel="stylesheet" href="/formation-match.css" />
   <link rel="stylesheet" href="/history.css" />
   <link rel="stylesheet" href="/meeting.css" />
   <link rel="stylesheet" href="/report.css" />
@@ -32,7 +31,6 @@
   <link rel="stylesheet" href="/settings.css" />
   <link rel="stylesheet" href="/win.css" />
   <link rel="stylesheet" href="/ygg.css" />
-  <link rel="stylesheet" href="/ygg-form.css" />
 </head>
 <body>
   <div class="app">
@@ -137,11 +135,10 @@
         <div class="roles-scroll"><div class="badge-grid" id="badgeGrid"></div><div class="skill-lib" id="skillLib" hidden></div></div>
       </section>
 
-      <!-- 阵型（formations.js）：选怎么打、看谁上场、最近几局、战绩（里面的成绩单在 formation-record.js）；开打、停下、收下在 formation-open.js；比一比在 formation-match.js；加一个阵型在 formation-add.js -->
+      <!-- 阵型（formations.js）：选怎么打、看谁上场、最近几局、战绩（里面的成绩单在 formation-record.js）；开打、停下、收下在 formation-open.js -->
       <section class="card fm-page" id="formationsView" hidden>
         <header class="card-head">
           <div class="head-title"><h1>阵型</h1><span class="sub">先选怎么打，挑件任务就开打，走完你来收。</span></div>
-          <div class="head-acts"><button class="btn primary" id="fmMatchBtn" type="button">比一比</button><button class="btn" id="fmAddBtn" type="button">加一个阵型</button></div>
         </header>
         <div class="fm-scroll" id="fmBody"></div>
       </section>
@@ -315,9 +312,6 @@
   <dialog id="mainSwitchDlg" class="glass-dlg msw-dlg" aria-labelledby="mswDlgTitle"></dialog>
 
   <dialog id="formationDlg" class="glass-dlg fm-dlg" aria-labelledby="fmDlgTitle"></dialog>
-  <dialog id="formationAddDlg" class="glass-dlg fm-dlg fa-dlg" aria-labelledby="fmAddTitle"></dialog>
-  <dialog id="formationMatchDlg" class="glass-dlg fm-dlg vs-dlg" aria-labelledby="vsDlgTitle"></dialog>
-  <dialog id="formationShotDlg" class="glass-dlg fm-dlg vs-dlg" aria-labelledby="vsShotTitle"></dialog>
 
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
@@ -366,15 +360,10 @@
   <script src="/formation-stage.js"></script>
   <script src="/formation-record.js"></script>
   <script src="/formation-open.js"></script>
-  <script src="/formation-match.js"></script>
-  <script src="/formation-add.js"></script>
   <script src="/formations.js"></script>
   <script src="/meeting.js"></script>
   <script src="/settings.js"></script>
-  <script src="/ygg-shape.js"></script>
   <script src="/ygg-scene.js"></script>
   <script src="/ygg-home.js"></script>
-  <script src="/ygg-project.js"></script>
-  <script src="/ygg-form.js"></script>
 </body>
 </html>

@@ -37,7 +37,7 @@
     // 旧报表里的工具名也要补空格，保留当时的原文。
     return text
       .replace(/(?<![A-Za-z0-9_.\-:])[1-9]\d{4,}(?![A-Za-z0-9_.\-:%％年月日点万亿])(?!\s+[万亿%％])/g, (m) => fmt(Number(m)))
-      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|Antigravity|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
+      .replace(/([\u4e00-\u9fff])(Claude Code|Codex|DeepSeek|Antigravity|Claude|Gemini)(?![A-Za-z])/g, '$1 $2')
       .replace(/(?<![A-Za-z])(Claude Code|Codex|Antigravity|Claude|Gemini)([\u4e00-\u9fff])/g, '$1 $2')
       .replace(/([\u4e00-\u9fff])(\d)/g, '$1 $2')
       .replace(/(\d[%％]?)([\u4e00-\u9fff])/g, '$1 $2');
@@ -246,6 +246,9 @@
       mk('claude', q.claude, isShort ? 'five' : 'seven', isShort ? 'fiveResets' : 'sevenResets', isShort ? '5 小时' : '7 天'),
       mk('codex', q.codex, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.codex?.shortLabel || '5 小时' : q.codex?.longLabel || '7 天'),
     ];
+    if (q.deepseek?.samples?.length) {
+      out.push(mk('deepseek', q.deepseek, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.deepseek?.shortLabel || '5 小时' : q.deepseek?.longLabel || '7 天'));
+    }
     if (q.gemini?.samples?.length) {
       out.push(mk('gemini', q.gemini, isShort ? 'short' : 'long', isShort ? 'shortResets' : 'longResets', isShort ? q.gemini?.shortLabel || '5 小时' : q.gemini?.longLabel || '7 天'));
     }
@@ -543,7 +546,7 @@
       if (r.kind === 'daily') title = `正在整理 ${range} 日报…`;
       else if (r.kind === '7d') title = `正在整理 ${range} 最近 7 天报告…`;
       else title = rel(r.kind, r.from, r.to) ? '正在整理上周周报…' : `正在整理 ${range} 周报…`;
-      sub = r.waitingForQuota ? '三家现在都没额度，等恢复了会自动补上，不用管它。' : '算好后会自动显示，稍等片刻。';
+      sub = '算好后会自动显示，稍等片刻。';
     } else if (c) {
       title = polishCopy(c.headline);
       sub = c.joke ? polishCopy(c.joke) : null;
@@ -740,7 +743,7 @@
     return h('div', { class: failed ? 'warn rp-note' : 'rp-note' },
       failed ? '这期的文字解读没生成出来，数字和图表可以正常看。' : null,
       r.kind === 'weekly' ? null : h('button', { class: 'btn small', type: 'button', disabled: busy,
-        text: r.waitingForQuota ? '在等额度' : busy ? '正在写…' : '重新写一次', onclick: () => retryText(r) }));
+        text: busy ? '正在写…' : '重新写一次', onclick: () => retryText(r) }));
   }
 
   function reportView(r) {

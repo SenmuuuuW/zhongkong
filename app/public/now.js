@@ -554,7 +554,6 @@ function dispatchCards(jobs) {
   async function update(force) {
     if (!visible) return;
     await loadFeed();
-    if (window.yggProject?.here()) return window.yggProject.sync(); // 这一页现在是项目自己的树，下面这些卡片画不出树的机器才用
     if (replyComposing(root)) return;
     const p = currentProject();
     const jobs = S.jobs.filter((j) => jobIn(j, p?.name)).map((j) => [j.id, j.fromProject, j.kind, j.coveringFor, j.status, j.outcome, j.mustFix, j.quota?.reason, j.parent, j.substituteFor, j.substitutedBy, j.retriedBy, j.queueReason, j.statusNote, recentJob(j), jobCardSig(j)]);
@@ -568,7 +567,6 @@ function dispatchCards(jobs) {
   }
 
   views.now = {
-    bits: { mainBox, sharedContext, neverStarted },
     show() {
       visible = true;
       sig = '';

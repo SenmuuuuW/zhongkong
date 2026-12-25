@@ -11,7 +11,7 @@ import { startMeeting, getMeeting, listMeetings, followUp, shutdownMeetings } fr
 import * as history from '../lib/history.mjs';
 import { runFreezeReminders } from '../lib/freeze.mjs';
 import { startTaskPlan, taskPlanResult } from '../lib/task-plan.mjs';
-import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, reportWaitingForQuota, retryReportText } from '../lib/finance.mjs';
+import { financeDir, getReport, hasDueReports, listReports, quotaSampler, reportScheduler, retryReportText } from '../lib/finance.mjs';
 import { LEDGER_WAIT_MS, ledgerUpdated, readTaskLedger, reportGate } from '../lib/ledger.mjs';
 import { readProjectParts, readTaskParts } from '../lib/task-parts.mjs';
 import { askNoticeVars, covers, cooldowns, readContext, releaseCover, startCover, watchQuota } from '../lib/relay.mjs';
@@ -21,8 +21,7 @@ import { followModels } from '../lib/model-follow.mjs';
 import { claudeReadDue, claudeUsage, codexUsage, engineUsage, geminiReadDue, lowQuota, refreshClaudeUsage, refreshCodexUsage, refreshGeminiUsage } from '../lib/usage.mjs';
 import { allPauseStates, resumePause, watchPause } from '../lib/pause.mjs';
 import { dispatchQueuedJobs } from '../lib/zk.mjs';
-import { formationNames } from '../lib/formation-file.mjs';
-import { pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
+import { FORMATIONS, pageFormations, pageRuns, resumeRuns } from '../lib/formation-run.mjs';
 import { projectStage } from '../lib/project-stage.mjs';
 import { avatarEntryMeta } from '../lib/avatar-meta.mjs';
 import { buildSidebar } from '../lib/sidebar.mjs';
@@ -34,9 +33,7 @@ import { checkSetup, dismissSetup, getSetup, onEngineReady, openClaude, quotaErr
 import { startInstall, startLogin, stopInstall, stopInstallNow } from '../lib/setup-install.mjs';
 import { mainState, openMain, switchMain } from '../lib/main-switch.mjs';
 import { isNameOnlySkill, nativeSkillDir, nativeSkills } from '../lib/native-skills.mjs';
-import { matchesApi } from '../lib/match-page.mjs';
-import { checksProject, checksView, formationsApi, nestedText, packsApi, runsApi, withOutcome } from '../lib/run-page.mjs';
-import { NoShieldError, switchSelf } from '../lib/check-switch.mjs';
+import { runsApi, withOutcome } from '../lib/run-page.mjs';
 import { copyDiff } from '../lib/copy-diff.mjs';
 import { pageRecord } from '../lib/formation-record.mjs';
 
@@ -79,7 +76,7 @@ function roleAvatars(roles, lib) {
 let cfg = C.loadConfig();
 const PORT = Number(process.env.ZK_PORT || cfg.port || 7788);
 // 版本号：启动脚本和 Mac 软件靠它认出还在跑的旧后台，换成新的
-export const ZK_VERSION = '74';
+export const ZK_VERSION = '67';
 export const STARTED_AT = Date.now();
 const HOST = '127.0.0.1';
 const TOKEN = crypto.randomBytes(16).toString('hex');
@@ -229,12 +226,14 @@ function snapshotState() {
     covers: covers(),
     warnAt: cfg.failover?.warnAt ?? 85,
     // 任务上「怎么做」能选哪几种；总开关关着是空的，页面就不出这一栏
-    formations: cfg.formations?.enabled === true ? formationNames() : [],
+    formations: cfg.formations?.enabled === true ? Object.keys(FORMATIONS) : [],
     modelLabels: modelLabels(),
     models: {
       claude: cfg.claude.model,
       codexWrite: cfg.codex.write.model,
       codexReview: cfg.codex.review.model,
+      deepseekWrite: cfg.deepseek?.write?.model || 'deepseek-flash',
+      deepseekReview: cfg.deepseek?.review?.model || 'deepseek-flash',
       gemini: cfg.gemini.model,
     },
   };
@@ -341,8 +340,6 @@ function runStop(id) {
 export function dispatchReport(role, id, prompt) {
   return runZk(['role', role, financeDir, '-'], { cwd: financeDir, input: prompt, env: { ...process.env, ZK_FINANCE_JOB: id } });
 }
-
-const reportResponse = (report) => ({ ...report, waitingForQuota: reportWaitingForQuota(report) });
 
 // 「看改动」：{ diff, tree, files }。副本还在、还没处理的才有 tree 和 files，读不出来就抛错
 async function jobDiff(job) {
@@ -551,14 +548,14 @@ async function handleApi(req, res, url) {
       return send(res, 200, { items: listReports(kind) });
     }
     const report = parts.length === 4 && getReport(parts[2], parts[3]);
-    return report ? send(res, 200, reportResponse(report)) : send(res, 404, { error: '这一期没有报表' });
+    return report ? send(res, 200, report) : send(res, 404, { error: '这一期没有报表' });
   }
   if (method === 'POST' && parts[1] === 'reports' && parts.length === 5 && parts[4] === 'retry') {
     try {
       const report = retryReportText(parts[2], parts[3]);
       try { resolveFixedHealthInbox(); } catch {}
       invalidateHealthCache();
-      return send(res, 200, reportResponse(report));
+      return send(res, 200, report);
     } catch (e) {
       if (e instanceof C.LockBusyError) return send(res, 409, { error: e.message });
       return send(res, e.status || 500, { error: e.status ? e.message : '没能开始补写，请稍后重试' });
@@ -656,7 +653,7 @@ async function handleApi(req, res, url) {
     return send(res, 200, withOutcome(pageRuns(url.searchParams.get('project'), url.searchParams.get('task'))));
   }
 
-  // 「阵型」页：有哪些阵型、现在派活会是谁上场、读不懂的文件、最近 20 局、每种走完几局
+  // 「阵型」页：开放的阵型、现在派活会是谁上场、最近 20 局、每种走完几局
   if (method === 'GET' && parts[1] === 'formations' && parts.length === 2) {
     return send(res, 200, withOutcome(pageFormations()));
   }
@@ -907,27 +904,6 @@ async function handleApi(req, res, url) {
       }
       return send(res, 200, { ...p, sample: sample.id, firstPrompt: sample.firstPrompt, tasks });
     }
-    // 写代码的能不能自己跑测试。这里只能开关：登记命令、换命令要跟项目经理说，由 zk-check 去做。
-    // 规矩写在这里，不和开局的那些一起放在 lib/run-page.mjs：那个文件 zk 命令也用，不能碰到写表的代码
-    if (method === 'POST' && parts[2] === 'self-check' && parts.length === 3) {
-      if ('ZK_JOB' in process.env) return send(res, 403, { error: '外派任务里不能开关自动验收。' });
-      const { project, on, unprotected } = body || {};
-      const p = typeof project === 'string' && project ? findProject(project) : null;
-      if (!p) return send(res, 404, { error: '没有这个项目，刷新页面再看看。' });
-      if (typeof on !== 'boolean') return send(res, 400, { error: '没说是打开还是关掉，刷新页面再试。' });
-      const name = await checksProject(p);
-      if (on && !checksView(name).names.length) {
-        return send(res, 409, { error: `这个项目还没登记过验收命令，没有能跑的。先跟${C.mainRoleName()}说一声「给这个项目登记验收命令」，再来打开。` });
-      }
-      try {
-        switchSelf(name, on, { unprotected: unprotected === true });
-      } catch (e) {
-        if (e instanceof NoShieldError) return send(res, 409, { error: e.message, needOk: true });
-        console.error(`没改成 ${name} 的「写代码的自己跑测试」`, e.message); // 原话里带着本机路径
-        return send(res, 500, { error: `没改成。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
-      }
-      return send(res, 200, { ok: true, checks: checksView(name) });
-    }
     const p = findProject(parts[2]);
     if (!p) return send(res, 404, { error: '没有这个项目' });
     const action = parts[3];
@@ -1002,11 +978,9 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // 网页上开一局、停一局、看过图纸回话、收下、不要，看全文、加、去掉一个阵型，和装、去掉外面的 harness，规矩都在 lib/run-page.mjs；
-  // 两种阵型比一场在 lib/match-page.mjs
-  const api = { runs: runsApi, formations: formationsApi, packs: packsApi, matches: matchesApi };
-  if (Object.hasOwn(api, parts[1] ?? '')) {
-    const r = await api[parts[1]](method, parts.slice(2), { query: url.searchParams, body });
+  // 网页上开一局、停一局、收下、不要，规矩都在 lib/run-page.mjs
+  if (parts[1] === 'runs') {
+    const r = await runsApi(method, parts.slice(2), { query: url.searchParams, body });
     if (r) return send(res, r.code, r.body);
   }
 
@@ -1026,7 +1000,7 @@ async function handleApi(req, res, url) {
       } catch (e) {
         // 没读到要当错误说，不能写成「没有改动」：页面会以为看过了
         console.error(`没读出 ${job.id} 的改动`, e.message);
-        return send(res, 500, { error: nestedText(e.message) || `没读到改动。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
+        return send(res, 500, { error: `没读到改动。过一会儿再试，还是不行就跟${C.mainRoleName()}说一声。` });
       }
     }
     if (method === 'POST' && action === 'stop') return send(res, 200, await runStop(job.id));
@@ -1166,11 +1140,16 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
     try {
       const G = await import('../lib/global-hooks.mjs');
       if (G.isWorktreeHome(C.ZK_HOME)) return;
-      const res = G.syncGlobalHooks({ enabled: C.loadConfig().globalHooks?.enabled !== false });
+      // 主控改用 Codex、DeepSeek Harness 或 Antigravity 时，不安装 Claude Code 的全局钩子。
+      // 这样电脑上没有 Claude Code 也不会被中控调用。
+      const currentCfg = C.loadConfig();
+      const res = G.syncGlobalHooks({ enabled: currentCfg.globalHooks?.enabled !== false && C.mainEngine() === 'claude' });
       if (res.warning) console.error('全局钩子：' + res.warning);
       G.pruneAutolinked();
       // 升级时项目经理可能已经换过，当前这家的 hooks.json 也要补上新事件。
       const engine = C.mainEngine();
+      // DeepSeek Harness 使用自己的 .dsh 配置和 headless 入口，不读取 Codex hooks.json。
+      // 只为真正支持这份 hooks 格式的客户端补钩子，避免后台重启时把 DeepSeek 写进 Codex。
       if (engine === 'codex' || engine === 'gemini') {
         const { installAgentHooks } = await import('../lib/agent-hooks.mjs');
         const agent = installAgentHooks(engine);
@@ -1251,6 +1230,10 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && samePath(realPath(proce
   let codexUnsupported = false;
   let codexRunningJobs = new Set();
   function codexTick(force = false) {
+    // DeepSeek 等 API provider 没有 ChatGPT 订阅额度接口，跳过 app-server
+    // 的 rateLimits/read，避免把 API provider 误报成 Codex 登录或额度故障。
+    const codexCfg = C.loadConfig().codex || {};
+    if (codexCfg.provider && codexCfg.apiKeyEnv) return;
     let ended = false;
     try {
       const running = new Set(C.listJobs(200).filter((j) => j.kind === 'codex' && j.status === 'running').map((j) => j.id));

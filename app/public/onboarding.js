@@ -73,7 +73,7 @@
     lastBannerSig: null,
     // 团队页工具状态变化签名
     lastEngineSig: '',
-    // 点一下就装、点一下就登录（三家和 Git）
+    // 点一下就装、点一下就登录（四家和 Git）
     known: {}, // 每家上一次查清的状态：后台正在检查时沿用
     fresh: new Set(), // 刚能用的：先打勾，过几秒再从列表里收走
     sending: new Set(), // 正在发的请求（install:codex 这样），连点只发一次
@@ -172,7 +172,7 @@
   }
 
   function otherEngineNames(eng) {
-    return ['claude', 'codex', 'gemini'].filter((e) => e !== eng).map((e) => ENGINE_NAME[e] || e).join('、');
+    return ['claude', 'codex', 'deepseek', 'gemini'].filter((e) => e !== eng).map((e) => ENGINE_NAME[e] || e).join('、');
   }
 
   // 后台会不会替用户装：带 install 字段的才会（没在装时是 null）；字段不存在是旧后台，照旧显示命令
@@ -687,7 +687,7 @@
       verify: () => stack(wait('装好了，正在确认能不能用…')),
       checking: () => stack(wait(`正在检查 ${name}…`)),
       failed: () => stack(h('p', { class: 'ob-manual-why', text: v.why }), install('再试一次')),
-      'signed-out': () => [row(login('登录', true)), note('会打开终端和浏览器，照着登录就行', check(true))],
+      'signed-out': () => tool === 'deepseek' ? [row(check(true)), note('DeepSeek Harness 通过 CC Switch 的 DeepSeek provider 接入，请在 CC Switch 中保存凭证后重新检查')] : [row(login('登录', true)), note('会打开终端和浏览器，照着登录就行', check(true))],
       waiting: () => stack(wait('登录好了这里会自己打勾'), login('重新打开'), check()),
       ready: () => [named ? row() : h('p', { class: 'ob-setup-wait' }, okMark(), h('span', { text: v.say }))],
       unknown: () => stack(h('p', { class: 'ob-fix-text', text: `没查清 ${name} 能不能用` }), check()),
@@ -797,14 +797,14 @@
     if (range?.[0].isConnected && range[2].isConnected) sel.setBaseAndExtent(...range);
   }
 
-  // 设置「系统检查」里「三家能不能用」那一项：每家一行，带同一套按钮。后台还不会装时是 null，照旧写文字
+  // 设置「系统检查」里「四家能不能用」那一项：每家一行，带同一套按钮。后台还不会装时是 null，照旧写文字
   function setupCheck() {
     if (!oneClick()) return null;
     const rows = [...engineOrder, 'git'].map((tool) => setupBlock('sys', tool));
     if (!st.sysEl) st.sysEl = h('div', { class: 'ob-tools' }, rows);
     const gitLack = gitShown() && stateOf('git') !== 'ready';
     const detail = [...engineOrder.map((e) => `${toolName(e)} ${ENGINE_WORD[stateOf(e)] || '还没查清'}`), gitLack ? '还差 Git' : ''].filter(Boolean).join('。');
-    return { id: 'setup', ok: !gitLack && !['missing', 'signed-out'].includes(stateOf(pmEngine())), title: '三家能不能用', detail, body: st.sysEl };
+    return { id: 'setup', ok: !gitLack && !['missing', 'signed-out'].includes(stateOf(pmEngine())), title: '四家能不能用', detail, body: st.sysEl };
   }
 
   // ---------- 样板：第二步的例子和新建弹窗里点了就填好，建好后任务图里已经有几件事 ----------
@@ -1088,7 +1088,7 @@
 
   function demoRoles() {
     const pm = mainRole() || { id: 'pm', name: '项目经理', color: 'var(--claude)' };
-    // 三个人尽量来自三家，头像颜色不一样，一眼看得出是几个人在干
+    // 三个人尽量来自四家，头像颜色不一样，一眼看得出是几个人在干
     const rest = (S.roles || []).filter((r) => r && !r.main);
     const pick = [];
     for (const r of rest) if (pick.length < 3 && !pick.some((x) => x.engine === r.engine)) pick.push(r);
@@ -1547,7 +1547,7 @@
     st.shownTipId = nextId;
   }
 
-  // ---------- 9. 团队页三家状态标签与弹层内容 ----------
+  // ---------- 9. 团队页四家状态标签与弹层内容 ----------
   function engineStatus(eng) {
     const setup = setupData();
     const info = setup?.engines?.[eng];

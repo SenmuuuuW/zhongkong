@@ -21,6 +21,7 @@
   --accent-soft: rgba(217, 189, 116, 0.13);
   --claude: #e2723a;
   --codex: #2aa9bd;
+  --deepseek: #5f7cff;
   --gemini: #8f78f0;
   --user: #d9bd74;
   --st-todo: #82908a;
@@ -57,7 +58,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 
 /* ---------- 左栏 ---------- */
 .yg-brand { display: flex; align-items: center; gap: 11px; padding: 8px 10px 18px; }
-.yg-brand img { flex: none; display: block; } .yg-brand .yg-word { flex: 0 1 auto; min-width: 0; object-fit: contain; object-position: left; transform: translateY(0.5px); }
+.yg-brand img { flex: none; display: block; } .yg-word { transform: translateY(0.5px); }
 .side-item { border-radius: 9px; color: var(--ink2); transition: color 0.18s, background 0.18s; }
 .side-item:hover { color: var(--ink); }
 .side-item.on { color: var(--ink); background: linear-gradient(180deg, rgba(226, 240, 222, 0.135), rgba(226, 240, 222, 0.06)); box-shadow: inset 0 1px 0 rgba(236, 244, 226, 0.2), inset 0 0 0 1px rgba(226, 240, 222, 0.05), 0 2px 8px rgba(0, 4, 6, 0.35); }
@@ -155,7 +156,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .yg-bar { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .yg-bar u { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: 3px; background: rgba(226, 236, 230, 0.10); overflow: hidden; }
 .yg-bar u::before { content: ""; display: block; width: var(--v); height: 100%; border-radius: 3px; background: var(--c); }
-.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--gemini); }
+.yg-bars.c0 { --c: var(--claude); } .yg-bars.c1 { --c: var(--codex); } .yg-bars.c2 { --c: var(--deepseek); } .yg-bars.c3 { --c: var(--gemini); }
 .yg-bar b { justify-self: end; font-weight: 600; color: var(--ink); } .yg-bar.hot b { color: #e58a7c; }
 .yg-bar time { grid-column: 1 / -1; color: var(--ink3); font-size: 12px; }
 .yg-chips { display: flex; flex-wrap: wrap; gap: 2px 14px; }
@@ -185,7 +186,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .ov-empty { background: none; box-shadow: none; padding: 4px 2px; }
 .ob-page-tip { background: none; border-bottom: 1px solid var(--line); }
 .engine .ring .track { stroke: rgba(200, 228, 216, 0.12); }
-.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
+.rp-page.rp-page { --rp-claude: #e2723a; --rp-codex: #2aa9bd; --rp-deepseek: #5f7cff; --rp-gemini: #8f78f0; --rp-one: #b89f60; --rp-surface: #122022; }
 .dec-list { gap: 0; }
 .dec-row.dec-row { background: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--line); padding: 13px 6px; }
 .dec-row.dec-row::before { display: none; }
@@ -213,7 +214,6 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 /* ---------- 减法：功能一个不少，只是平时不抢眼 ---------- */
 /* 右边那栏收着，正文拿回四分之一的宽度 */
 :root:not([data-page="overview"]) .app { grid-template-columns: 212px minmax(0, 1fr); }
-@media (max-width: 960px) { :root:not([data-page="overview"]) .app { grid-template-columns: 64px minmax(0, 1fr); } } /* 窄窗口左栏只剩图标（style.css），栏宽跟着收 */
 :root:not([data-page="overview"]) :is(.side, .main, .hud) { grid-row: 1; }
 :root:not([data-page="overview"]) .side { grid-column: 1; }
 :root:not([data-page="overview"]) .main { grid-column: 2; }
@@ -221,7 +221,7 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 :root:not([data-page="overview"]):not([data-rail]) #hud { display: none; }
 :root:not([data-page="overview"]):is([data-rail], :has(#meetSide:not([hidden]))) .app { grid-template-columns: 212px minmax(0, 1fr) 300px; }
 .yg-rail { display: none; }
-:root:not([data-page="overview"]):not(:has(#meetSide:not([hidden]))) .yg-rail { display: block; grid-area: 1 / 2; justify-self: end; align-self: start; z-index: 3; margin: calc(16px + var(--bar, 0px)) 16px 0 0; }
+:root:not([data-page="overview"]):not(:has(#meetSide:not([hidden]))) .yg-rail { display: block; grid-area: 1 / 2; justify-self: end; align-self: start; z-index: 3; margin: 16px 16px 0 0; }
 :is(.yg-swap button, .yg-rail) { -webkit-app-region: no-drag; padding: 5px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink3); font: 13px/20px inherit; font-family: inherit; cursor: pointer; }
 :is(.yg-swap button, .yg-rail):hover { color: var(--ink); }
 .yg-rail[aria-pressed="true"] { color: var(--ink); background: var(--glass-strong); }
@@ -240,8 +240,8 @@ html.is-app:not([data-platform="win"]) body, body { background: #050b0d; }
 .badge-card { box-shadow: inset 0 0 0 1px rgba(214, 236, 222, 0.07); }
 #teamSwitchBar :is(.ts-act, .btn):not(:hover) { background: none; box-shadow: none; color: var(--ink3); }
 #teamSwitchBar .ts-cap { background: none; box-shadow: none; padding-left: 0; }
-/* 阵型：「难在哪」是这一页的标题字，和别处的标题一个字体 */
-.fm-hard { font-family: var(--serif); font-weight: 600; }
+/* 阵型：还没开放的只留一行字 */
+.fm-cards.is-later { display: flex; flex-wrap: wrap; gap: 4px 26px; } .fm-cards.is-later > * { background: none; box-shadow: none; border: 0; padding: 0; min-height: 0; opacity: 0.6; }
 .fm-tip { background: none; box-shadow: none; border: 0; padding-left: 2px; padding-right: 2px; }
 /* 报表和当前进展：框线去掉，用留白分 */
 :is(.rp-card, .rp-hero, .rp-kpi, .rp-stat) { box-shadow: none; }
@@ -258,47 +258,7 @@ html.is-app :is(.yg-say, .yg-tag, .yg-panel) { -webkit-app-region: no-drag; }
 /* Windows：右上角是系统的三个窗口按钮，右边那栏平时又收着，页头和右上角的字往左让 */
 html[data-platform="win"].is-app .yg-swap, html[data-platform="win"].is-app:not([data-rail]) .yg-rail { margin-right: calc(var(--wco-w) + 6px) !important; }
 html[data-platform="win"].is-app:not([data-page="overview"]):not([data-rail]) .main > .card > .card-head { padding-right: calc(var(--wco-w) + 70px) !important; }
-html[data-platform="win"].is-app:not([data-page="overview"]):not([data-rail]) .ob-global-banner { margin-right: calc(var(--wco-w) + 6px); } /* 「去看看」别压在窗口的关闭按钮底下 */
 html[data-platform="win"].is-app .yg-panel { padding-top: calc(var(--wco-h) + 4px); }
 
 /* 阵型：压在折线上的「没过，再改」要有实底，不然线从字中间穿过去 */
 .fs-back > span { background: #18211f; border-radius: 6px; }
-
-/* ---------- 项目自己的树：排法和总览一样，页头只剩项目名和三个分页 ---------- */
-#yggProj, .yg-ppanel.yg-ppanel { display: none; }
-:root[data-tree]:not([data-page="overview"]) .app { grid-template-columns: 208px minmax(0, 1fr) 344px; }
-:root[data-tree] #yggProj { display: block; grid-area: 1 / 2 / auto / 4; position: relative; min-width: 0; margin: -12px -12px -12px 0; user-select: none; -webkit-user-select: none; }
-:root[data-tree]:not([data-page="overview"]) .main { grid-area: 1 / 2 / auto / 4; align-self: start; z-index: 2; min-height: 0; height: auto; pointer-events: none; }
-:root[data-tree] #projectView { background: none; box-shadow: none; height: auto; min-height: 0; overflow: visible; border: 0; }
-:root[data-tree] #projectView > :not(.card-head, .mon-panel) { display: none; }
-:root[data-tree] #projectView > .card-head { border: 0; background: none; }
-:root[data-tree] #projectView > .card-head > * { pointer-events: auto; }
-:root[data-tree] #projectView .mon-panel { pointer-events: auto; position: fixed; top: 76px; right: 12px; bottom: 12px; }
-:root[data-tree] :is(#hud, .yg-ppanel:not([hidden])) { grid-area: 1 / 3 !important; z-index: 3; margin-top: 58px; }
-:root[data-tree] .yg-ppanel:not([hidden]) { display: block; }
-:root[data-tree] .yg-rail { grid-area: 1 / 3 !important; }
-:root[data-tree][data-picked] #hud { display: none; }
-#yggProj .yg-head { top: calc(76px + var(--bar, 0px)); left: 24px; max-width: 320px; }
-#yggProj .yg-tags { opacity: 0; transition: opacity 0.5s; } #yggProj.in .yg-tags { opacity: 1; transition-delay: 0.7s; }
-#yggProj.aim .yg-tag:not(.on) { opacity: 0.38; }
-.yg-tag[data-what="day"] b { color: var(--ink2); font-weight: 400; font-size: 13px; } .yg-tag[data-what="day"].on b { color: #fff; }
-.yg-tip { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; display: grid; gap: 2px; max-width: 320px; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; color: var(--ink); background: rgba(20, 30, 31, 0.94); box-shadow: inset 0 0 0 1px rgba(214, 236, 222, 0.08), 0 8px 24px rgba(0, 3, 4, 0.5); }
-.yg-tip[hidden] { display: none; } .yg-tip b { font-weight: 500; } .yg-tip span { font-size: 12px; color: var(--ink3); }
-.yg-back { display: block; margin: -6px 0 10px; padding: 2px 0; border: 0; background: none; font-size: 12.5px; color: var(--ink3); } .yg-back:hover { color: var(--ink); }
-.yg-desc { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; } .yg-desc:hover { -webkit-line-clamp: unset; }
-.yg-ways { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.yg-ways button { padding: 6px 13px; border: 0; border-radius: 9px; background: rgba(226, 236, 230, 0.05); font-size: 13px; color: var(--ink2); transition: color 0.16s, background 0.16s; }
-.yg-ways button:hover { color: var(--ink); } .yg-ways button.on { color: var(--ink); background: rgba(226, 236, 230, 0.15); }
-.yg-ppanel :is(.box2, .logbox) { background: none; box-shadow: none; border: 0; padding: 0; } .yg-ppanel .yg-pm .box2 > .who { display: none; }
-.yg-ppanel .logbox { margin: 2px 0 8px; font-size: 12px; color: var(--ink3); }
-#yggProj .yg-ask select[aria-label="哪个项目"] { display: none; }
-.yg-talk { margin-top: 18px; pointer-events: auto; }
-@media (max-width: 1180px) { :root[data-tree]:not([data-page="overview"]) .app { grid-template-columns: 188px minmax(0, 1fr) 320px; } }
-#yggProj.tight .yg-tag:not(.on):not(.yg-root) { opacity: 0; pointer-events: none; } /* 窄窗口又开着右边那块：只留选中的名字，指到哪根枝再显出来 */
-#yggProj .yg-tag { text-shadow: 0 0 2px #060b0c, 0 0 4px #060b0c, 0 0 8px #060b0c, 0 0 14px #060b0c; }
-
-/* 外派记录那张单子装在右边那一栏里。那一栏收着时点「看实时记录」，要把它请出来，盖住右边别的东西；关掉就收回去 */
-:root:has(#jobDetail:not([hidden])) #hud#hud { display: flex; visibility: visible; pointer-events: auto; z-index: 4; }
-:root:has(#jobDetail:not([hidden])):not([data-page="overview"]):not([data-tree]) .app { grid-template-columns: 212px minmax(0, 1fr) 300px; }
-:root:has(#jobDetail:not([hidden])) :is(.yg-panel, .yg-ppanel) { visibility: hidden; }
-:root:has(#jobDetail:not([hidden])) #hud > .hud-scroll { visibility: hidden; } /* 单子是半透明的，后面那层先藏起来 */

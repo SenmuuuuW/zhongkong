@@ -405,10 +405,25 @@ if ([string]::IsNullOrWhiteSpace($gitEmail)) {
 
 $missingTools = $false
 
+# Claude Code 只在项目经理职位仍由 Claude Code 担任时作为必需工具。
+# 当前配置如果已经把项目经理切到 Codex/DeepSeek，安装脚本可以跳过 Claude。
+$mainEngine = 'claude'
+try {
+    $rolesPath = Join-Path $zkHome 'roles.json'
+    if ([System.IO.File]::Exists($rolesPath)) {
+        $roles = [System.IO.File]::ReadAllText($rolesPath, (Get-ZkUtf8NoBom)) | ConvertFrom-Json
+        $mainRole = @($roles) | Where-Object { $_.main -eq $true } | Select-Object -First 1
+        if ($mainRole -and -not [string]::IsNullOrWhiteSpace([string]$mainRole.engine)) {
+            $mainEngine = [string]$mainRole.engine
+        }
+    }
+} catch {}
+$claudeRequired = $mainEngine -eq 'claude'
+
 # ---------- 3. Claude Code ----------
-Write-Title '3. Claude Code（项目经理）'
+Write-Title (if ($claudeRequired) { '3. Claude Code（项目经理）' } else { '3. Claude Code（可选）' })
 $claudeBin = Find-ZkClaude
-if (-not $claudeBin) {
+if (-not $claudeBin -and $claudeRequired) {
     Write-Warn '没装 Claude Code'
     if ($SkipTools) {
         Write-Log '  已指定 -SkipTools，跳过安装 Claude Code'
@@ -429,9 +444,11 @@ if ($claudeBin) {
 
     $claudeDir = [System.IO.Path]::GetDirectoryName($claudeBin)
     [void](Ensure-UserPathDir -DirPath $claudeDir -WarnMessage ("Claude Code 所在目录（" + $claudeDir + "）不在你的用户 PATH 里，新开终端直接运行 claude 可能找不到。") -AskMessage ("把 " + $claudeDir + " 追加到你的用户 PATH？"))
-} else {
+} elseif ($claudeRequired) {
     Write-Bad 'Claude Code 没装上'
     $missingTools = $true
+} else {
+    Write-Log ("  当前项目经理使用 $mainEngine，跳过 Claude Code。以后需要时可在团队页切换并重新安装。")
 }
 
 $claudeSettingsPath = Join-Path $userProfile '.claude\settings.json'
