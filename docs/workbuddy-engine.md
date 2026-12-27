@@ -28,21 +28,27 @@
    - `WORKBUDDY_LIMITS`：列出「在 CLI `--help` 里见过的参数」和「还没验证的东西」，别把未验证的当事实。
 2. `lib/platform.mjs`：`prepareModelCall` 支持 `workbuddy`（和 `claude` 一样：Mac/Linux 下任务正文跟在 `-p` 后当参数；Windows 下走标准输入，避开 32767 字符命令行上限）。
 3. `test/workbuddy-engine.test.mjs`：7 条离线测试（只读单 / 审查与出报表 / 写代码 / Windows stdin 与配置缺省 / extraArgs 守卫 / stream-json 解析 / 无 result 回退与错误判定）。不启动 `codebuddy`，不碰账号。
+4. 接入 `zk` 工单管线（第二轮）：
+   - `lib/core.mjs`：`ENGINE_NAME` 加 `workbuddy: 'WorkBuddy'`，`ID_PREFIX` 加 `workbuddy: 'wb'`；`DEFAULT_CONFIG.workbuddy = { command: 'codebuddy', model: 'deepseek-v4.1-flash', maxTurns: null, extraArgs: [], disableHooks: true }`；`defaultSelfModel` 加 workbuddy；新单号 `wb-…`、任务标签「WorkBuddy 写代码」等按 `JOB_LABEL` 自动派生。失败接力顺序 `ENGINE_ORDER_LIST` 仍是 `claude / codex / gemini` 三家，老配置不受影响；**`C.ENGINES` 角色引擎表仍是三家**，WorkBuddy 还不能当职位引擎或项目经理（职位表、界面里选不了它）。
+   - `lib/zk.mjs`：`seatCommand` 加 `workbuddy` 分支（所有方式都走 `buildWorkbuddyCommand`，只读单带 `--add-dir 中控仓库根`，写代码不带）；`runJob` 的运行记录解析与收尾按 Claude 同形处理（`system/init`、`assistant`、`result` 行，`--resume` 续接）；`RESUME_TOOL` 加 `workbuddy: 'zk wb'`；`defaultModel` 返回 `cfg.workbuddy.model`。
+   - `lib/zk.mjs` 新增派活子命令（`zk workbuddy` 仍是手工交接，不冲突）：
+     - `zk wb write <项目目录> "任务"`：派 WorkBuddy 写代码，在独立 git 工作树里改（和 Claude / Codex 写单同一边界：`acceptEdits`，拦下 `Bash,PowerShell,NotebookEdit`，不加 `--add-dir`）。
+     - `zk wb review <项目目录> ["说明"]`：只读审查（`--base` / `--round` 同 `codex-worker review`，审查结果读回复里的 JSON 块）。
+     - `zk wb read <目录> "任务"`：只读调研 / 核查，含 `WebSearch,WebFetch`。
+     - `zk wb ask <目录> "问题"`：咨询 / 第二意见（只读，含网页工具）。
+     - `zk wb resume <工单号> "追加要求"`：沿用会话号续接（`--resume <sessionId>`，第 3 次返工起仍需 `--force`）。
+     - 选项：`--model`、`--effort minimal|low|medium|high|xhigh|max`、`--task`、`--take`、`--skill`；主控专用（`requireMain`）。
+   - `lib/history.mjs`：`jobLogData` 解析表加 `workbuddy: parseClaudeJob`（stream-json 和 Claude 同形），用量页 / 历史步骤能读出模型、用量、工具步骤和报错。
+   - `test/workbuddy-jobs.test.mjs`：4 条离线端到端测试（`zk wb read` 只读参数 / 结果 / 用量 / 历史；`zk wb ask` 网页工具 + `resume`；`zk wb write` 独立工作树 + `acceptEdits`；`extraArgs` 守卫）；`test/fixture.mjs` 与 `test/auto-project.test.mjs` 的 lib 复制清单加上 `lib/workbuddy-engine.mjs`。
 
 ### 还没接的线（下一阶段，按顺序）
 
-这些都还没改，所以现在 `zk` 的工单流水线还不会把活派给 WorkBuddy：
+现在 `zk wb write|review|read|ask|resume` 已经能把单派给 WorkBuddy 并自动读回结果与用量；但离「和 Claude Code / Codex 完全一样」还差这些（都还没改）：
 
-1. `lib/core.mjs`：`ENGINE_NAME` / `ENGINES` / `ID_PREFIX`（建议 `wb`）加 `workbuddy`；`validateOrder` 的失败接力顺序仍只认 Claude Code、Codex、Antigravity 三家（不能因为加了第四家就让老配置报错）；`config.workbuddy` 默认值（`command: "codebuddy"`、`model`、`maxTurns`、`extraArgs`）；`defaultModel` 增加 workbuddy 分支。
-2. `lib/zk.mjs`：
-   - `seatCommand` / `buildCommand` 加 `workbuddy` 分支，直接调 `buildWorkbuddyCommand`；
-   - `runJob` 的 `logLine` 与收尾分支按 claude 同形解析（用 `parseWorkbuddyStream` 或把 `kind === 'workbuddy'` 并进 claude 分支），会话号写入 `job.session`，`--resume` 续接；
-   - `dispatchedScoped`、`jobContext`、模型默认值、额度报错识别按 claude 同形；
-   - 派活子命令：`zk workbuddy` 这个名字已经是手工交接，需要另起（比如 `zk workbuddy-code write|review|read|ask`）。
-3. `lib/history.mjs`：`jobLogData` 的解析表里给 `workbuddy` 挂上和 claude 同形的解析；`lib/models.mjs` 的模型清单（`deepseek-v4.1-flash` 等 ASK 返回值）。
-4. `lib/health.mjs`、`lib/setup.mjs`、`lib/pause.mjs`、`lib/relay.mjs`、`lib/usage.mjs`：CLI 是否安装 / 是否登录的检测、冷却与暂停循环、额度（CLI 没有公开额度查询的话就记 `unknown` / 无数据，不编造）。
-5. 界面：`ENGINE_IDS`（team-switch / main-switch）、头像库、总览与历史页；以及 `test/wording.test.mjs`、`test/settings.test.mjs` 里和三家有关的断言。
-6. 钩子（可选）：CodeBuddy CLI 的 hook 配置格式未在本机验证过；在验证前不靠钩子取状态，只用 stream-json 的运行记录。
+1. 职位引擎 / 项目经理：`C.ENGINES` 加 `workbuddy`、界面 `ENGINE_NAME` / `ENGINE_IDS`（team-switch / main-switch / pause / history / health / app.js 等硬编码三家处）、`zk role --engine workbuddy`、换项目经理到 WorkBuddy（`main-switch`）。改之前要逐处过 `test/settings.test.mjs:261-264`（失败接力顺序文案）、`test/wording.test.mjs`、`test/health.test.mjs` 等断言。
+2. `lib/health.mjs`、`lib/setup.mjs`、`lib/pause.mjs`、`lib/relay.mjs`、`lib/usage.mjs`：CLI 是否安装 / 是否登录的检测、冷却与暂停循环、网络重试、额度显示（CLI 没有公开额度查询的话就记 `unknown` / 无数据，不编造）。
+3. 界面：总览与历史页里 WorkBuddy 的筛选、头像、统计卡片（`history` 数据已能出，界面 `ENGINE_NAME` 等未加）。
+4. 钩子（可选）：CodeBuddy CLI 的 hook 配置格式未在本机验证过；在验证前不靠钩子取状态，只用 stream-json 的运行记录。
 
 ## 登录后要验证的（都还没跑过真 CLI）
 
