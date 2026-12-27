@@ -15,7 +15,7 @@
 
 ## 这个分支写了什么
 
-分支 `feat/workbuddy-code-cli-engine`（基于 `feat/workbuddy-manual-handoff-forkbase`）：
+分支 `feat/workbuddy-code-cli-engine-v2`（基于上游 `main`，已包含 DeepSeek Harness）：
 
 1. `lib/workbuddy-engine.mjs`：WorkBuddy 引擎的「参数怎么拼、运行记录怎么读」核心。
    - `buildWorkbuddyCommand(job, prompt, cfg, platform, { addDir })` → `{ cmd, args, stdin, cwd, dropped }`，和一个引擎的 `buildCommand` 分支同形。
@@ -29,7 +29,7 @@
 2. `lib/platform.mjs`：`prepareModelCall` 支持 `workbuddy`（和 `claude` 一样：Mac/Linux 下任务正文跟在 `-p` 后当参数；Windows 下走标准输入，避开 32767 字符命令行上限）。**Windows 命令解析**：`defaultWinCommandPaths` / `resolveCommand` 认 `codebuddy.cmd`、`cbc.cmd`，先查 `%APPDATA%\npm`，没有再用 `npm prefix -g`；`npmScript` / `resolveWinFile` 支持 npm 垫片指向的无扩展名 node 入口（`node_modules/@tencent-ai/codebuddy-code/bin/codebuddy`，首行 node shebang 校验；不是 node 脚本的拒绝执行）。Windows 上 Node 22 直接 `spawn('codebuddy')` 会 ENOENT、直接 `spawn('codebuddy.cmd')` 会 EINVAL，所以这一步是真机跑通 `zk wb …` 的必要条件。
 3. `test/workbuddy-engine.test.mjs`：9 条离线测试（只读单 / 审查与出报表 / 写代码 / Windows stdin 与配置缺省 / extraArgs 守卫 / stream-json 解析 / 无 result 回退与错误判定 / 真实 CLI 行形状与 credits / 真实错误形状）。不启动 `codebuddy`，不碰账号。
 4. 接入 `zk` 工单管线（第二轮）：
-   - `lib/core.mjs`：`ENGINE_NAME` 加 `workbuddy: 'WorkBuddy'`，`ID_PREFIX` 加 `workbuddy: 'wb'`；`DEFAULT_CONFIG.workbuddy = { command: 'codebuddy', model: 'deepseek-v4.1-flash', maxTurns: null, extraArgs: [], disableHooks: true }`；`defaultSelfModel` 加 workbuddy；新单号 `wb-…`、任务标签「WorkBuddy 写代码」等按 `JOB_LABEL` 自动派生。失败接力顺序 `ENGINE_ORDER_LIST` 仍是 `claude / codex / gemini` 三家，老配置不受影响（第三轮已把 WorkBuddy 加进 `C.ENGINES`，可当职位引擎和项目经理）。
+   - `lib/core.mjs`：`ENGINE_NAME` 加 `workbuddy: 'WorkBuddy'`，`ID_PREFIX` 加 `workbuddy: 'wb'`；`DEFAULT_CONFIG.workbuddy = { command: 'codebuddy', model: 'deepseek-v4.1-flash', maxTurns: null, extraArgs: [], disableHooks: true }`；`defaultSelfModel` 加 workbuddy；新单号 `wb-…`、任务标签「WorkBuddy 写代码」等按 `JOB_LABEL` 自动派生。失败接力顺序 `ENGINE_ORDER_LIST` 仍是 `claude / codex / deepseek / gemini` 四家，老配置不受影响（第三轮已把 WorkBuddy 加进 `C.ENGINES`，可当职位引擎和项目经理）。
    - `lib/zk.mjs`：`seatCommand` 加 `workbuddy` 分支（所有方式都走 `buildWorkbuddyCommand`，只读单带 `--add-dir 中控仓库根`，写代码不带）；`runJob` 的运行记录解析与收尾按 Claude 同形处理（`system/init`、`assistant`、`result` 行，`--resume` 续接）；`RESUME_TOOL` 加 `workbuddy: 'zk wb'`；`defaultModel` 返回 `cfg.workbuddy.model`。
    - `lib/zk.mjs` 新增派活子命令（`zk workbuddy` 仍是手工交接，不冲突）：
      - `zk wb write <项目目录> "任务"`：派 WorkBuddy 写代码，在独立 git 工作树里改（和 Claude / Codex 写单同一边界：`acceptEdits`，拦下 `Bash,PowerShell,NotebookEdit`，不加 `--add-dir`）。
@@ -43,21 +43,21 @@
 5. 当职位引擎 / 换项目经理 / 界面（第三轮）：
    - `lib/core.mjs`：`C.ENGINES.workbuddy` 加入角色引擎表（工作方式含 `self` 与全部外派方式）；`IMAGE_FAMILY.workbuddy = 'claude'`（工牌头像暂用 Claude 家族的图）；角色的「额度快用完时交给谁」允许 workbuddy。
    - `lib/zk.mjs`：`zk role <职位名> <目录> "任务" [--engine workbuddy]`、`zk role set <职位名> workbuddy [--mode …]`、`zk main workbuddy` 都可用；新单号 `wb-…`。
-   - `lib/team-switch.mjs`：`ENGINE_IDS` 加 `workbuddy`（可停用 / 启用、可给职位换人）；`defaultAssign('workbuddy', mode)` 用 `cfg.workbuddy.model`；自动换人顺序把 workbuddy 排最后（不主动往它身上自动换，用户点名才用）；思考强度对它保留（CLI 支持 `--effort`）。停用 WorkBuddy 时没有默认职位受影响；四家全停才报「至少要留一家工具开着」。
+   - `lib/team-switch.mjs`：`ENGINE_IDS` 加 `workbuddy`（可停用 / 启用、可给职位换人）；`defaultAssign('workbuddy', mode)` 用 `cfg.workbuddy.model`；不放进自动换人顺序（不主动往它身上自动换，用户点名才用）；思考强度对它保留（CLI 支持 `--effort`）。停用 WorkBuddy 时没有默认职位受影响；五家全停才报「至少要留一家工具开着」。
    - `lib/main-switch.mjs`：`zk main workbuddy` / 页面换项目经理到 WorkBuddy——self 职位一起换成 WorkBuddy、外派不动、换回还原，停用/启用、接管说明都同别家；`openMain('workbuddy')` 不猜桌面端协议，返回 `ok:false, how:'manual'` 和第一句，界面提示手动打开 WorkBuddy 桌面端并复制第一句。`mainState` 空档排序把 workbuddy 排最后（不推荐往它换）。
    - `lib/setup.mjs`：WorkBuddy 安装检查只跑 `codebuddy --version`：不在 PATH → `missing`（修复命令 `npm install -g @tencent-ai/codebuddy-code`）；在 → `unknown`（**没有已核实的登录探测命令，不冒充已登录**）。`unknown` 视为可用：不自动停用、装好后自动解除自动停用、作为项目经理时引导第 1 步不拦、不触发十分钟重查。
    - `lib/health.mjs`、`lib/pause.mjs`、`lib/relay.mjs`：引擎清单加 workbuddy；额度巡检因读不到它的额度数据自动跳过；顶班能手动选它；`substituteModel('workbuddy')` 用配置模型。
    - `lib/models.mjs`：`/api/models` 的 `engines.workbuddy` 只列配置里的默认模型（`detected:false, fixed:true`，不编其它型号）。
    - 前端：`app.js` 引擎名 / 颜色 / 用量卡片（WorkBuddy 卡片只显示停用与在忙，写明「命令行不提供额度查询」）、`main-switch.js` 与 `team-switch.js` 的引擎清单、`roles.js` 的兜底模型、`history.js` 筛选（跟着引擎名走）、`style.css` 增加 `--workbuddy` 配色。
-   - 测试：`test/setup.test.mjs`（WorkBuddy 假命令装好、其余三家断言照旧）、`test/team-switch.test.mjs`（四家全停才算停完；WorkBuddy 换职位 need-mode / 默认模型 / 命令行）、`test/main-switch.test.mjs`（换到 WorkBuddy、还原、手动打开兜底）、`test/workbuddy-jobs.test.mjs`（职位派活）。
+   - 测试：`test/setup.test.mjs`（WorkBuddy 假命令装好、其余家断言照旧）、`test/team-switch.test.mjs`（五家全停才算停完；WorkBuddy 换职位 need-mode / 默认模型 / 命令行）、`test/main-switch.test.mjs`（换到 WorkBuddy、还原、手动打开兜底）、`test/workbuddy-jobs.test.mjs`（职位派活）。
 
 ### 还没接的线 / 已知限制
 
-1. 自动失败接力（`failover.order` / `writeOrder`）仍是 `claude / codex / gemini` 三家各一次：WorkBuddy 不会被自动接力或自动顶班选中，只能用户点名（`zk cover … workbuddy`、换职位、换项目经理）。
+1. 自动失败接力（`failover.order` / `writeOrder`）仍是 `claude / codex / deepseek / gemini` 四家各一次：WorkBuddy 不会被自动接力或自动顶班选中，只能用户点名（`zk cover … workbuddy`、换职位、换项目经理）。
 2. 额度：读不到 WorkBuddy 额度，不参与「额度快用完」暂停、预警和项目经理推荐；用量页「额度」卡片对它是空的并写明原因。
 3. 安装检查查不到登录态：`unknown` 只代表命令在；真实是否已登录、积分够不够要跑一单才知道。
 4. 钩子（可选）：CodeBuddy CLI 的 hook 配置格式未在本机验证过；在验证前不靠钩子取状态，只用 stream-json 的运行记录。
-5. 界面没有 WorkBuddy 专属工牌头像（暂借 Claude 家族图）；左侧栏的额度小点仍是三家（`lib/sidebar.mjs` 的 `QUOTA_ENGINES`），不显示 WorkBuddy 的「已停用」小点；`onboarding.js` 问「你还用哪些工具」仍只列三家。
+5. 界面没有 WorkBuddy 专属工牌头像（暂借 Claude 家族图）；左侧栏的额度小点不显示 WorkBuddy 的「已停用」小点（它读不到额度）；引导页「可以以后再接」的工具名跟着引擎表自动生成，因此也会列出 WorkBuddy。
 
 ## 真机验证记录（2026-12-27，DESKTOP-FEHB038，codebuddy 2.191.6）
 

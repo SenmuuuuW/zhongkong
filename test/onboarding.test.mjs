@@ -529,7 +529,7 @@ test('三步依次展开、没装/没登录展示（总览 + 团队页 + 全局�
   assert.ok(card.querySelector('[data-ob-step="claude"]').classList.contains('is-active'));
   assert.match(textOf(card), /还没装 Claude Code/);
   assert.match(textOf(card), /npm i -g @anthropic-ai\/claude-code/);
-  assert.match(textOf(card), /Codex、Antigravity 可以以后再接/);
+  assert.match(textOf(card), /Codex、Antigravity、WorkBuddy 可以以后再接/);
   // 总览上卡片正说着同一件事，顶上不重复；去别的页面才出现
   assert.equal($('obGlobalBanner').hidden, true);
   run("page = 'roles'; window.onboarding.onRoute();");
@@ -1749,7 +1749,7 @@ test('后台还不会替用户装（没有 install 字段）：引导、小窗�
   delete old.login;
   const { run, $, step1 } = await setupHarness(old);
   assert.match(seen(step1()), /claude 的安装命令 复制命令/);
-  assert.match(seen(step1()), /Codex、Antigravity 可以以后再接，接上后写代码和查资料会分给它们/);
+  assert.match(seen(step1()), /Codex、Antigravity、WorkBuddy 可以以后再接，接上后写代码和查资料会分给它们/);
   assert.ok(btn(step1(), '重新检查').classList.contains('primary'));
   assert.doesNotMatch(seen(step1()), /安装 Claude Code|Git|以后再装/);
   assert.equal(step1().querySelector('[data-ob-setup]'), null);
