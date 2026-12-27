@@ -313,7 +313,7 @@ test('/api/state 的 main 形状和 suggest、POST /api/main、POST /api/project
     },
   });
   assert.equal(st.engine, 'claude');
-  assert.deepEqual(st.options.map((o) => o.engine), ['claude', 'codex', 'gemini']);
+  assert.deepEqual(st.options.map((o) => o.engine), ['claude', 'codex', 'gemini', 'workbuddy']);
   for (const o of st.options) {
     assert.deepEqual(Object.keys(o).sort(), ['current', 'engine', 'fix', 'full', 'name', 'off', 'resetsAt', 'state', 'usedLong', 'usedShort']);
   }
@@ -350,7 +350,7 @@ test('/api/state 的 main 形状和 suggest、POST /api/main、POST /api/project
     usage: { claude: null, codex: null, gemini: null },
     pauses: { claude: { paused: false }, codex: { paused: false }, gemini: { paused: true, window: 'off' } },
   });
-  assert.deepEqual(suspendedSt.options.map((o) => o.suspended), [true, undefined, true]);
+  assert.deepEqual(suspendedSt.options.map((o) => o.suspended), [true, undefined, true, undefined]);
   assert.deepEqual(suspendedSt.suggest, { engine: 'codex', reason: 'Claude Code 说账号被停用了' });
   const status = MS.formatMainStatus(suspendedSt);
   assert.match(status, /claude +Claude Code：当前、账号被停用$/m);
@@ -373,7 +373,7 @@ test('/api/state 的 main 形状和 suggest、POST /api/main、POST /api/project
   const s0 = await request('/api/state');
   assert.equal(s0.code, 200);
   assert.equal(s0.body.main.engine, 'claude');
-  assert.equal(s0.body.main.options.length, 3);
+  assert.equal(s0.body.main.options.length, 4);
 
   C.writeJSON(path.join(C.STATE, 'setup.json'), {
     engines: {
@@ -444,4 +444,42 @@ test('/api/state 的 main 形状和 suggest、POST /api/main、POST /api/project
   assert.equal(C.mainEngine(), 'claude');
 
   assert.throws(() => f.zk(['main', 'gemini'], undefined, { ZK_JOB: 'cx-1221-100000-abcd' }));
+});
+
+test('项目经理换到 WorkBuddy：可以换、self 职位跟着换、换回还原；没有自动打开入口就交回手动打开和第一句', async (t) => {
+  const f = await fixture(t);
+  const { C } = f;
+  const { MS } = await load(f);
+  const hookOpts = { codexSettingsFile: path.join(f.root, 'cx.json'), geminiSettingsFile: path.join(f.root, 'gm.json'), zkHome: f.home, platform: 'mac' };
+  assert.throws(() => MS.switchMain('workbuddy', { setup: { workbuddy: { state: 'missing' } }, hookOpts }), (e) => e.status === 400 && /还没装 WorkBuddy/.test(e.message));
+  const dispatchedBefore = C.loadRoles().filter((r) => r.mode !== 'self');
+  // 装上命令行后登录态只记 unknown：允许切换
+  const r = MS.switchMain('workbuddy', { project: '甲', setup: { workbuddy: { state: 'unknown' } }, hookOpts });
+  assert.equal(r.ok, true);
+  assert.equal(r.main.engine, 'workbuddy');
+  assert.equal(C.mainEngine(), 'workbuddy');
+  const roles = C.loadRoles();
+  assert.ok(roles.filter((x) => x.mode === 'self').every((x) => x.engine === 'workbuddy'));
+  assert.ok(roles.some((x) => x.mode === 'self'));
+  assert.deepEqual(roles.filter((x) => x.mode !== 'self'), dispatchedBefore, '外派职位不动');
+  assert.equal(r.open.how, 'manual');
+  assert.equal(r.open.copy, true);
+  assert.match(r.open.prompt, /你现在是「甲」的项目经理/);
+  // 没有能直接打开项目的链接：openMain 如实返回失败和第一句，不编协议
+  const opened = await MS.openMain({ name: '甲', dir: f.project }, { engine: 'workbuddy', prompt: r.open.prompt });
+  assert.equal(opened.ok, false);
+  assert.equal(opened.engine, 'workbuddy');
+  assert.equal(opened.prompt, r.open.prompt);
+  assert.ok(opened.prompt.includes('你现在是「甲」的项目经理'));
+  assert.match(opened.error, /手动打开 WorkBuddy/);
+  // 停用 WorkBuddy 后不能换过去
+  const T = await import(pathToFileURL(path.join(f.home, 'lib/team-switch.mjs')));
+  assert.deepEqual(T.ENGINE_IDS, ['claude', 'codex', 'gemini', 'workbuddy']);
+  // 换回 Claude Code 还原
+  const back = MS.switchMain('claude', { project: '甲', hookOpts });
+  assert.equal(back.ok, true);
+  assert.equal(C.mainEngine(), 'claude');
+  assert.ok(C.loadRoles().filter((x) => x.mode === 'self').every((x) => x.engine === 'claude'));
+  // zk 命令行也认 workbuddy
+  assert.throws(() => f.zk(['main', 'not-an-engine']), /请指定 claude、codex 或 gemini/);
 });

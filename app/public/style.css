@@ -29,6 +29,7 @@
   --codex: #4a5568;
   --deepseek: #2456e6;
   --gemini: #6a58d8;
+  --workbuddy: #0f9d8f;
   --user: #0a7cff;
 
   --st-todo: #8a8b93;
@@ -68,6 +69,7 @@
     --codex: #a3adc2;
     --deepseek: #a9c0ff;
     --gemini: #9c8cff;
+    --workbuddy: #4fd1c5;
     --frozen: #5ec4e8;
     color-scheme: dark;
   }

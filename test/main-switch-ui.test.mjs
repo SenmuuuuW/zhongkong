@@ -1031,11 +1031,11 @@ test('当前进展、侧边栏、成员弹窗、团队页卡片、命令项与�
   assert.equal($('roleDlg').open, false);
   $('mainSwitchDlg').close();
 
-  // 命令项：只列非当前的两家
+  // 命令项：只列非当前的三家（含 WorkBuddy）
   const cmds = run('window.mainSwitch.commandItems()');
   assert.deepEqual(
     Array.from(cmds, (c) => c.label),
-    ['项目经理换到 Claude Code', '项目经理换到 Antigravity'],
+    ['项目经理换到 Claude Code', '项目经理换到 Antigravity', '项目经理换到 WorkBuddy'],
   );
 });
 

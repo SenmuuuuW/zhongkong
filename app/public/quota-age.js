@@ -39,6 +39,7 @@
   function refreshHow(engine, auto) {
     if (engine === 'claude') return '活跃时每 5 分钟自动更新';
     if (engine === 'gemini') return '用一次 Antigravity 才更新';
+    if (engine === 'workbuddy') return 'WorkBuddy 命令行不提供额度查询';
     if (engine === 'codex' && auto !== true) return '用一次 Codex 才更新';
     return '每 10 分钟自动查一次';
   }

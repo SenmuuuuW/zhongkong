@@ -561,9 +561,10 @@ test('停用不了的改成冷却 10 小时：项目经理在用的、只剩它�
 
   // 别家都停用着，只剩它开着
   T.engineOff('codex');
+  T.engineOff('workbuddy');
   T.engineOff('claude');
   const last = T.suspendEngine('gemini', { ...SUSPENDED, appeal: null }, { job: 'gm-1', notify });
-  assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex', 'deepseek'], true]);
+  assert.deepEqual([last.off, Object.keys(C.enginesOff()).sort(), R.cooldowns().gemini.suspended], [false, ['claude', 'codex', 'deepseek', 'workbuddy'], true]);
   assert.deepEqual(last.item.detail.split('\n'), [
     `它的原话：${SUSPENDED.said}`,
     '别家都停用着，只剩它开着，Yggdrasil 没法停用它。现在派的活多半做不成，先在「团队」页启用一家别的，之后 10 小时里的活会换给那家做。',
@@ -635,10 +636,13 @@ test('不能全停、不能换到停用的工具、项目经理不能换；need-
   // Gemini 的职位按规则换到 Claude（Codex 已停用）
   assert.deepEqual(pick(role(C, 'ideas')), { engine: 'claude', mode: 'plan', model: OPUS, effort: 'high' });
   assert.deepEqual(pick(role(C, 'copywriter')), { engine: 'claude', mode: 'copy', model: OPUS, effort: 'high' });
+  // 第四家 WorkBuddy 默认不占职位，停用它不改职位；四家全停才算停完（只剩 WorkBuddy 时还能停 Claude）
+  assert.equal(T.engineOff('workbuddy').changed.length, 0);
+  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'deepseek', 'gemini', 'workbuddy']);
   assert.throws(() => T.engineOff('claude'), (e) => e.status === 400 && e.message === '至少要留一家工具开着');
   assert.throws(() => T.engineOff('claude', { dryRun: true }), /至少要留一家工具开着/);
-  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'deepseek', 'gemini']);
-
+  assert.deepEqual(Object.keys(C.enginesOff()).sort(), ['codex', 'deepseek', 'gemini', 'workbuddy']);
+  T.engineOn('workbuddy', { restore: false });
   // 换到停用的工具
   assert.throws(() => T.assignRole('ideas', { engine: 'gemini' }), /Antigravity 停用中，先启用再换/);
   assert.match(failOut(() => f.zk(['role', 'set', '点子王', 'codex'])), /Codex 停用中，先启用再换/);
@@ -664,6 +668,15 @@ test('不能全停、不能换到停用的工具、项目经理不能换；need-
   // 命令行
   assert.match(f.zk(['role', 'set', '点子王', 'claude']), /「点子王」换好了：.* → Claude Code · Opus 5\.5 \/ high（独立方案）/);
   assert.throws(() => T.assignRole('ideas', { engine: 'claude', mode: 'fly' }), /不认识的干活方式/);
+
+  // WorkBuddy 也能当职位引擎：原来主控处理的职位要选干活方式；默认用配置里的 WorkBuddy 模型，可选思考强度
+  assert.equal(role(C, 'editor').mode, 'self');
+  assert.throws(() => T.assignRole('editor', { engine: 'workbuddy' }),
+    (e) => e.status === 400 && e.code === 'need-mode' && e.message === '换成 WorkBuddy 要选一种干活方式' && !e.modes.includes('self') && e.modes.includes('read'));
+  const wb = T.assignRole('editor', { engine: 'workbuddy', mode: 'read', effort: 'high' });
+  assert.deepEqual(wb.changed.to, { engine: 'workbuddy', mode: 'read', model: 'deepseek-v4.1-flash', effort: 'high' });
+  assert.match(f.zk(['role', 'set', 'editor', 'workbuddy', '--mode', 'write']), /「.*」换好了：.* → WorkBuddy/);
+  assert.equal(role(C, 'editor').model, 'deepseek-v4.1-flash');
 
   // 版本对不上（页面拿的旧表）：RolesChangedError，什么都不改
   const v = C.rolesVersion();
@@ -872,10 +885,12 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
   assert.equal((await request('/api/engines/off', 'POST', { engine: 'codex' })).code, 400);
   const all = await request('/api/engines/off', 'POST', { engine: 'gemini' });
   assert.equal(all.code, 200);
+  const wbOff = await request('/api/engines/off', 'POST', { engine: 'workbuddy' });
+  assert.equal(wbOff.code, 200);
   const last = await request('/api/engines/off', 'POST', { engine: 'claude' });
   assert.deepEqual([last.code, last.body.error], [400, '至少要留一家工具开着']);
   const s1 = await request('/api/state');
-  assert.deepEqual(Object.keys(s1.body.enginesOff).sort(), ['codex', 'deepseek', 'gemini']);
+  assert.deepEqual(Object.keys(s1.body.enginesOff).sort(), ['codex', 'deepseek', 'gemini', 'workbuddy']);
   assert.equal(s1.body.pauses.codex.window, 'off');
   assert.ok(s1.body.teamPlans.every((p) => 'id' in p && 'name' in p && 'at' in p && 'auto' in p && 'assign' in p));
 
@@ -886,7 +901,7 @@ test('网页接口：/api/state 带 enginesOff 和 teamPlans；停用 dry-run �
   assert.deepEqual(on.body.skipped, []);
   assert.equal(on.body.backup.name, '启用 Antigravity 之前');
   assert.equal(on.body.teamPlans[0].id, on.body.backup.id);
-  assert.deepEqual(Object.keys(on.body.enginesOff).sort(), ['codex', 'deepseek']);
+  assert.deepEqual(Object.keys(on.body.enginesOff).sort(), ['codex', 'deepseek', 'workbuddy']);
   assert.equal((await request('/api/engines/on', 'POST', { engine: 'gemini' })).code, 400);
   // 解除暂停不等于启用
   const resume = await request('/api/pause/resume', 'POST', { engine: 'codex' });

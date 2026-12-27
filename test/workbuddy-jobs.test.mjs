@@ -127,6 +127,21 @@ test('zk wb write：在独立工作树里改文件，只给 acceptEdits，不给
   assert.ok((job.changes || []).some((l) => l.includes('wb-note.txt')), '改动清单应列出新文件：' + JSON.stringify(job.changes));
 });
 
+test('职位引擎：把「大贤者」换到 WorkBuddy 后，zk role 派的单也走 WorkBuddy 并自动读回结果和用量', async (t) => {
+  const f = await setup(t);
+  const { C, zk, project, finished, invocation } = f;
+  C.updateRoles((list) => list.map((r) => (r.id === 'sage' ? { ...r, engine: 'workbuddy', mode: 'consult', model: 'deepseek-v4.1-flash' } : r)));
+  const out = zk(['role', '大贤者', project, '看看架构'], undefined, { ZK_SESSION: 'main-wb' });
+  const id = out.match(/工单号：(wb-[\w-]+)/)?.[1];
+  assert.ok(id, '职位派活没拿到 wb 工单号：\n' + out);
+  const job = await finished(id);
+  assert.deepEqual([job.kind, job.role?.id, job.mode, job.status], ['workbuddy', 'sage', 'consult', 'done']);
+  const { args, cwd } = invocation();
+  assert.ok(args.slice(2).includes('--add-dir'), '顾问是只读单，要带中控仓库根');
+  assert.ok(args[1].includes('看看架构'));
+  assert.equal(fs.realpathSync.native(cwd), fs.realpathSync.native(project));
+});
+
 test('workbuddy.extraArgs 里会改权限/会话的参数被拦下并记提醒，普通参数照常带上', async (t) => {
   const f = await setup(t);
   const { project, config, dispatch, finished, invocation } = f;
