@@ -69,8 +69,10 @@ test('zk wb read：只读调研走官方无头参数、不开全放行，结果 
   assert.deepEqual(args.slice(2), ['--output-format', 'stream-json', '--verbose', '--strict-mcp-config',
     '--settings', '{"disableAllHooks":true}', '--model', 'config-wb-model', '--effort', 'high',
     '--tools', 'Read,Glob,Grep,WebSearch,WebFetch', '--allowedTools', 'Read,Glob,Grep,WebSearch,WebFetch',
-    '--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell', '--add-dir', C.ROOT]);
-  assert.ok(!args.includes('-y') && !args.includes('--dangerously-skip-permissions') && !args.includes('--permission-mode'));
+    '--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell', '--permission-mode', 'default', '--add-dir', C.ROOT]);
+  assert.ok(!args.includes('-y') && !args.includes('--dangerously-skip-permissions') && !args.includes('bypassPermissions'));
+  // 只读单显式压回 default，免得本机 settings.json 的 bypassPermissions 兜底放行
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'default');
   assert.ok(args[1].includes('看看架构'));
   assert.deepEqual([job.kind, job.mode, job.status, job.sessionId, job.warnings], ['workbuddy', 'read', 'done', init.session_id, []]);
   assert.equal(C.readText(C.jobResult(id)), '最终答复\n');

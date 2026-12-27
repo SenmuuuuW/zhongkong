@@ -25,7 +25,8 @@ test('只读单：限制工具、只走 stream-json、不带 -y 也不带备用�
   assert.equal(valueAfter(r, '--allowedTools'), 'Read,Glob,Grep,WebSearch,WebFetch');
   assert.equal(valueAfter(r, '--disallowedTools'), 'Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell');
   assert.equal(valueAfter(r, '--add-dir'), '/zk');
-  assert.ok(!r.args.includes('--permission-mode'));
+  // 本机 ~/.codebuddy/settings.json 可能配了 bypassPermissions；只读单显式压回 default（2026-12-27 真 CLI 实测）
+  assert.equal(valueAfter(r, '--permission-mode'), 'default');
   assert.ok(!r.args.includes('--resume'));
   for (const banned of ['-y', '--dangerously-skip-permissions', '--fallback-model']) {
     assert.ok(!flat(r).includes('\u0001' + banned + '\u0001') && r.args[0] !== banned && !r.args.includes(banned), `不该出现 ${banned}`);
@@ -136,4 +137,47 @@ test('没有 result 行时退回助手正文；is_error 或 error 行算错误�
   assert.equal(empty.reply, '');
   assert.equal(empty.sessionId, null);
   assert.equal(empty.usage, null);
+});
+
+// 2026-12-27 真 CLI（codebuddy 2.191.6，已登录官方账号）的 stream-json 字段形态：
+// 时间戳叫 __timestamp；usage_update 的用量在 _meta['codebuddy.ai/turnUsage'].delta 里；同一模型调用的 assistant.message.usage 是同一份数字；
+// 本单积分在 result._meta['codebuddy.ai/sessionCost'].total.credits。下面数字照真机样本（只删了无关字段）。
+test('读真实 CLI 的 stream-json：__timestamp、usage_update 去重、积分 credits', () => {
+  const update = (id, kind, extra, ts) => JSON.stringify({ type: 'system', subtype: 'usage_update', uuid: 'u-' + id + kind, session_id: 's-real', _messageId: id,
+    _meta: { 'codebuddy.ai/turnUsage': { version: 1, scope: 'turn', kind, ...extra } }, __timestamp: ts });
+  const log = [
+    JSON.stringify({ type: 'system', subtype: 'init', session_id: 's-real', model: 'deepseek-v4.1-flash', permissionMode: 'default', __timestamp: '2026-12-27T10:28:19.811Z' }),
+    update('m-1', 'stage', { delta: { usage: { input_tokens: 13259, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, credits: 0.48 },
+      total: { usage: { input_tokens: 13259, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, credits: 0.48 } }, '2026-12-27T10:28:21.374Z'),
+    JSON.stringify({ type: 'assistant', uuid: 'a-1', session_id: 's-real', _messageId: 'm-1', message: { id: 'm-1', role: 'assistant', content: [{ type: 'text', text: 'ok' }],
+      usage: { input_tokens: 13259, output_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }, __timestamp: '2026-12-27T10:28:21.500Z' }),
+    update(undefined, 'snapshot', { total: { usage: { input_tokens: 13259, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, credits: 0.48 },
+      stages: [{ id: 'model:m-1', usage: { input_tokens: 13259, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, credits: 0.48 }] }, '2026-12-27T10:28:21.671Z'),
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 's-real', usage: { input_tokens: 13259, output_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      _meta: { 'codebuddy.ai/sessionCost': { total: { credits: 0.48 } } }, __timestamp: '2026-12-27T10:28:21.671Z' }),
+  ].join('\n') + '\n';
+  const out = W.parseWorkbuddyStream(log);
+  assert.equal(out.sessionId, 's-real');
+  assert.equal(out.model, 'deepseek-v4.1-flash');
+  assert.equal(out.reply, 'ok');
+  assert.equal(out.isError, false);
+  assert.deepEqual(out.usage, { input: 13259, cached: 0, output: 2, thinking: null });
+  assert.equal(out.credits, 0.48);
+  // usage_update(stage) 和 assistant.message.usage 是同一调用，只留一行；snapshot 没有 delta 不重复计
+  assert.equal(out.usageRows.length, 1);
+  assert.deepEqual(out.usageRows[0], { t: Date.parse('2026-12-27T10:28:21.500Z'), input: 13259, cached: 0, output: 2, thinking: null });
+});
+
+test('真实 CLI 出错也退出码 0：错误只在 result.is_error / result.result 里，要算错误并收进 errors', () => {
+  const msg = '400 model [not-a-model] service info not found';
+  const log = [
+    JSON.stringify({ type: 'system', subtype: 'init', session_id: 's-err', model: 'not-a-model', __timestamp: '2026-12-27T10:30:00.000Z' }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: msg }] }, __timestamp: '2026-12-27T10:30:00.500Z' }),
+    JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: msg, session_id: 's-err',
+      usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, __timestamp: '2026-12-27T10:30:00.600Z' }),
+  ].join('\n');
+  const out = W.parseWorkbuddyStream(log);
+  assert.equal(out.isError, true);
+  assert.equal(out.reply, msg);
+  assert.ok(out.errors.some((s) => s.includes('service info not found')));
 });
