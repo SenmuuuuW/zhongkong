@@ -66,7 +66,9 @@ async function setup(t) {
   // WorkBuddy：命令行装上后登录态只能记 unknown（没有已核实的登录探测命令）。给它一份装好的假命令，
   // 不让它在这些三家的断言里被自动停用或改写 enginesOff
   commands.workbuddy = writeCommand(path.join(home, 'workbuddy test.mjs'), `
+    const fs = require('node:fs');
     const args = process.argv.slice(2);
+    fs.appendFileSync(__dirname + '/workbuddy.log', args.join(' ') + '\\n');
     if (args.join(' ') === '--version') console.log('codebuddy-cli 2.191.6');
     else process.exit(2);
   `);
@@ -100,6 +102,7 @@ test('三家都可用：检查合并、隐私、状态同步，职位和开关�
     assert.ok(a.body.engines[key].checkedAt > 0);
     assert.equal(calls(key).length, 2);
   }
+  assert.equal(calls('workbuddy').length, 1);
   const snapshot = (await request('/api/state')).body;
   assert.deepEqual(snapshot.setup, a.body);
   assert.deepEqual((await request('/api/setup')).body, a.body);
