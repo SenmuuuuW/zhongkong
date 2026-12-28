@@ -14,7 +14,7 @@
     return catalogLoad;
   }
   const fallbackModels = (engine) =>
-    [...new Set(engine === 'claude' ? [S.models?.claude] : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : engine === 'deepseek' ? [S.models?.deepseekWrite, S.models?.deepseekReview] : [S.models?.gemini])]
+    [...new Set(engine === 'claude' ? [S.models?.claude] : engine === 'codex' ? [S.models?.codexWrite, S.models?.codexReview] : engine === 'deepseek' ? [S.models?.deepseekWrite, S.models?.deepseekReview] : engine === 'workbuddy' ? ['deepseek-v4.1-flash'] : [S.models?.gemini])]
       .filter(Boolean)
       .map((id) => ({ id, label: prettyModel(id) }));
   const engineModels = (engine) => catalog?.engines?.[engine]?.models || fallbackModels(engine);

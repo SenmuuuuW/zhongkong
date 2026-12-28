@@ -1031,11 +1031,11 @@ test('当前进展、侧边栏、成员弹窗、团队页卡片、命令项与�
   assert.equal($('roleDlg').open, false);
   $('mainSwitchDlg').close();
 
-  // 命令项：只列非当前的两家
+  // 命令项：只列非当前的三家（含 WorkBuddy）
   const cmds = run('window.mainSwitch.commandItems()');
   assert.deepEqual(
     Array.from(cmds, (c) => c.label),
-    ['项目经理换到 Claude Code', '项目经理换到 Antigravity'],
+    ['项目经理换到 Claude Code', '项目经理换到 Antigravity', '项目经理换到 WorkBuddy'],
   );
 });
 
@@ -1250,7 +1250,7 @@ test('onboarding 与 overview 跟随当前项目经理工具，且老项目无�
   assert.match(textOf(card), /连上 Codex/);
   assert.match(textOf(card), /还没登录 Codex/);
   assert.match(textOf(card), /codex login/);
-  assert.match(textOf(card), /Claude Code、Antigravity 可以以后再接/);
+  assert.match(textOf(card), /Claude Code、Antigravity、WorkBuddy 可以以后再接/);
   assert.doesNotMatch(textOf($('ovBody')), /一切正常/);
 
   // 3) 老项目切到 Antigravity，点「去跟项目经理说」（无第一句，copy: true, prompt: ''）→ 不复制、不说已复制/第一句

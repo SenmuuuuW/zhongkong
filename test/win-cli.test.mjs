@@ -452,6 +452,44 @@ test('Windows 默认命令位置兜底：PATH 为空时找到 claude.exe、agy.e
   assert.equal(cat.engines.gemini.version, '1.6.1');
 });
 
+test('WorkBuddy CLI：Windows 上从 %APPDATA%\\npm\\codebuddy.cmd（或 npm prefix -g）解析到无扩展名 node 入口', async (t) => {
+  const { root } = await fixture(t);
+  const roaming = path.join(root, 'roaming');
+  const customPrefix = path.join(root, 'npm-global');
+  const roamingBin = path.join(roaming, 'npm', 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy');
+  const prefixBin = path.join(customPrefix, 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy');
+  for (const file of [roamingBin, prefixBin]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '#!/usr/bin/env node\nconsole.log("ok");');
+  }
+  // 照真实 npm cmd-shim（Node 24 版）：set PATHEXT 之后 & "%_prog%" "%dp0%\...\bin\codebuddy" %*，目标无扩展名
+  const shim = (binName) => '@ECHO off\r\nGOTO start\r\n:start\r\nif EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node" & SET PATHEXT=%PATHEXT:;.JS;=;% )\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\' + binName + '" %*\r\n';
+  fs.writeFileSync(path.join(roaming, 'npm', 'codebuddy.cmd'), shim('codebuddy'));
+  fs.writeFileSync(path.join(roaming, 'npm', 'cbc.cmd'), shim('codebuddy'));
+  fs.writeFileSync(path.join(customPrefix, 'codebuddy.cmd'), shim('codebuddy'));
+
+  const env = { PATH: '', APPDATA: roaming };
+  assert.deepEqual(P.resolveCommand('codebuddy', ['--version'], { platform: WIN, env }), { file: process.execPath, args: [roamingBin, '--version'] });
+  assert.deepEqual(P.resolveCommand('cbc', ['-p'], { platform: WIN, env }), { file: process.execPath, args: [roamingBin, '-p'] });
+  assert.equal(P.commandAvailable('codebuddy', root, WIN, { env }), true);
+
+  // %APPDATA%\npm 里没有时回退 npm prefix -g
+  const noApp = { PATH: '', APPDATA: path.join(root, 'empty-roaming') };
+  assert.deepEqual(
+    P.resolveCommand('codebuddy', ['--version'], { platform: WIN, env: noApp, runNpmPrefix: () => customPrefix }),
+    { file: process.execPath, args: [prefixBin, '--version'] },
+  );
+
+  // 垫片指向的无扩展名文件不是 node 脚本时拒绝当脚本执行
+  const badRoaming = path.join(root, 'bad-roaming');
+  const badDir = path.join(badRoaming, 'npm');
+  const badTarget = path.join(badDir, 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy');
+  fs.mkdirSync(path.dirname(badTarget), { recursive: true });
+  fs.writeFileSync(badTarget, 'MZ-not-a-node-script');
+  fs.writeFileSync(path.join(badDir, 'codebuddy.cmd'), shim('codebuddy'));
+  assert.throws(() => P.resolveCommand('codebuddy', [], { platform: WIN, env: { PATH: '', APPDATA: badRoaming } }), /无法识别/);
+});
+
 test('Windows 与 Mac 文案和额度路径：升级/登录说法、CODEX_HOME 与 .codex\\sessions', async (t) => {
   assert.deepEqual(P.platformWording(WIN), {
     codexUpdate: 'npm install -g @openai/codex@latest',

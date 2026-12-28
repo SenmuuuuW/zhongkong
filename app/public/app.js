@@ -297,7 +297,7 @@ function shortPath(p) {
 }
 
 // ---------- 职位和头像 ----------
-const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', deepseek: 'DeepSeek Harness' };
+const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', deepseek: 'DeepSeek Harness', workbuddy: 'WorkBuddy' };
 const engineOrder = Object.keys(ENGINE_NAME);
 // 从没打开过的那家（DeepSeek Harness 按量付费，要用户自己打开）：平时哪儿都不提，只在「团队」页顶上有一处能打开
 // 后台还是旧的、不认得它时（更新了还没重开）也一样
@@ -307,7 +307,7 @@ const byEngine = (a, b) => engineOrder.indexOf(a) - engineOrder.indexOf(b);
 // 紧急会议：默认 5 席已经代表了的职位（模型按会议设置跑）、不参会的职位（小时工、秘书）。会议室和团队页共用，和 lib/meeting.mjs 的席位一致
 const MEETING_COVERED = new Set(['designer', 'editor', 'backend', 'ideas', 'reviewer', 'checker', 'pm']);
 const MEETING_NO_JOIN = new Set(['temp', 'secretary']);
-const ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', gemini: 'var(--gemini)', deepseek: 'var(--deepseek)' };
+const ENGINE_COLOR = { claude: 'var(--claude)', codex: 'var(--codex)', gemini: 'var(--gemini)', deepseek: 'var(--deepseek)', workbuddy: 'var(--workbuddy)' };
 const roleById = (id) => S.roles.find((r) => r.id === id) || null;
 const mainRole = () => S.roles.find((r) => r.main) || S.roles[0] || null;
 // 当前项目经理用哪家；没有 S.main 时沿用旧行为（Claude 桌面软件）
